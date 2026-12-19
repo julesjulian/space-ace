@@ -101,7 +101,7 @@ const K={l:0,r:0,t:0},KM={ArrowLeft:'l',KeyA:'l',ArrowRight:'r',KeyD:'r',Control
 const G=.03,WW=2016,HH=2016,WD=4032,MW=150;
 let state='menu',mode='bot',map=0,mask,Mt,WP,RK,ED,RKm,pads=[],need=7,circ,fields,P1,P2,parts=[],wins=[0,0],msg='',msg2='',camx=0,camy=0,tm=0,shake=0;
 addEventListener('keydown',e=>{const k=KM[e.code];if(k){K[k]=1;e.preventDefault()}
- if(e.code=='F2'&&(state=='play'||state=='over')&&!mp){e.preventDefault();newRound(map);state='play';cd=mode=='time'?180:0}
+ if(e.code=='F2'&&(state=='play'||state=='over')&&!mp){e.preventDefault();newRound(map);state='play';cd=180}
  if(e.code=='Escape')leave();
  if(e.code=='KeyF'&&e.target!==cs)toggleFS();
  if(e.code=='Enter')click()});
@@ -127,11 +127,11 @@ function click(e){
  const r=cv.getBoundingClientRect(),y=(e&&e.clientY!=null?(e.clientY-r.top)/r.height*H:-1)-oy();
  if(state=='menu'){if(!e||y>=318&&y<383)solo('bot');else if(y>=383&&y<448)solo('time');else if(y>=448&&y<513)startMP(Math.random().toString(36).slice(2,7).toUpperCase(),true)}
  else if(state=='join'){if(!e||y>=330&&y<410)startMP(room);else if(y>=520)back()}
- else if(state=='over'){if(mp)send({t:'next',rid:mp.rid});else{newRound(nextMap());state='play';cd=mode=='time'?180:0}}
+ else if(state=='over'){if(mp)send({t:'next',rid:mp.rid});else{newRound(nextMap());state='play';cd=180}}
  else if(state=='lobby'){if(y+oy()>H-140)leave();else if(!mp)return;
   else if(mp.open&&mp.n>=2){if(!mp.me)send({t:'start'})}// your friend is here: start the race
   else if(mp.open)share();else if(mp.closed&&!mp.full)startMP(room)}}
-function solo(m){leave();mode=m;wins=[0,0];newRound(nextMap());state='play';cd=m=='time'?180:0}
+function solo(m){leave();mode=m;wins=[0,0];newRound(nextMap());state='play';cd=180}
 // Solo maps come in a shuffled order: a random first map, then none again until you've flown them all, and never
 // the same map twice in a row. (Online, the room picks the maps the same way, so both players get the same one.)
 let bag=[],lastMap=-1;
