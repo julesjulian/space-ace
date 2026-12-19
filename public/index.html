@@ -71,6 +71,14 @@ function tgInit(){const t=window.Telegram&&Telegram.WebApp;if(!t||!t.platform||t
  }catch(e){}
  fit()}
 // Telegram's back button (top left) leaves a race or the invite screen for the menu.
+// Menu button for touch screens during a race (bottom left). It takes two taps, so a stray thumb can't end a race.
+// Not inside Telegram, which has its own back button.
+let menuArm=0;
+const menuOK=()=>padEl.offsetHeight>0&&!tgV('6.1')&&(state=='play'||state=='over'),
+ onMenuButton=e=>{if(!menuOK()||!e||e.clientX==null)return false;const r=cv.getBoundingClientRect();return(e.clientX-r.left)/r.width*W<64&&(e.clientY-r.top)/r.height*H>H-64};
+function menuIcon(){if(!menuOK())return;const x=16,y=H-44,armed=menuArm>performance.now();
+ g.globalAlpha=armed?1:.6;g.strokeStyle=armed?'#ffdc3c':'#cfd2ff';g.lineWidth=2.5;g.beginPath();for(const d of[5,14,23]){g.moveTo(x+1,y+d);g.lineTo(x+27,y+d)}g.stroke();g.globalAlpha=1;
+ if(armed)txt('tap again for the menu',x+40,y+21,18,'#ffdc3c','left')}
 function tgSync(){const b=tg.BackButton;if(!b||!tgV('6.1'))return;const on=state!='menu';if(on!==b.isVisible)on?b.show():b.hide()}
 function back(){if(state=='join'){history.replaceState(null,'',location.pathname+location.hash);state='menu'}else leave()}
 const oy=()=>(H-600)/2;
@@ -114,6 +122,8 @@ cv.addEventListener('pointerdown',click);
 addEventListener('contextmenu',e=>e.preventDefault());
 function click(e){
  if(onFSButton(e))return;// handled by the click listener
+ if(onMenuButton(e)){if(menuArm>performance.now())leave();else menuArm=performance.now()+2500;return}
+ menuArm=0;// any other tap cancels it
  const r=cv.getBoundingClientRect(),y=(e&&e.clientY!=null?(e.clientY-r.top)/r.height*H:-1)-oy();
  if(state=='menu'){if(!e||y>=318&&y<383)solo('bot');else if(y>=383&&y<448)solo('time');else if(y>=448&&y<513)startMP(Math.random().toString(36).slice(2,7).toUpperCase())}
  else if(state=='join'){if(!e||y>=330&&y<410)startMP(room);else if(y>=520)back()}
@@ -211,12 +221,17 @@ function buildMini(){const n=Math.max(1,Math.round(MW*S)),c=document.createEleme
  m.scale(k,k);m.fillStyle=RKm;m.fillRect(0,0,WW,HH);m.fillStyle='#000';m.fill(WP,'evenodd');
  m.strokeStyle=ED;m.lineWidth=S/k;m.lineJoin='round';m.stroke(WP);
  m.strokeStyle='#ffdc3c';m.lineWidth=2*S/k;m.beginPath();for(const p of pads){m.moveTo(p.mx-35,p.my);m.lineTo(p.mx+35,p.my)}m.stroke();return c}
+// Exhaust: three particles a frame, each already a random part of the way along its first frame's path,
+// so they spread into a stream instead of stacking up.
 function thrustFx(s){const c=Math.cos(s.a),n=Math.sin(s.a);
- parts.push({x:s.x-c*16,y:s.y-n*16,vx:-c*2.5+(Math.random()-.5)+s.vx*.3,vy:-n*2.5+(Math.random()-.5)+s.vy*.3,l:22,L:22,c:s.col})}
-function boom(s){const cols=[s.col,'#fff','#ffb347','#ff6a3d'];
- for(let i=0;i<110;i++){const a=Math.random()*6.283,v=1+Math.random()**.6*7.5,l=45+Math.random()*50|0;
-  parts.push({x:s.x,y:s.y,vx:Math.cos(a)*v+s.vx*.4,vy:Math.sin(a)*v+s.vy*.4,l,L:l,c:cols[i%4],dr:.955,w:i%3?1.5:2.5})}
- parts.push({x:s.x,y:s.y,vx:0,vy:0,l:10,L:10,c:'#fff',flash:46},{x:s.x,y:s.y,vx:0,vy:0,l:28,L:28,c:'#fff',ring:110},{x:s.x,y:s.y,vx:0,vy:0,l:40,L:40,c:s.col,ring:170})}
+ for(let i=0;i<3;i++){const vx=-c*2.5+(Math.random()-.5)+s.vx*.3,vy=-n*2.5+(Math.random()-.5)+s.vy*.3,f=Math.random();
+  parts.push({x:s.x-c*16+vx*f,y:s.y-n*16+vy*f,vx,vy,l:22,L:22,c:s.col})}}
+// Crash: sparks in the ship's colour. Each carries most of the ship's momentum (mx/my, with gravity, slowly fading)
+// on top of its own burst (vx/vy, braking hard), so the debris flies on along the ship's course.
+function boom(s){
+ for(let i=0;i<220;i++){const a=Math.random()*6.283,v=1+Math.random()**.6*7.5,l=50+Math.random()*60|0;
+  parts.push({x:s.x,y:s.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,mx:s.vx*.85,my:s.vy*.85,l,L:l,c:s.col,dr:.955,w:i%3?1.5:2.5})}
+ parts.push({x:s.x,y:s.y,vx:0,vy:0,mx:s.vx*.85,my:s.vy*.85,l:10,L:10,c:s.col,flash:46})}
 const camX=x=>Math.max(0,Math.min(WD-W,x-W/2)),camY=y=>Math.max(0,Math.min(WD-H,y-H/2));
 // On a crash a "ghost" keeps flying the ship's course (gravity included) until the respawn; the camera rides along,
 // keeping its offset from the moment of the crash, off the map if that's where the course goes.
@@ -265,7 +280,7 @@ function bot(b){
 const fmt=f=>{const s=f/60;return Math.floor(s/60)+':'+(s%60).toFixed(1).padStart(4,'0')},best=()=>+store.get('sa_best_'+map)||0;
 function update(){
  if(shake>0)shake--;
- for(const p of parts){p.x+=p.vx;p.y+=p.vy;if(p.dr){p.vx*=p.dr;p.vy*=p.dr}p.l--}parts=parts.filter(p=>p.l>0);
+ for(const p of parts){p.x+=p.vx;p.y+=p.vy;if(p.dr){p.vx*=p.dr;p.vy*=p.dr}if(p.mx!=null){p.my+=G;p.x+=p.mx;p.y+=p.my;p.mx*=.997;p.my*=.997}p.l--}parts=parts.filter(p=>p.l>0);
  if(state!='play'&&state!='over')return;
  if(cd>0){cd--;return}
  // Once a round is over, ships fly on as if nobody touched the controls (they may well crash).
@@ -301,8 +316,7 @@ function draw(){
  g.strokeStyle='#fff';g.lineWidth=1.5;
  for(const c of circ)if(!c.t){g.beginPath();g.arc(c.x-camx,c.y-camy,7,0,6.283);g.stroke()}
  for(const p of parts){const a=p.l/p.L;g.globalAlpha=a;
-  if(p.ring){g.strokeStyle=p.c;g.lineWidth=1+2.5*a;g.beginPath();g.arc(p.x-camx,p.y-camy,p.ring*Math.sqrt(1-a),0,6.283);g.stroke()}
-  else if(p.flash){g.fillStyle=p.c;g.globalAlpha=a*.7;g.beginPath();g.arc(p.x-camx,p.y-camy,p.flash*(1.2-a*.6),0,6.283);g.fill()}
+  if(p.flash){g.fillStyle=p.c;g.globalAlpha=a*.7;g.beginPath();g.arc(p.x-camx,p.y-camy,p.flash*(1.2-a*.6),0,6.283);g.fill()}
   else{g.strokeStyle=p.c;g.lineWidth=p.w||1.5;g.beginPath();g.moveTo(p.x-camx,p.y-camy);g.lineTo(p.x-camx-p.vx*3,p.y-camy-p.vy*3);g.stroke()}}
  g.globalAlpha=1;if(mode!='time')shipDraw(P2);shipDraw(P1);
  const mx=W-MW-8,my=8,k=MW/WD;if(!mini)mini=buildMini();
@@ -319,10 +333,10 @@ function draw(){
  if(state=='over'){txt(msg,W/2,H/2-14,mode=='time'?44:56,'#7dff9a');if(msg2)txt(msg2,W/2,H/2+24,22,'#ffdc3c');txt('Tap or press Enter for the next map',W/2,H/2+(msg2?60:34),20,'#cfd2ff')}
  else if(P1.dead)txt('crashed — respawning',W/2,H/2+90,22,'#ff8a8a');
  if(cd>0)txt(Math.ceil(cd/60),W/2,H/2-40,96,'#ffdc3c');
- fsIcon()}
+ menuIcon();fsIcon()}
 let mp=null,tick=0,cd=0,oppC=null,oppN='',room='',lmsg='';
 const send=o=>{if(mp&&mp.open)mp.ws.send(JSON.stringify(o))},sendMe=()=>send({t:'me',c:myC,n:tgName});// country, and first name in Telegram
-function leave(){if(mp){try{mp.ws.close()}catch(e){}}mp=null;oppC=null;oppN='';cd=0;state='menu'}
+function leave(){if(mp){try{mp.ws.close()}catch(e){}}mp=null;oppC=null;oppN='';cd=0;menuArm=0;state='menu'}
 function share(){const u=location.origin+location.pathname+'?r='+room;
  if(tg){try{const l=TG_BOT?`https://t.me/${TG_BOT}?startapp=${room}`:u;// Telegram's chat picker
   tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(l)+'&text='+encodeURIComponent('Race me in Space Ace! Room '+room))}catch(e){}}
