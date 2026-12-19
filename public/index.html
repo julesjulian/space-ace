@@ -270,10 +270,11 @@ function thrustFx(s,l,r){const c=Math.cos(s.a),n=Math.sin(s.a),H=HULL[1],sides=l
    parts.push({x:s.x+ox+vx*f,y:s.y+oy+vy*f,vx,vy,l:22,L:22,c:s.col})}}}
 // Crash: sparks in the ship's colour. Each carries the ship's momentum (mx/my, with gravity, slowly fading) on top
 // of its own burst (vx/vy, braking hard). Every burst points forward, within about 75° of the way the ship
-// was going (most near the middle), at widely varying speeds; all of it flies at once. So the debris flies on ahead along its course.
+// was going (most near the middle), all of it at once. Each piece gets a speed factor f (8% to 100%) on both its burst and its share of the
+// ship's momentum, so some crawl and some fly far ahead. So the debris flies on ahead along its course.
 function boom(s){const dir=Math.hypot(s.vx,s.vy)>.3?Math.atan2(s.vy,s.vx):s.a;
- for(let i=0;i<400;i++){const a=dir+(Math.random()+Math.random()-1)*1.35,v=.6+Math.random()**.7*8.5,l=50+Math.random()*60|0;
-  parts.push({x:s.x,y:s.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,mx:s.vx,my:s.vy,l,L:l,c:s.col,dr:.955,w:i%3?1.5:2.5})}
+ for(let i=0;i<400;i++){const f=.08+.92*Math.random(),a=dir+(Math.random()+Math.random()-1)*1.35,v=(.6+Math.random()**.7*8.5)*f,l=50+Math.random()*60|0;
+  parts.push({x:s.x,y:s.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,mx:s.vx*f,my:s.vy*f,l,L:l,c:s.col,dr:.955,w:i%3?1.5:2.5})}
  parts.push({x:s.x,y:s.y,vx:0,vy:0,mx:s.vx,my:s.vy,l:10,L:10,c:s.col,flash:46})}
 const camX=x=>Math.max(0,Math.min(WD-W,x-W/2)),camY=y=>Math.max(0,Math.min(WD-H,y-H/2));
 // On a crash a "ghost" keeps flying the ship's course (gravity included) until the respawn; the camera rides along,
