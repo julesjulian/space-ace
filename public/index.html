@@ -261,9 +261,12 @@ const camX=x=>Math.max(0,Math.min(WD-W,x-W/2)),camY=y=>Math.max(0,Math.min(WD-H,
 // On a crash a "ghost" keeps flying the ship's course (gravity included) until the respawn; the camera rides along,
 // keeping its offset from the moment of the crash, off the map if that's where the course goes.
 function crash(s){boom(s);s.dead=100;s.fix=0;s.care=(s.care||0)+1;if(s===P1)shake=16;
- s.gx=s.x;s.gy=s.y;s.gvx=s.vx;s.gvy=s.vy;s.cox=camX(s.x)-s.x;s.coy=camY(s.y)-s.y}
+ s.cx=s.x;s.cy=s.y;s.gx=s.x;s.gy=s.y;s.gvx=s.vx;s.gvy=s.vy;s.cox=camX(s.x)-s.x;s.coy=camY(s.y)-s.y}
 function step(s,l,r,t){
- if(s.dead){s.gvy+=G;s.gvx*=.9995;s.gvy*=.9995;s.gx+=s.gvx;s.gy+=s.gvy;if(--s.dead==0){const p=s.home;s.a=-Math.PI/2;s.x=p.x;s.y=p.py-low(s.a)-1;s.pad=p;s.vx=s.vy=0;s.land=1}return}
+ if(s.dead){// the wreck keeps spitting debris from where it crashed for a while
+  if(s.dead>40)for(let i=0;i<2;i++){const a=Math.random()*6.283,v=.4+Math.random()*2.6*s.dead/100,l=40+Math.random()*50|0;
+   parts.push({x:s.cx,y:s.cy,vx:Math.cos(a)*v,vy:Math.sin(a)*v,mx:0,my:0,l,L:l,c:s.col,dr:.96,w:i?1.5:2.5})}
+  s.gvy+=G;s.gvx*=.9995;s.gvy*=.9995;s.gx+=s.gvx;s.gy+=s.gvy;if(--s.dead==0){const p=s.home;s.a=-Math.PI/2;s.x=p.x;s.y=p.py-low(s.a)-1;s.pad=p;s.vx=s.vy=0;s.land=1}return}
  if(s.land)l=r=0;// no turning while parked on a pad
  s.a+=(r-l)*.06;
  if(s.fix>0){if(l||r||t)s.fix=0;else{const e=Math.atan2(Math.sin(-Math.PI/2-s.a),Math.cos(-Math.PI/2-s.a));s.a+=--s.fix?e*.3:e}}// ease upright after touchdown
