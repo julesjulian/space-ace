@@ -50,7 +50,7 @@ function fsIcon(){if(!fsOK)return;const x=W-44,y=H-44,s=28,k=9,f=isFS();g.global
 // TG_BOT: the bot's username, without the @. Once it's set, invites sent from inside Telegram open the game in
 // Telegram (t.me/<bot>?startapp=ROOM, which needs the bot's Main Mini App switched on in BotFather).
 // Until then they carry the web link.
-const TG_BOT='';
+const TG_BOT='SpaceAceGameBot';
 const clean=s=>[...String(s||'').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g,'').trim()].slice(0,20).join(''),
  tgV=v=>!!(tg&&tg.isVersionAtLeast&&tg.isVersionAtLeast(v)),roomOf=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12);
 // Haptics: Telegram's on iPhone and Android; outside Telegram, a short vibration (Android only) for the touch buttons.
