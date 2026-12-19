@@ -9,17 +9,21 @@
 html,body{margin:0;background:var(--bg);color:var(--fg);font-family:Georgia,serif;height:100%;overflow:hidden}
 body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;touch-action:none;user-select:none;-webkit-user-select:none}
 canvas{background:#000;display:block;max-width:100vw}
-#pad{display:none;gap:10px;width:min(100vw,820px);padding:0 10px;box-sizing:border-box}
-@media(any-pointer:coarse){#pad{display:flex}}
-#pad div{flex:1;padding:18px 0;text-align:center;border:1px solid #556;border-radius:10px;background:#161628;font-size:18px}
-#pad div.on{background:#34346a}
-@media(orientation:landscape){#pad div{padding:9px 0;font-size:15px}}
-#pad div:nth-child(2){flex:2}
+#pad{display:none;grid-template-columns:1fr 1.3fr 1fr;gap:8px;width:min(100vw,820px);padding:0 10px;box-sizing:border-box;-webkit-touch-callout:none}
+@media(any-pointer:coarse){#pad{display:grid}}
+#pad div{display:flex;align-items:center;justify-content:center;height:52px;border:1px solid #556;border-radius:10px;background:#161628;font-size:16px}
+#pad div.th{background:#1d1d36}
+#pad div.co{color:#667;border-style:dashed;background:none}
+#pad div.on{background:#3a3a78;border-color:#99a}
+@media(orientation:landscape){#pad{gap:6px}#pad div{height:34px;font-size:14px}}
 #cs{position:fixed;display:none;opacity:0;font-size:16px;margin:0;padding:0;border:0;cursor:pointer;z-index:2}
 </style></head><body>
 <canvas id="c"></canvas>
 <select id="cs" aria-label="Your country"></select>
-<div id="pad"><div data-k="l">◀</div><div data-k="t">THRUST</div><div data-k="r">▶</div></div>
+<div id="pad">
+ <div class="th" data-k="lt">◀ THRUST</div><div class="th" data-k="t">THRUST</div><div class="th" data-k="rt">THRUST ▶</div>
+ <div data-k="l">◀</div><div class="co" data-k="">coast</div><div data-k="r">▶</div>
+</div>
 <script>
 let W=800,H=600,S=1,mini=null,selKey='';
 const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d'),padEl=document.getElementById('pad'),cs=document.getElementById('cs');
@@ -65,9 +69,17 @@ addEventListener('keydown',e=>{const k=KM[e.code];if(k){K[k]=1;e.preventDefault(
  if(e.code=='KeyF'&&e.target!==cs)toggleFS();
  if(e.code=='Enter')click()});
 addEventListener('keyup',e=>{const k=KM[e.code];if(k)K[k]=0});
-document.querySelectorAll('#pad div').forEach(d=>{const k=d.dataset.k;
- d.addEventListener('pointerdown',e=>{K[k]=1;d.classList.add('on');d.setPointerCapture(e.pointerId)});
- ['pointerup','pointercancel'].forEach(t=>d.addEventListener(t,()=>{K[k]=0;d.classList.remove('on')}))});
+// Touch grid: a finger can stay down and slide between cells; whatever cell is under each finger is active.
+// The pad (not a cell) captures the finger, so sliding keeps working; more than 30 px off the pad means no input.
+const TK={l:0,r:0,t:0},fingers=new Map(),cells=[...padEl.children];
+function cellAt(x,y){const r=padEl.getBoundingClientRect();if(x<r.left-30||x>r.right+30||y<r.top-30||y>r.bottom+30)return null;
+ let best=null,bd=1e9;for(const c of cells){const b=c.getBoundingClientRect(),d=Math.max(b.left-x,0,x-b.right)+Math.max(b.top-y,0,y-b.bottom);if(d<bd){bd=d;best=c}}return best}
+function padSync(){TK.l=TK.r=TK.t=0;for(const c of cells)c.classList.remove('on');
+ for(const c of fingers.values())if(c){const k=c.dataset.k;if(k.includes('l'))TK.l=1;if(k.includes('r'))TK.r=1;if(k.includes('t'))TK.t=1;c.classList.add('on')}}
+padEl.addEventListener('pointerdown',e=>{e.preventDefault();try{padEl.setPointerCapture(e.pointerId)}catch(x){}fingers.set(e.pointerId,cellAt(e.clientX,e.clientY));padSync()});
+padEl.addEventListener('pointermove',e=>{if(!fingers.has(e.pointerId))return;const c=cellAt(e.clientX,e.clientY);
+ if(c!==fingers.get(e.pointerId)){fingers.set(e.pointerId,c);padSync();if(c&&navigator.vibrate&&navigator.userActivation&&navigator.userActivation.hasBeenActive)navigator.vibrate(8)}});// a tick on Android when you cross into a cell
+for(const t of['pointerup','pointercancel','lostpointercapture'])padEl.addEventListener(t,e=>{if(fingers.delete(e.pointerId))padSync()});
 cv.addEventListener('pointerdown',click);
 addEventListener('contextmenu',e=>e.preventDefault());
 function click(e){
@@ -175,21 +187,27 @@ function boom(s){const cols=[s.col,'#fff','#ffb347','#ff6a3d'];
  for(let i=0;i<110;i++){const a=Math.random()*6.283,v=1+Math.random()**.6*7.5,l=45+Math.random()*50|0;
   parts.push({x:s.x,y:s.y,vx:Math.cos(a)*v+s.vx*.4,vy:Math.sin(a)*v+s.vy*.4,l,L:l,c:cols[i%4],dr:.955,w:i%3?1.5:2.5})}
  parts.push({x:s.x,y:s.y,vx:0,vy:0,l:10,L:10,c:'#fff',flash:46},{x:s.x,y:s.y,vx:0,vy:0,l:28,L:28,c:'#fff',ring:110},{x:s.x,y:s.y,vx:0,vy:0,l:40,L:40,c:s.col,ring:170})}
-function crash(s){boom(s);s.dead=100;s.fix=0;s.care=(s.care||0)+1;if(s===P1)shake=16}
+const camX=x=>Math.max(0,Math.min(WD-W,x-W/2)),camY=y=>Math.max(0,Math.min(WD-H,y-H/2));
+// On a crash a "ghost" keeps flying the ship's course (gravity included) until the respawn; the camera rides along,
+// keeping its offset from the moment of the crash, off the map if that's where the course goes.
+function crash(s){boom(s);s.dead=100;s.fix=0;s.care=(s.care||0)+1;if(s===P1)shake=16;
+ s.gx=s.x;s.gy=s.y;s.gvx=s.vx;s.gvy=s.vy;s.cox=camX(s.x)-s.x;s.coy=camY(s.y)-s.y}
 function step(s,l,r,t){
- if(s.dead){if(--s.dead==0){const p=s.home;s.a=-Math.PI/2;s.x=p.x;s.y=p.py-low(s.a)-1;s.pad=p;s.vx=s.vy=0;s.land=1}return}
+ if(s.dead){s.gvy+=G;s.gvx*=.9995;s.gvy*=.9995;s.gx+=s.gvx;s.gy+=s.gvy;if(--s.dead==0){const p=s.home;s.a=-Math.PI/2;s.x=p.x;s.y=p.py-low(s.a)-1;s.pad=p;s.vx=s.vy=0;s.land=1}return}
  s.a+=(r-l)*.06;
  if(s.fix>0){if(l||r||t)s.fix=0;else{const e=Math.atan2(Math.sin(-Math.PI/2-s.a),Math.cos(-Math.PI/2-s.a));s.a+=--s.fix?e*.3:e}}// ease upright after touchdown
  if(s.land&&s.pad)s.y=s.pad.py-low(s.a)-1;// sitting on a pad: turning lifts the ship so its lowest corner rests on the pad
  if(t){s.vx+=Math.cos(s.a)*.13;s.vy+=Math.sin(s.a)*.13;thrustFx(s);s.land=0}
  s.vy+=G;s.vx*=.9995;s.vy*=.9995;
- s.x+=s.vx;if(hit(s.x,s.y,s.a))return crash(s);
- s.y+=s.vy;
+ s.x+=s.vx;s.y+=s.vy;
  if(hit(s.x,s.y,s.a)){const lo=low(s.a),p=pads.find(p=>s.x>p.x0&&s.x<p.x1&&Math.abs(s.y+lo-p.py)<16),d=Math.atan2(Math.sin(s.a+Math.PI/2),Math.cos(s.a+Math.PI/2));
-  if(p&&s.vy>0&&s.vy<1.5&&Math.abs(s.vx)<1.5&&(s.land||Math.abs(d)<.35)&&!hit(s.x,p.py-lo-1,s.a)){
-   if(!s.land){s.fix=12;s.home=p}// touchdown: straighten up, and respawn on this pad from now on
-   s.pad=p;s.y=p.py-lo-1;s.vy=0;s.vx*=.7;s.land=1}else return crash(s)}
- for(const c of circ)if(!c.t&&Math.hypot(c.x-s.x,c.y-s.y)<26){if(!mp){c.t=1;s.n++}else if(s===P1&&!c.pend){c.pend=1;send({t:'take',i:circ.indexOf(c)})}}
+  // Touching only a pad, gently: parked or lifting off (any angle) slides up so the lowest corner clears it;
+  // coming down needs the ship nearly upright (touchdown). Anything else is a crash.
+  if(p&&Math.abs(s.vy)<1.5&&Math.abs(s.vx)<1.5&&(s.land||s.vy<0||Math.abs(d)<.35)&&!hit(s.x,p.py-lo-1,s.a)){
+   s.y=p.py-lo-1;
+   if(s.vy>=0){if(!s.land){s.fix=12;s.home=p}// touchdown: straighten up, and respawn on this pad from now on
+    s.pad=p;s.vy=0;s.vx*=.7;s.land=1}}else return crash(s)}
+ if(state=='play')for(const c of circ)if(!c.t&&Math.hypot(c.x-s.x,c.y-s.y)<26){if(!mp){c.t=1;s.n++}else if(s===P1&&!c.pend){c.pend=1;send({t:'take',i:circ.indexOf(c)})}}
 }
 // Can a ship fly from (x0,y0) to (x1,y1) in a straight line with r px to spare on both sides?
 function clearLine(x0,y0,x1,y1,r){const dx=x1-x0,dy=y1-y0,L=Math.hypot(dx,dy)||1,nx=-dy/L,ny=dx/L,N=Math.ceil(L/12);
@@ -218,13 +236,15 @@ const fmt=f=>{const s=f/60;return Math.floor(s/60)+':'+(s%60).toFixed(1).padStar
 function update(){
  if(shake>0)shake--;
  for(const p of parts){p.x+=p.vx;p.y+=p.vy;if(p.dr){p.vx*=p.dr;p.vy*=p.dr}p.l--}parts=parts.filter(p=>p.l>0);
- if(state!='play')return;
+ if(state!='play'&&state!='over')return;
  if(cd>0){cd--;return}
- step(P1,K.l,K.r,K.t);
+ // Once a round is over, ships fly on as if nobody touched the controls (they may well crash).
+ const live=state=='play',tl=live?K.l|TK.l:0,tr=live?K.r|TK.r:0,tt=live?K.t|TK.t:0;step(P1,tl,tr,tt);
  if(mode=='online'){P2.tx+=P2.vx;P2.ty+=P2.vy;P2.x+=(P2.tx-P2.x)*.3;P2.y+=(P2.ty-P2.y)*.3;if(P2.th&&!P2.dead)thrustFx(P2);
-  if(++tick%3==0)send({t:'s',x:P1.x|0,y:P1.y|0,vx:+P1.vx.toFixed(2),vy:+P1.vy.toFixed(2),a:+P1.a.toFixed(2),d:P1.dead?1:0,th:K.t&&!P1.dead?1:0})}
- else if(mode=='bot'){const[l,r,t]=bot(P2);step(P2,l,r,t)}
- else tm++;
+  if(++tick%3==0)send({t:'s',x:P1.x|0,y:P1.y|0,vx:+P1.vx.toFixed(2),vy:+P1.vy.toFixed(2),a:+P1.a.toFixed(2),d:P1.dead?1:0,th:tt&&!P1.dead?1:0})}
+ else if(mode=='bot'){const[l,r,t]=live?bot(P2):[0,0,0];step(P2,l,r,t)}
+ else if(live)tm++;
+ if(!live)return;
  if(mode=='time'){if(P1.n>=circ.length){state='over';const b=best();msg=`All ${circ.length} in ${fmt(tm)}`;
   if(!b||tm<b){store.set('sa_best_'+map,tm);msg2=b?'New best time!':'Best time saved'}else msg2='Your best: '+fmt(b)}}
  else if(P1.n>=need||P2.n>=need){state='over';msg2='';
@@ -241,9 +261,9 @@ function draw(){
   if(state=='join'){txt('You\u2019re invited to room '+room,W/2,o+200,22,'#cfd2ff');txt('▶ Join the race',W/2,o+378,32,'#7dff9a');txt('or go to the menu',W/2,o+560,16,'#8f93c8');fsIcon();return}
   txt('fly the caves · catch the circles',W/2,o+192,17,'#8f93c8');
   txt('▶ Race the bot',W/2,o+358,26,'#7dff9a');txt('⏱ Time trial: catch every circle',W/2,o+423,26,'#ffb347');txt('◆ Play a friend online',W/2,o+488,26,'#b79bff');
-  txt('Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · Esc menu · F fullscreen',W/2,o+548,16,'#8f93c8');txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,o+575,16,'#ffdc3c');fsIcon();return}
+  txt(padEl.offsetHeight?'Keep a finger on the buttons and slide between them · top row thrusts':'Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · Esc menu · F fullscreen',W/2,o+548,16,'#8f93c8');txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,o+575,16,'#ffdc3c');fsIcon();return}
  const sj=shake*.7;
- camx=Math.max(0,Math.min(WD-W,P1.x-W/2))+(Math.random()-.5)*sj;camy=Math.max(0,Math.min(WD-H,P1.y-H/2))+(Math.random()-.5)*sj;
+ camx=(P1.dead&&P1.gx!=null?P1.gx+P1.cox:camX(P1.x))+(Math.random()-.5)*sj;camy=(P1.dead&&P1.gy!=null?P1.gy+P1.coy:camY(P1.y))+(Math.random()-.5)*sj;
  g.save();g.translate(-camx,-camy);g.fillStyle=RK;g.fillRect(camx,camy,W,H);g.scale(2,2);
  g.fillStyle='#000';g.fill(WP,'evenodd');g.strokeStyle=ED;g.lineWidth=.75;g.lineJoin='miter';g.miterLimit=4;g.stroke(WP);
  g.strokeStyle='#ffdc3c';g.lineWidth=1.25;g.beginPath();for(const p of pads){g.moveTo(p.mx-35,p.my-.6);g.lineTo(p.mx+35,p.my-.6)}g.stroke();g.restore();
@@ -256,7 +276,7 @@ function draw(){
  g.globalAlpha=1;if(mode!='time')shipDraw(P2);shipDraw(P1);
  const mx=W-MW-8,my=8,k=MW/WD;if(!mini)mini=buildMini();
  g.globalAlpha=.85;g.drawImage(mini,mx,my,MW,MW);g.globalAlpha=1;g.lineWidth=1;g.strokeStyle='#556';g.strokeRect(mx,my,MW,MW);
- g.strokeStyle='rgba(255,255,255,.35)';g.strokeRect(mx+camx*k,my+camy*k,W*k,H*k);
+ g.save();g.beginPath();g.rect(mx,my,MW,MW);g.clip();g.strokeStyle='rgba(255,255,255,.35)';g.strokeRect(mx+camx*k,my+camy*k,W*k,H*k);g.restore();
  g.fillStyle='#fff';for(const c of circ)if(!c.t){g.beginPath();g.arc(mx+c.x*k,my+c.y*k,1.8,0,6.283);g.fill()}
  if(mode!='time'){g.fillStyle=P2.col;g.fillRect(mx+P2.x*k-2,my+P2.y*k-2,4,4)}g.fillStyle=P1.col;g.fillRect(mx+P1.x*k-2.5,my+P1.y*k-2.5,5,5);
  const me=flag(myC)+' You';
@@ -288,7 +308,7 @@ function net(m){
  else if(m.t=='peer'){if(m.n<2){oppC=null;if(state!='menu'){state='lobby';lmsg='Waiting for your friend…'}}}
  else if(m.t=='go'){mp.rid=m.rid;newRound(m.map);P2.tx=P2.x;P2.ty=P2.y;P2.th=0;cd=180;state='play'}
  else if(m.t=='took'){const c=circ&&circ[m.i];if(c&&!c.t){c.t=1;(m.p==mp.slot?P1:P2).n++}}
- else if(m.t=='s'&&state=='play'){P2.tx=f(m.x);P2.ty=f(m.y);P2.vx=f(m.vx);P2.vy=f(m.vy);P2.a=f(m.a);P2.th=m.th?1:0;
+ else if(m.t=='s'&&(state=='play'||state=='over')){P2.tx=f(m.x);P2.ty=f(m.y);P2.vx=f(m.vx);P2.vy=f(m.vy);P2.a=f(m.a);P2.th=m.th?1:0;
   if(m.d&&!P2.dead)boom(P2);P2.dead=m.d?1:0}}
 let last=0,acc=0;
 function loop(t){acc+=Math.min(100,t-last);last=t;while(acc>16.67){update();acc-=16.67}draw();requestAnimationFrame(loop)}
