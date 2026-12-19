@@ -9,41 +9,70 @@
 html,body{margin:0;background:var(--bg);color:var(--fg);font-family:Georgia,serif;height:100%;overflow:hidden}
 body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;touch-action:none;user-select:none;-webkit-user-select:none}
 canvas{background:#000;display:block;max-width:100vw}
-#pad{display:none;grid-template-columns:1fr 1.3fr 1fr;gap:8px;width:min(100vw,820px);padding:0 10px;box-sizing:border-box;-webkit-touch-callout:none}
+#pad{display:none;grid-template-columns:1fr .6fr 1.3fr .6fr 1fr;width:min(100vw,820px);padding:0 10px;box-sizing:border-box;-webkit-touch-callout:none}
 @media(any-pointer:coarse){#pad{display:grid}}
-#pad div{display:flex;align-items:center;justify-content:center;height:52px;border:1px solid #556;border-radius:10px;background:#161628;font-size:16px}
-#pad div.th{background:#1d1d36}
-#pad div.co{color:#667;border-style:dashed;background:none}
-#pad div.on{background:#3a3a78;border-color:#99a}
-@media(orientation:landscape){#pad{gap:6px}#pad div{height:34px;font-size:14px}}
+#pad div{display:flex;align-items:center;justify-content:center;height:56px;border:1px solid #556;border-radius:10px;background:#161628;font-size:18px}
+#pad div.mix{height:42px;margin:7px 0;border:0;border-radius:0;color:#778;font-size:15px;background:repeating-linear-gradient(135deg,#1b1b33 0 5px,#111122 5px 10px)}
+#pad div.on{background:#3a3a78;border-color:#99a;color:#cfd2ff}
+@media(orientation:landscape){#pad div{height:38px;font-size:15px}#pad div.mix{height:28px;margin:5px 0}}
 #cs{position:fixed;display:none;opacity:0;font-size:16px;margin:0;padding:0;border:0;cursor:pointer;z-index:2}
 </style></head><body>
 <canvas id="c"></canvas>
 <select id="cs" aria-label="Your country"></select>
-<div id="pad">
- <div class="th" data-k="lt">◀ THRUST</div><div class="th" data-k="t">THRUST</div><div class="th" data-k="rt">THRUST ▶</div>
- <div data-k="l">◀</div><div class="co" data-k="">coast</div><div data-k="r">▶</div>
-</div>
+<div id="pad"><div data-k="l">◀</div><div class="mix" data-k="lt">+</div><div data-k="t">THRUST</div><div class="mix" data-k="rt">+</div><div data-k="r">▶</div></div>
 <script>
-let W=800,H=600,S=1,mini=null,selKey='';
+let W=800,H=600,S=1,mini=null,selKey='',tg=null,tgName='';
 const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d'),padEl=document.getElementById('pad'),cs=document.getElementById('cs');
 // Fill the window. W x H is the visible world in game pixels: the short side shows 600-900 of them, so phones see
 // what they always did, bigger screens see more of the cave, and beyond that everything just gets larger.
 // The canvas gets as many pixels as the screen really has (devicePixelRatio, capped), so lines stay crisp.
-function fit(){const rs=getComputedStyle(document.documentElement),inset=parseFloat(rs.paddingTop)+parseFloat(rs.paddingBottom)||0,
+function fit(){
+ if(tg&&tgV('8.0')){// in Telegram's fullscreen, keep the game clear of the status bar and Telegram's own buttons
+  const a=tg.safeAreaInset||{},b=tg.contentSafeAreaInset||{},st=document.documentElement.style;
+  st.paddingTop=`max(env(safe-area-inset-top,0px),${(a.top||0)+(b.top||0)}px)`;st.paddingBottom=`max(env(safe-area-inset-bottom,0px),${(a.bottom||0)+(b.bottom||0)}px)`}
+ const rs=getComputedStyle(document.documentElement),inset=parseFloat(rs.paddingTop)+parseFloat(rs.paddingBottom)||0,
  bh=padEl.offsetHeight?padEl.offsetHeight+20:0,cw=innerWidth,ch=Math.max(240,innerHeight-inset-bh),sh=Math.min(cw,ch),Z=sh/Math.min(900,Math.max(600,sh));
  W=Math.round(cw/Z);H=Math.round(ch/Z);S=Z*Math.min(3,devicePixelRatio||1,Math.sqrt(6e6/(cw*ch)));
  cv.width=Math.round(W*S);cv.height=Math.round(H*S);cv.style.width=cw+'px';cv.style.height=ch+'px';mini=null;selKey=''}
 addEventListener('resize',fit);fit();
 // Fullscreen (desktop, Android, iPad; iPhones get it via "Add to Home Screen"). Browsers only allow it from a click/tap or key.
-const DE=document.documentElement,fsOK=!!(DE.requestFullscreen||DE.webkitRequestFullscreen),isFS=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
-function toggleFS(){const d=document;try{if(isFS())(d.exitFullscreen||d.webkitExitFullscreen).call(d);else{const r=(DE.requestFullscreen||DE.webkitRequestFullscreen).call(DE,{navigationUI:'hide'});if(r&&r.catch)r.catch(()=>{})}}catch(e){}}
+const DE=document.documentElement,isFS=()=>tgV('8.0')?tg.isFullscreen:!!(document.fullscreenElement||document.webkitFullscreenElement);
+let fsOK=!!(DE.requestFullscreen||DE.webkitRequestFullscreen);
+function toggleFS(){const d=document;try{if(tgV('8.0'))tg.isFullscreen?tg.exitFullscreen():tg.requestFullscreen();else if(isFS())(d.exitFullscreen||d.webkitExitFullscreen).call(d);else{const r=(DE.requestFullscreen||DE.webkitRequestFullscreen).call(DE,{navigationUI:'hide'});if(r&&r.catch)r.catch(()=>{})}}catch(e){}}
 const onFSButton=e=>{if(!fsOK||!e||e.clientX==null)return false;const r=cv.getBoundingClientRect();return(e.clientX-r.left)/r.width*W>W-64&&(e.clientY-r.top)/r.height*H>H-64};
 cv.addEventListener('click',e=>{if(onFSButton(e))toggleFS()});
 function fsIcon(){if(!fsOK)return;const x=W-44,y=H-44,s=28,k=9,f=isFS();g.globalAlpha=.6;g.strokeStyle='#cfd2ff';g.lineWidth=2.5;g.beginPath();
  for(const[cx,cy,dx,dy]of[[x,y,1,1],[x+s,y,-1,1],[x,y+s,1,-1],[x+s,y+s,-1,-1]])// four corner brackets: pointing out = enter, in = exit
   if(!f){g.moveTo(cx+dx*k,cy);g.lineTo(cx,cy);g.lineTo(cx,cy+dy*k)}else{g.moveTo(cx,cy+dy*k);g.lineTo(cx+dx*k,cy+dy*k);g.lineTo(cx+dx*k,cy)}
  g.stroke();g.globalAlpha=1}
+// Telegram Mini App. Telegram opens the page with its launch data in the URL hash (#tgWebAppData=…), so its SDK is
+// loaded only then; on the normal web the page needs nothing from telegram.org.
+// TG_BOT: the bot's username, without the @. Once it's set, invites sent from inside Telegram open the game in
+// Telegram (t.me/<bot>?startapp=ROOM, which needs the bot's Main Mini App switched on in BotFather).
+// Until then they carry the web link.
+const TG_BOT='';
+const clean=s=>[...String(s||'').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g,'').trim()].slice(0,20).join(''),
+ tgV=v=>!!(tg&&tg.isVersionAtLeast&&tg.isVersionAtLeast(v)),roomOf=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12);
+// Haptics: Telegram's on iPhone and Android; outside Telegram, a short vibration (Android only) for the touch buttons.
+function haptic(k){try{if(tgV('6.1')){const h=tg.HapticFeedback;if(k=='tick')h.selectionChanged();else if(k=='crash')h.impactOccurred('heavy');else h.notificationOccurred(k)}
+ else if(k=='tick'&&navigator.vibrate&&navigator.userActivation&&navigator.userActivation.hasBeenActive)navigator.vibrate(8)}catch(e){}}
+if(/[#&]tgWebApp(Data|Version|Platform)=/.test(location.hash)||window.TelegramWebviewProxy){
+ const s=document.createElement('script');s.src='https://telegram.org/js/telegram-web-app.js?65';s.onload=tgInit;document.head.appendChild(s)}
+function tgInit(){const t=window.Telegram&&Telegram.WebApp;if(!t||!t.platform||t.platform=='unknown')return;tg=t;
+ try{t.ready();t.expand();
+  if(tgV('6.1')){t.setHeaderColor('#000000');t.setBackgroundColor('#0b0b14');t.BackButton.onClick(back)}
+  if(tgV('7.10'))t.setBottomBarColor('#0b0b14');
+  if(tgV('7.7'))t.disableVerticalSwipes();// a swipe on the touch buttons must steer, not close the game
+  const d=t.initDataUnsafe||{};tgName=clean(d.user&&d.user.first_name);if(mp)sendMe();
+  if(d.start_param&&state=='menu'&&!room){room=roomOf(d.start_param);if(room)state='join'}
+  t.onEvent('viewportChanged',fit);fsOK=tgV('8.0');
+  if(fsOK){for(const ev of['safeAreaChanged','contentSafeAreaChanged','fullscreenChanged'])t.onEvent(ev,fit);
+   if(/^(ios|android)$/.test(t.platform)&&!t.isFullscreen)t.requestFullscreen()}// phones: the whole screen; Telegram's buttons float on top
+ }catch(e){}
+ fit()}
+// Telegram's back button (top left) leaves a race or the invite screen for the menu.
+function tgSync(){const b=tg.BackButton;if(!b||!tgV('6.1'))return;const on=state!='menu';if(on!==b.isVisible)on?b.show():b.hide()}
+function back(){if(state=='join'){history.replaceState(null,'',location.pathname+location.hash);state='menu'}else leave()}
 const oy=()=>(H-600)/2;
 // Countries: ISO codes; names come from the browser, flags are emoji built from the code.
 const CC='AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW'.split(' ');
@@ -55,7 +84,7 @@ let myC=store.get('sa_country');
 if(!CC.includes(myC)){myC='US';for(const l of navigator.languages||[navigator.language||'']){const m=/[-_]([A-Za-z]{2})\b/.exec(l);if(m&&CC.includes(m[1].toUpperCase())){myC=m[1].toUpperCase();break}}}
 for(const[n,c]of CC.map(c=>[cname(c),c]).sort((a,b)=>a[0].localeCompare(b[0]))){const o=document.createElement('option');o.value=c;o.textContent=flag(c)+' '+n;cs.appendChild(o)}
 cs.value=myC;
-cs.addEventListener('change',()=>{myC=cs.value;store.set('sa_country',myC);send({t:'me',c:myC});cs.blur()});
+cs.addEventListener('change',()=>{myC=cs.value;store.set('sa_country',myC);sendMe();cs.blur()});
 // The picker is a real <select> laid invisibly over the country line, so phones open their native list.
 function syncSel(){const on=state=='menu'||state=='join',r=cv.getBoundingClientRect(),k=on+','+r.left+','+r.top+','+r.width+','+H;
  if(k===selKey)return;selKey=k;cs.style.display=on?'block':'none';if(!on)return;
@@ -69,8 +98,9 @@ addEventListener('keydown',e=>{const k=KM[e.code];if(k){K[k]=1;e.preventDefault(
  if(e.code=='KeyF'&&e.target!==cs)toggleFS();
  if(e.code=='Enter')click()});
 addEventListener('keyup',e=>{const k=KM[e.code];if(k)K[k]=0});
-// Touch grid: a finger can stay down and slide between cells; whatever cell is under each finger is active.
-// The pad (not a cell) captures the finger, so sliding keeps working; more than 30 px off the pad means no input.
+// Touch buttons, one row: ◀ · both · THRUST · both · ▶. The striped bands between the buttons turn and thrust at once.
+// A finger can stay down and slide along the row; whatever is under each finger is active. The row (not a button)
+// captures the finger, so sliding keeps working; more than 30 px off the row means no input.
 const TK={l:0,r:0,t:0},fingers=new Map(),cells=[...padEl.children];
 function cellAt(x,y){const r=padEl.getBoundingClientRect();if(x<r.left-30||x>r.right+30||y<r.top-30||y>r.bottom+30)return null;
  let best=null,bd=1e9;for(const c of cells){const b=c.getBoundingClientRect(),d=Math.max(b.left-x,0,x-b.right)+Math.max(b.top-y,0,y-b.bottom);if(d<bd){bd=d;best=c}}return best}
@@ -78,7 +108,7 @@ function padSync(){TK.l=TK.r=TK.t=0;for(const c of cells)c.classList.remove('on'
  for(const c of fingers.values())if(c){const k=c.dataset.k;if(k.includes('l'))TK.l=1;if(k.includes('r'))TK.r=1;if(k.includes('t'))TK.t=1;c.classList.add('on')}}
 padEl.addEventListener('pointerdown',e=>{e.preventDefault();try{padEl.setPointerCapture(e.pointerId)}catch(x){}fingers.set(e.pointerId,cellAt(e.clientX,e.clientY));padSync()});
 padEl.addEventListener('pointermove',e=>{if(!fingers.has(e.pointerId))return;const c=cellAt(e.clientX,e.clientY);
- if(c!==fingers.get(e.pointerId)){fingers.set(e.pointerId,c);padSync();if(c&&navigator.vibrate&&navigator.userActivation&&navigator.userActivation.hasBeenActive)navigator.vibrate(8)}});// a tick on Android when you cross into a cell
+ if(c!==fingers.get(e.pointerId)){fingers.set(e.pointerId,c);padSync();if(c)haptic('tick')}});// a tick when you cross into another button
 for(const t of['pointerup','pointercancel','lostpointercapture'])padEl.addEventListener(t,e=>{if(fingers.delete(e.pointerId))padSync()});
 cv.addEventListener('pointerdown',click);
 addEventListener('contextmenu',e=>e.preventDefault());
@@ -86,7 +116,7 @@ function click(e){
  if(onFSButton(e))return;// handled by the click listener
  const r=cv.getBoundingClientRect(),y=(e&&e.clientY!=null?(e.clientY-r.top)/r.height*H:-1)-oy();
  if(state=='menu'){if(!e||y>=318&&y<383)solo('bot');else if(y>=383&&y<448)solo('time');else if(y>=448&&y<513)startMP(Math.random().toString(36).slice(2,7).toUpperCase())}
- else if(state=='join'){if(!e||y>=330&&y<410)startMP(room);else if(y>=520){history.replaceState(null,'',location.pathname);state='menu'}}
+ else if(state=='join'){if(!e||y>=330&&y<410)startMP(room);else if(y>=520)back()}
  else if(state=='over'){if(mp)send({t:'next',rid:mp.rid,map:(map+1)%MAPS.length});else{newRound((map+1)%MAPS.length);state='play';cd=mode=='time'?180:0}}
  else if(state=='lobby'){if(y+oy()>H-140)leave();else share()}}
 function solo(m){leave();mode=m;wins=[0,0];newRound(0);state='play';cd=m=='time'?180:0}
@@ -190,7 +220,7 @@ function boom(s){const cols=[s.col,'#fff','#ffb347','#ff6a3d'];
 const camX=x=>Math.max(0,Math.min(WD-W,x-W/2)),camY=y=>Math.max(0,Math.min(WD-H,y-H/2));
 // On a crash a "ghost" keeps flying the ship's course (gravity included) until the respawn; the camera rides along,
 // keeping its offset from the moment of the crash, off the map if that's where the course goes.
-function crash(s){boom(s);s.dead=100;s.fix=0;s.care=(s.care||0)+1;if(s===P1)shake=16;
+function crash(s){boom(s);s.dead=100;s.fix=0;s.care=(s.care||0)+1;if(s===P1){shake=16;haptic('crash')}
  s.gx=s.x;s.gy=s.y;s.gvx=s.vx;s.gvy=s.vy;s.cox=camX(s.x)-s.x;s.coy=camY(s.y)-s.y}
 function step(s,l,r,t){
  if(s.dead){s.gvy+=G;s.gvx*=.9995;s.gvy*=.9995;s.gx+=s.gvx;s.gy+=s.gvy;if(--s.dead==0){const p=s.home;s.a=-Math.PI/2;s.x=p.x;s.y=p.py-low(s.a)-1;s.pad=p;s.vx=s.vy=0;s.land=1}return}
@@ -245,15 +275,16 @@ function update(){
  else if(mode=='bot'){const[l,r,t]=live?bot(P2):[0,0,0];step(P2,l,r,t)}
  else if(live)tm++;
  if(!live)return;
- if(mode=='time'){if(P1.n>=circ.length){state='over';const b=best();msg=`All ${circ.length} in ${fmt(tm)}`;
+ if(mode=='time'){if(P1.n>=circ.length){state='over';haptic('success');const b=best();msg=`All ${circ.length} in ${fmt(tm)}`;
   if(!b||tm<b){store.set('sa_best_'+map,tm);msg2=b?'New best time!':'Best time saved'}else msg2='Your best: '+fmt(b)}}
  else if(P1.n>=need||P2.n>=need){state='over';msg2='';
-  if(P1.n>P2.n){wins[0]++;msg='You Win!'}else if(P1.n<P2.n){wins[1]++;msg='You Lose'}else msg='Draw'}}
+  if(P1.n>P2.n){wins[0]++;msg='You Win!'}else if(P1.n<P2.n){wins[1]++;msg='You Lose'}else msg='Draw';
+  haptic(P1.n>P2.n?'success':P1.n<P2.n?'error':'warning')}}
 function shipDraw(s){if(s.dead)return;g.save();g.translate(s.x-camx,s.y-camy);g.rotate(s.a);g.strokeStyle=s.col;g.lineWidth=2;
  g.beginPath();g.moveTo(22,0);g.lineTo(-16,13);g.lineTo(-8,0);g.lineTo(-16,-13);g.closePath();g.stroke();g.restore()}
 function txt(t,x,y,sz,col,al){g.font=`italic ${sz}px Georgia,serif`;g.fillStyle=col;g.textAlign=al||'center';g.fillText(t,x,y)}
 function draw(){
- syncSel();g.setTransform(S,0,0,S,0,0);g.globalAlpha=1;g.fillStyle='#000';g.fillRect(0,0,W,H);const o=oy();
+ syncSel();if(tg)tgSync();g.setTransform(S,0,0,S,0,0);g.globalAlpha=1;g.fillStyle='#000';g.fillRect(0,0,W,H);const o=oy();
  if(state=='lobby'){txt('Play a friend',W/2,o+200,40,'#b79bff');txt(lmsg,W/2,o+270,19,'#cfd2ff');txt('Room '+room,W/2,o+335,38,'#7dff9a');txt('Tap to share the invite link',W/2,o+405,22,'#ffdc3c');txt('Tap down here to leave',W/2,H-60,16,'#8f93c8');fsIcon();return}
  if(state=='menu'||state=='join'){
   txt('Space Ace',W/2,o+150,64,'#b9bdff');
@@ -261,7 +292,7 @@ function draw(){
   if(state=='join'){txt('You\u2019re invited to room '+room,W/2,o+200,22,'#cfd2ff');txt('▶ Join the race',W/2,o+378,32,'#7dff9a');txt('or go to the menu',W/2,o+560,16,'#8f93c8');fsIcon();return}
   txt('fly the caves · catch the circles',W/2,o+192,17,'#8f93c8');
   txt('▶ Race the bot',W/2,o+358,26,'#7dff9a');txt('⏱ Time trial: catch every circle',W/2,o+423,26,'#ffb347');txt('◆ Play a friend online',W/2,o+488,26,'#b79bff');
-  txt(padEl.offsetHeight?'Keep a finger on the buttons and slide between them · top row thrusts':'Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · Esc menu · F fullscreen',W/2,o+548,16,'#8f93c8');txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,o+575,16,'#ffdc3c');fsIcon();return}
+  txt(padEl.offsetHeight?'Slide along the buttons · the striped bands turn and thrust at once':'Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · Esc menu · F fullscreen',W/2,o+548,16,'#8f93c8');txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,o+575,16,'#ffdc3c');fsIcon();return}
  const sj=shake*.7;
  camx=(P1.dead&&P1.gx!=null?P1.gx+P1.cox:camX(P1.x))+(Math.random()-.5)*sj;camy=(P1.dead&&P1.gy!=null?P1.gy+P1.coy:camY(P1.y))+(Math.random()-.5)*sj;
  g.save();g.translate(-camx,-camy);g.fillStyle=RK;g.fillRect(camx,camy,W,H);g.scale(2,2);
@@ -282,30 +313,32 @@ function draw(){
  const me=flag(myC)+' You';
  if(mode=='time'){const b=best();txt(`${me} ○ ${P1.n}/${circ.length}`,12,30,24,P1.col,'left');txt(`⏱ ${fmt(tm)}`,12,60,24,'#ffdc3c','left');
   txt(`${b?'best '+fmt(b)+' · ':''}map ${map+1}/${MAPS.length}`,12,86,16,'#8f93c8','left')}
- else{const them=mode=='bot'?'🤖 Bot':flag(oppC)+' Friend';
+ else{const them=mode=='bot'?'🤖 Bot':flag(oppC)+' '+(oppN||'Friend');
   txt(`${me} ○ ${P1.n}/${need}`,12,30,24,P1.col,'left');txt(`${them} ○ ${P2.n}/${need}`,12,60,24,P2.col,'left');
   txt(`wins ${wins[0]}–${wins[1]} · map ${map+1}/${MAPS.length}`,12,86,16,'#8f93c8','left')}
  if(state=='over'){txt(msg,W/2,H/2-14,mode=='time'?44:56,'#7dff9a');if(msg2)txt(msg2,W/2,H/2+24,22,'#ffdc3c');txt('Tap or press Enter for the next map',W/2,H/2+(msg2?60:34),20,'#cfd2ff')}
  else if(P1.dead)txt('crashed — respawning',W/2,H/2+90,22,'#ff8a8a');
  if(cd>0)txt(Math.ceil(cd/60),W/2,H/2-40,96,'#ffdc3c');
  fsIcon()}
-let mp=null,tick=0,cd=0,oppC=null,room='',lmsg='';
-const send=o=>{if(mp&&mp.open)mp.ws.send(JSON.stringify(o))};
-function leave(){if(mp){try{mp.ws.close()}catch(e){}}mp=null;oppC=null;cd=0;state='menu'}
+let mp=null,tick=0,cd=0,oppC=null,oppN='',room='',lmsg='';
+const send=o=>{if(mp&&mp.open)mp.ws.send(JSON.stringify(o))},sendMe=()=>send({t:'me',c:myC,n:tgName});// country, and first name in Telegram
+function leave(){if(mp){try{mp.ws.close()}catch(e){}}mp=null;oppC=null;oppN='';cd=0;state='menu'}
 function share(){const u=location.origin+location.pathname+'?r='+room;
- if(navigator.share)navigator.share({title:'Space Ace',text:'Race me in Space Ace!',url:u}).catch(()=>{});
+ if(tg){try{const l=TG_BOT?`https://t.me/${TG_BOT}?startapp=${room}`:u;// Telegram's chat picker
+  tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(l)+'&text='+encodeURIComponent('Race me in Space Ace! Room '+room))}catch(e){}}
+ else if(navigator.share)navigator.share({title:'Space Ace',text:'Race me in Space Ace!',url:u}).catch(()=>{});
  else if(navigator.clipboard){navigator.clipboard.writeText(u);lmsg='Invite link copied!'}}
 function startMP(code){leave();room=code;mode='online';wins=[0,0];state='lobby';lmsg='Connecting…';
  const ws=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host+'/ws?room='+code);mp={ws,open:0,slot:0,rid:0};
- ws.onopen=()=>{if(!mp||mp.ws!=ws)return;mp.open=1;lmsg='Waiting for your friend…';send({t:'me',c:myC})};
+ ws.onopen=()=>{if(!mp||mp.ws!=ws)return;mp.open=1;lmsg='Waiting for your friend…';sendMe()};
  ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}if(mp&&mp.ws==ws)net(m)};
  ws.onclose=()=>{if(mp&&mp.ws==ws){mp.open=0;if(!mp.full&&state!='menu'){state='lobby';lmsg='Connection lost.'}}}}
 function net(m){
  const f=v=>Math.max(-9999,Math.min(9999,+v||0));
  if(m.t=='hello')mp.slot=m.slot;
  else if(m.t=='full'){mp.full=1;lmsg='That room already has two players.'}
- else if(m.t=='me'){if(/^[A-Z]{2}$/.test(m.c))oppC=m.c}
- else if(m.t=='peer'){if(m.n<2){oppC=null;if(state!='menu'){state='lobby';lmsg='Waiting for your friend…'}}}
+ else if(m.t=='me'){if(/^[A-Z]{2}$/.test(m.c))oppC=m.c;oppN=clean(m.n)}
+ else if(m.t=='peer'){if(m.n<2){oppC=null;oppN='';if(state!='menu'){state='lobby';lmsg='Waiting for your friend…'}}}
  else if(m.t=='go'){mp.rid=m.rid;newRound(m.map);P2.tx=P2.x;P2.ty=P2.y;P2.th=0;cd=180;state='play'}
  else if(m.t=='took'){const c=circ&&circ[m.i];if(c&&!c.t){c.t=1;(m.p==mp.slot?P1:P2).n++}}
  else if(m.t=='s'&&(state=='play'||state=='over')){P2.tx=f(m.x);P2.ty=f(m.y);P2.vx=f(m.vx);P2.vy=f(m.vy);P2.a=f(m.a);P2.th=m.th?1:0;
@@ -313,6 +346,7 @@ function net(m){
 let last=0,acc=0;
 function loop(t){acc+=Math.min(100,t-last);last=t;while(acc>16.67){update();acc-=16.67}draw();requestAnimationFrame(loop)}
 requestAnimationFrame(loop);
-// Invite links (?r=CODE) open a join screen first, so the friend can pick a country before the race.
-if(typeof location!='undefined'){const qr=new URLSearchParams(location.search).get('r');if(qr){room=qr.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12);if(room)state='join'}}
+// Invite links open a join screen first, so the friend can pick a country before the race: ?r=CODE on the web,
+// t.me/<bot>?startapp=CODE in Telegram (Telegram passes the code on as ?tgWebAppStartParam=CODE).
+if(typeof location!='undefined'){const q=new URLSearchParams(location.search),qr=q.get('r')||q.get('tgWebAppStartParam');if(qr){room=roomOf(qr);if(room)state='join'}}
 </script></body></html>

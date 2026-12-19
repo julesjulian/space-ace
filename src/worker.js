@@ -54,12 +54,16 @@ export class Room extends DurableObject {
     } else if (m.t === "next" && st.live && m.rid === st.rid && Number.isInteger(m.map) && m.map >= 0 && m.map < 64) {
       this.go(m.map);
     } else if (m.t === "me" && typeof m.c === "string" && /^[A-Z]{2}$/.test(m.c)) {
-      // A player's country: remember it on their socket, tell the other player, and send back the other's.
-      ws.serializeAttachment({ ...ws.deserializeAttachment(), c: m.c });
-      this.all({ t: "me", c: m.c }, ws);
+      // A player's country, and first name when playing in Telegram (plain text, at most 20 characters):
+      // remember them on their socket, tell the other player, and send back the other's.
+      const name = typeof m.n === "string"
+        ? [...m.n.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, "").trim()].slice(0, 20).join("")
+        : "";
+      ws.serializeAttachment({ ...ws.deserializeAttachment(), c: m.c, n: name });
+      this.all({ t: "me", c: m.c, n: name }, ws);
       for (const w of this.ctx.getWebSockets()) {
-        const c = w !== ws && w.deserializeAttachment()?.c;
-        if (c) ws.send(j({ t: "me", c }));
+        const a = w !== ws && w.deserializeAttachment();
+        if (a?.c) ws.send(j({ t: "me", c: a.c, n: a.n || "" }));
       }
     }
   }
