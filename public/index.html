@@ -269,22 +269,19 @@ function thrustFx(s,l,r){const c=Math.cos(s.a),n=Math.sin(s.a),H=HULL[1],sides=l
   for(let i=0;i<k;i++){const vx=-c*2.5+(Math.random()-.5)+s.vx*.3,vy=-n*2.5+(Math.random()-.5)+s.vy*.3,f=Math.random();
    parts.push({x:s.x+ox+vx*f,y:s.y+oy+vy*f,vx,vy,l:22,L:22,c:s.col})}}}
 // Crash: sparks in the ship's colour. Each carries the ship's momentum (mx/my, with gravity, slowly fading) on top
-// of its own burst (vx/vy, braking hard). Every burst points forward, within about 55° of the way the ship
-// was going (most near the middle). So the debris flies on ahead along its course.
+// of its own burst (vx/vy, braking hard). Every burst points forward, within about 75° of the way the ship
+// was going (most near the middle), at widely varying speeds; all of it flies at once. So the debris flies on ahead along its course.
 function boom(s){const dir=Math.hypot(s.vx,s.vy)>.3?Math.atan2(s.vy,s.vx):s.a;
- for(let i=0;i<220;i++){const a=dir+(Math.random()+Math.random()-1)*.95,v=1+Math.random()**.6*6.5,l=50+Math.random()*60|0;
+ for(let i=0;i<400;i++){const a=dir+(Math.random()+Math.random()-1)*1.35,v=.6+Math.random()**.7*8.5,l=50+Math.random()*60|0;
   parts.push({x:s.x,y:s.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,mx:s.vx,my:s.vy,l,L:l,c:s.col,dr:.955,w:i%3?1.5:2.5})}
  parts.push({x:s.x,y:s.y,vx:0,vy:0,mx:s.vx,my:s.vy,l:10,L:10,c:s.col,flash:46})}
 const camX=x=>Math.max(0,Math.min(WD-W,x-W/2)),camY=y=>Math.max(0,Math.min(WD-H,y-H/2));
 // On a crash a "ghost" keeps flying the ship's course (gravity included) until the respawn; the camera rides along,
 // keeping its offset from the moment of the crash, off the map if that's where the course goes.
 function crash(s){boom(s);s.dead=100;s.fix=0;s.care=(s.care||0)+1;if(s===P1)shake=16;
- s.cx=s.x;s.cy=s.y;s.cvx=s.vx;s.cvy=s.vy;s.cdir=Math.hypot(s.vx,s.vy)>.3?Math.atan2(s.vy,s.vx):s.a;s.gx=s.x;s.gy=s.y;s.gvx=s.vx;s.gvy=s.vy;s.cox=camX(s.x)-s.x;s.coy=camY(s.y)-s.y}
+ s.gx=s.x;s.gy=s.y;s.gvx=s.vx;s.gvy=s.vy;s.cox=camX(s.x)-s.x;s.coy=camY(s.y)-s.y}
 function step(s,l,r,t){
- if(s.dead){// the wreck keeps spitting debris from where it crashed for a while
-  if(s.dead>40)for(let i=0;i<3;i++){const a=s.cdir+(Math.random()+Math.random()-1)*.95,v=.5+Math.random()**.6*5*s.dead/100,l=40+Math.random()*50|0;
-   parts.push({x:s.cx,y:s.cy,vx:Math.cos(a)*v,vy:Math.sin(a)*v,mx:s.cvx,my:s.cvy,l,L:l,c:s.col,dr:.96,w:i?1.5:2.5})}
-  s.gvy+=G;s.gvx*=.9995;s.gvy*=.9995;s.gx+=s.gvx;s.gy+=s.gvy;if(--s.dead==0){const p=s.home;s.a=-Math.PI/2;s.x=p.x;s.y=p.py-low(s.a)-1;s.pad=p;s.vx=s.vy=0;s.land=1}return}
+ if(s.dead){s.gvy+=G;s.gvx*=.9995;s.gvy*=.9995;s.gx+=s.gvx;s.gy+=s.gvy;if(--s.dead==0){const p=s.home;s.a=-Math.PI/2;s.x=p.x;s.y=p.py-low(s.a)-1;s.pad=p;s.vx=s.vy=0;s.land=1}return}
  if(s.land)l=r=0;// no turning while parked on a pad
  s.a+=(r-l)*.06;
  if(s.fix>0){if(l||r||t)s.fix=0;else{const e=Math.atan2(Math.sin(-Math.PI/2-s.a),Math.cos(-Math.PI/2-s.a));s.a+=--s.fix?e*.3:e}}// ease upright after touchdown
