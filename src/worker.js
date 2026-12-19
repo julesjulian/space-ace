@@ -37,13 +37,13 @@ async function tgApi(env, method, body) {
   return r.json();
 }
 
-// One Room per invite code. It relays ship positions and decides who touched each circle first. Everything else
-// (maps, physics) runs on the phones. A race starts once both players are ready: whoever joins is ready at once;
+// One Room per invite code. It relays ship positions, decides who touched each circle first, and picks the maps.
+// Everything else (drawing the maps, physics) runs on the phones. A race starts once both players are ready: whoever joins is ready at once;
 // whoever was waiting taps to start, since they may have gone off to send the invite.
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.st = { map: 0, rid: 0, taken: {}, live: false };
+    this.st = { map: -1, rid: 0, taken: {}, live: false, maps: 13, bag: [] };
     ctx.blockConcurrencyWhile(async () => {
       const s = await ctx.storage.get("st");
       if (s) this.st = s;
@@ -66,10 +66,22 @@ export class Room extends DurableObject {
   }
   maybeGo() {
     const s = this.socks();
-    if (s.length === 2 && !this.st.live && s.every((w) => this.att(w).ready)) this.go(this.st.map);
+    if (s.length === 2 && !this.st.live && s.every((w) => this.att(w).ready)) this.go(this.nextMap());
+  }
+  // Maps come in a shuffled order: a random first map, then none again until the room has raced them all, and
+  // never the same map twice in a row. The room picks, so both players always fly the same one.
+  nextMap() {
+    const st = this.st, n = st.maps || 13;
+    if (!Array.isArray(st.bag) || !st.bag.length) {
+      const b = [...Array(n).keys()];
+      for (let i = n - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [b[i], b[k]] = [b[k], b[i]]; }
+      if (n > 1 && b[n - 1] === st.map) [b[0], b[n - 1]] = [b[n - 1], b[0]];
+      st.bag = b;
+    }
+    return st.bag.pop();
   }
   go(map) {
-    this.st = { map, rid: this.st.rid + 1, taken: {}, live: true };
+    this.st = { ...this.st, map, rid: this.st.rid + 1, taken: {}, live: true };
     this.save();
     this.all({ t: "go", map, rid: this.st.rid });
   }
@@ -89,6 +101,9 @@ export class Room extends DurableObject {
     const u = new URL(req.url);
     const pid = (u.searchParams.get("pid") || "").replace(/[^a-z0-9]/gi, "").slice(0, 16);
     const room = (u.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+    // How many maps the game has (the page knows): a new count starts a new shuffle.
+    const maps = +u.searchParams.get("maps");
+    if (Number.isInteger(maps) && maps >= 1 && maps <= 64 && maps !== this.st.maps) { this.st.maps = maps; this.st.bag = []; this.save(); }
     // The same player connecting again (a reload, or back from the bot's message) takes over their old seat.
     let slot;
     const old = pid && this.socks().find((w) => this.att(w).pid === pid);
@@ -122,8 +137,8 @@ export class Room extends DurableObject {
       this.all({ t: "s", x: n(m.x), y: n(m.y), vx: n(m.vx), vy: n(m.vy), a: n(m.a), d: m.d ? 1 : 0, th: m.th ? 1 : 0 }, ws);
     } else if (m.t === "take" && st.live && Number.isInteger(m.i) && m.i >= 0 && m.i < 64 && st.taken[m.i] === undefined) {
       st.taken[m.i] = a.slot; this.save(); this.all({ t: "took", i: m.i, p: a.slot });
-    } else if (m.t === "next" && st.live && m.rid === st.rid && Number.isInteger(m.map) && m.map >= 0 && m.map < 64) {
-      this.go(m.map);
+    } else if (m.t === "next" && st.live && m.rid === st.rid) {
+      this.go(this.nextMap());
     } else if (m.t === "start") {
       this.set(ws, { ready: true }); this.peers(); this.maybeGo();
     } else if (m.t === "me" && typeof m.c === "string" && /^[A-Z]{2}$/.test(m.c)) {

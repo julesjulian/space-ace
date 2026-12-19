@@ -126,11 +126,17 @@ function click(e){
  const r=cv.getBoundingClientRect(),y=(e&&e.clientY!=null?(e.clientY-r.top)/r.height*H:-1)-oy();
  if(state=='menu'){if(!e||y>=318&&y<383)solo('bot');else if(y>=383&&y<448)solo('time');else if(y>=448&&y<513)startMP(Math.random().toString(36).slice(2,7).toUpperCase(),true)}
  else if(state=='join'){if(!e||y>=330&&y<410)startMP(room);else if(y>=520)back()}
- else if(state=='over'){if(mp)send({t:'next',rid:mp.rid,map:(map+1)%MAPS.length});else{newRound((map+1)%MAPS.length);state='play';cd=mode=='time'?180:0}}
+ else if(state=='over'){if(mp)send({t:'next',rid:mp.rid});else{newRound(nextMap());state='play';cd=mode=='time'?180:0}}
  else if(state=='lobby'){if(y+oy()>H-140)leave();else if(!mp)return;
   else if(mp.open&&mp.n>=2){if(!mp.me)send({t:'start'})}// your friend is here: start the race
   else if(mp.open)share();else if(mp.closed&&!mp.full)startMP(room)}}
-function solo(m){leave();mode=m;wins=[0,0];newRound(0);state='play';cd=m=='time'?180:0}
+function solo(m){leave();mode=m;wins=[0,0];newRound(nextMap());state='play';cd=m=='time'?180:0}
+// Solo maps come in a shuffled order: a random first map, then none again until you've flown them all, and never
+// the same map twice in a row. (Online, the room picks the maps the same way, so both players get the same one.)
+let bag=[],lastMap=-1;
+function nextMap(){if(!bag.length){bag=[...MAPS.keys()];for(let i=bag.length-1;i>0;i--){const k=Math.random()*(i+1)|0;[bag[i],bag[k]]=[bag[k],bag[i]]}
+  const l=bag.length-1;if(l&&bag[l]==lastMap)[bag[0],bag[l]]=[bag[l],bag[0]]}
+ return lastMap=bag.pop()}
 function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function solid(x,y){const px=x>>1,py=y>>1;return x<0||y<0||px>=WW||py>=HH||mask[py*WW+px]}
 // The ship as drawn (nose, wing tip, tail notch, wing tip), grown 7% so its line width counts too.
@@ -334,10 +340,10 @@ function draw(){
  if(mode!='time'){g.fillStyle=P2.col;g.fillRect(mx+P2.x*k-2,my+P2.y*k-2,4,4)}g.fillStyle=P1.col;g.fillRect(mx+P1.x*k-2.5,my+P1.y*k-2.5,5,5);
  const me=flag(myC)+' You';
  if(mode=='time'){const b=best();txt(`${me} ○ ${P1.n}/${circ.length}`,12,30,24,P1.col,'left');txt(`⏱ ${fmt(tm)}`,12,60,24,'#ffdc3c','left');
-  txt(`${b?'best '+fmt(b)+' · ':''}map ${map+1}/${MAPS.length}`,12,86,16,'#8f93c8','left')}
+  txt(`${b?'best '+fmt(b)+' · ':''}map ${map+1}`,12,86,16,'#8f93c8','left')}
  else{const them=mode=='bot'?'🤖 Bot':flag(oppC)+' '+(oppN||'Friend');
   txt(`${me} ○ ${P1.n}/${need}`,12,30,24,P1.col,'left');txt(`${them} ○ ${P2.n}/${need}`,12,60,24,P2.col,'left');
-  txt(`wins ${wins[0]}–${wins[1]} · map ${map+1}/${MAPS.length}`,12,86,16,'#8f93c8','left')}
+  txt(`wins ${wins[0]}–${wins[1]} · map ${map+1}`,12,86,16,'#8f93c8','left')}
  if(state=='over'){txt(msg,W/2,H/2-14,mode=='time'?44:56,'#7dff9a');if(msg2)txt(msg2,W/2,H/2+24,22,'#ffdc3c');txt('Tap or press Enter for the next map',W/2,H/2+(msg2?60:34),20,'#cfd2ff')}
  else if(P1.dead)txt('crashed — respawning',W/2,H/2+90,22,'#ff8a8a');
  if(cd>0)txt(Math.ceil(cd/60),W/2,H/2-40,96,'#ffdc3c');
@@ -355,7 +361,7 @@ function share(){const u=location.origin+location.pathname+'?r='+room;
 // host: you opened a new room. In Telegram, Telegram then asks whether the bot may message you (once).
 function startMP(code,host){leave();room=code;mode='online';wins=[0,0];state='lobby';lmsg='Connecting…';
  if(host&&tg&&tgWrite==null){const u=(tg.initDataUnsafe||{}).user||{};if(u.allows_write_to_pm)tgWrite=true;else if(tgV('6.9'))try{tg.requestWriteAccess(ok=>{tgWrite=!!ok})}catch(e){}}
- const ws=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host+'/ws?room='+code+'&pid='+myPid);mp={ws,open:0,slot:0,rid:0};
+ const ws=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host+'/ws?room='+code+'&pid='+myPid+'&maps='+MAPS.length);mp={ws,open:0,slot:0,rid:0};
  ws.onopen=()=>{if(!mp||mp.ws!=ws)return;mp.open=1;lmsg='Waiting for your friend…';sendMe();sendTg()};
  ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}if(mp&&mp.ws==ws)net(m)};
  ws.onclose=e=>{if(!mp||mp.ws!=ws)return;mp.open=0;mp.closed=1;document.title=baseTitle;
@@ -371,7 +377,7 @@ function net(m){
  else if(m.t=='tgok')mp.tgok=1;// the server checked your Telegram identity and can message you
  else if(m.t=='peer'){mp.n=m.n;mp.me=!!m.me;document.title=m.n>=2&&!m.me?'▶ Your friend is here · '+baseTitle:baseTitle;
   if(m.n<2){oppC=null;oppN='';if(state!='menu'){state='lobby';lmsg='Waiting for your friend…'}}}
- else if(m.t=='go'){mp.rid=m.rid;document.title=baseTitle;newRound(m.map);P2.tx=P2.x;P2.ty=P2.y;P2.th=0;cd=180;state='play'}
+ else if(m.t=='go'){mp.rid=m.rid;document.title=baseTitle;newRound((m.map>>>0)%MAPS.length);P2.tx=P2.x;P2.ty=P2.y;P2.th=0;cd=180;state='play'}
  else if(m.t=='took'){const c=circ&&circ[m.i];if(c&&!c.t){c.t=1;(m.p==mp.slot?P1:P2).n++}}
  else if(m.t=='s'&&(state=='play'||state=='over')){P2.tx=f(m.x);P2.ty=f(m.y);P2.vx=f(m.vx);P2.vy=f(m.vy);P2.a=f(m.a);P2.th=m.th?1:0;
   if(m.d&&!P2.dead)boom(P2);P2.dead=m.d?1:0}}
