@@ -161,7 +161,7 @@ const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid di
 [0,0,[815,700],(P,C,K,S,Z,R,Q,O,D)=>{R(560,250,170,350);R(915,250,170,350);R(1270,250,170,350);Q(1,560,560,1440,560,1440,900,1000,1750,560,900);Z(700,760,230,70);Z(1070,760,230,70);Z(850,1150,300,60);D(815,700);D(1185,700);D(1000,1000)},{mirror:1,circ:[[645,320],[1000,320],[1355,320],[1000,1000],[1000,1620]]}],
 [280,1,[1000,1000],(P,C,K,S,Z,R,Q,O,D)=>{O(1,850,1000,1000);O(0,650,1000,1000);O(1,470,1000,1000);O(0,300,1000,1000);O(1,150,1000,1000);R(930,340,140,360);R(930,1300,140,360);R(340,930,360,140);R(1300,930,360,140);R(950,690,100,180);R(950,1140,100,170);D(1000,250);D(1000,1750);D(250,1000);D(1750,1000);D(1000,600);D(1000,1400)},{mirror:1}],
 [150,1,[1000,590],(P,C,K,S,Z,R,Q,O,D)=>{C(130,1000,330);P(120,1000,330,1000,520);Q(1,620,520,1380,520,1380,1500,1000,1800,620,1500);for(let i=0;i<3;i++)for(let j=0;j<3;j++)Z(720+i*220,640+j*250,120,120);D(1000,590)},{mirror:1,pads:1,circ:[[1000,330],...[670,890,1110,1330].flatMap(x=>[580,1325].map(y=>[x,y])),...[825,1075].flatMap(y=>[670,1330].map(x=>[x,y]))]}],
-[235,1,[1000,1570],(P,C,K,S,Z,R,Q,O,D)=>{C(330,1000,1500);K(140,1000,1380);Q(0,930,1610,1070,1610,1000,1740);P(150,1000,1250,1000,950);Q(1,350,500,1000,380,1650,520,1700,800,1300,960,700,940,380,760);K(120,800,640);K(100,1150,700);D(1000,1570);D(1450,700)}],
+[235,1,[1000,1570],(P,C,K,S,Z,R,Q,O,D)=>{C(360,1000,1500);K(100,1000,1450);Q(0,950,1640,1050,1640,1000,1730);P(150,1000,1250,1000,950);Q(1,350,500,1000,380,1650,520,1700,800,1300,960,700,940,380,760);K(120,800,640);K(100,1150,700);D(1000,1570);D(1450,700)}],
 [40,1,[600,380],(P,C,K,S,Z,R,Q,O,D)=>{C(330,600,600);K(130,600,600);C(330,1400,1400);K(130,1400,1400);C(260,1400,500);K(100,1400,500);P(130,600,900,700,1100,1100,1250,1400,1100);P(120,930,600,1150,550,1250,500);D(600,370);D(1400,1300)}],
 [120,1,[800,450],(P,C,K,S,Z,R,Q,O,D)=>{Q(1,400,300,1600,300,1100,950,900,950);Q(1,900,1050,1100,1050,1600,1700,400,1700);R(930,940,140,120);Z(700,500,200,60);Z(1100,500,200,60);Z(800,1350,400,60);D(800,450);D(1200,450);D(1000,1300);D(600,1650)},{mirror:1}],
 [300,1,[600,300],(P,C)=>{P(120,300,300,1700,300,1700,700,300,700,300,1100,1700,1100,1700,1500,300,1500)}],
@@ -252,9 +252,11 @@ function buildMini(){const n=Math.max(1,Math.round(MW*S)),c=document.createEleme
  m.strokeStyle='#ffdc3c';m.lineWidth=2*S/k;m.beginPath();for(const p of pads){m.moveTo(p.mx-35,p.my);m.lineTo(p.mx+35,p.my)}m.stroke();return c}
 // Exhaust: three particles a frame, each already a random part of the way along its first frame's path,
 // so they spread into a stream instead of stacking up.
-function thrustFx(s){const c=Math.cos(s.a),n=Math.sin(s.a);
- for(let i=0;i<3;i++){const vx=-c*2.5+(Math.random()-.5)+s.vx*.3,vy=-n*2.5+(Math.random()-.5)+s.vy*.3,f=Math.random();
-  parts.push({x:s.x-c*16+vx*f,y:s.y-n*16+vy*f,vx,vy,l:22,L:22,c:s.col})}}
+// Out of both rear corners; while turning, only out of the outer one (thrust on the right to turn left).
+function thrustFx(s,l,r){const c=Math.cos(s.a),n=Math.sin(s.a),H=HULL[1],sides=l&&!r?[1]:r&&!l?[-1]:[1,-1],k=sides.length>1?2:3;
+ for(const sd of sides){const ox=H[0]*c-sd*H[1]*n,oy=H[0]*n+sd*H[1]*c;
+  for(let i=0;i<k;i++){const vx=-c*2.5+(Math.random()-.5)+s.vx*.3,vy=-n*2.5+(Math.random()-.5)+s.vy*.3,f=Math.random();
+   parts.push({x:s.x+ox+vx*f,y:s.y+oy+vy*f,vx,vy,l:22,L:22,c:s.col})}}}
 // Crash: sparks in the ship's colour. Each carries the ship's momentum (mx/my, with gravity, slowly fading) on top
 // of its own burst (vx/vy, braking hard). Every burst points forward, within about 55° of the way the ship
 // was going (most near the middle). So the debris flies on ahead along its course.
@@ -276,7 +278,7 @@ function step(s,l,r,t){
  s.a+=(r-l)*.06;
  if(s.fix>0){if(l||r||t)s.fix=0;else{const e=Math.atan2(Math.sin(-Math.PI/2-s.a),Math.cos(-Math.PI/2-s.a));s.a+=--s.fix?e*.3:e}}// ease upright after touchdown
  if(s.land&&s.pad)s.y=s.pad.py-low(s.a)-1;// sitting on a pad: turning lifts the ship so its lowest corner rests on the pad
- if(t){s.vx+=Math.cos(s.a)*.13;s.vy+=Math.sin(s.a)*.13;thrustFx(s);s.land=0}
+ if(t){s.vx+=Math.cos(s.a)*.13;s.vy+=Math.sin(s.a)*.13;thrustFx(s,l,r);s.land=0}
  s.vy+=G;s.vx*=.9995;s.vy*=.9995;
  s.x+=s.vx;s.y+=s.vy;
  if(hit(s.x,s.y,s.a)){const lo=low(s.a),p=pads.find(p=>s.x>p.x0&&s.x<p.x1&&Math.abs(s.y+lo-p.py)<16),d=Math.atan2(Math.sin(s.a+Math.PI/2),Math.cos(s.a+Math.PI/2));
