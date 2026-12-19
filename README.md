@@ -10,7 +10,9 @@ Open the game's URL on your phone, tap "Play a friend online", then share the in
 
 ## Telegram
 
-The game also runs as a Telegram Mini App. There's no bot server: Telegram opens the same URL, and the page loads Telegram's script only when Telegram opened it. Inside Telegram it goes fullscreen on phones, stops a swipe from closing it, uses Telegram's back button and haptics, and shows your first name to your opponent.
+The game also runs as a Telegram Mini App ([@SpaceAceGameBot](https://t.me/SpaceAceGameBot)). Telegram opens the same URL, and the page loads Telegram's script only when Telegram opened it. Inside Telegram it goes fullscreen on phones, stops a swipe from closing it, uses Telegram's back button, and shows your first name to your opponent.
+
+Online races start when both players are in: whoever joins is ready at once, and whoever was waiting taps "Tap to start the race". With the bot's token set (step 6), a player in Telegram who is waiting gets a message from the bot when their friend joins, with a "▶ Start the race" button that brings them straight back into the room.
 
 Setup, in a chat with [@BotFather](https://t.me/BotFather):
 
@@ -19,6 +21,9 @@ Setup, in a chat with [@BotFather](https://t.me/BotFather):
 3. Optional: `/mybots` → your bot → Bot Settings → Menu Button → the same URL, titled `Play`. This puts a Play button next to the message box in the bot's chat.
 4. Optional: `/setuserpic` → send `public/telegram-bot-picture.png`.
 5. Set `TG_BOT` in `public/index.html` to the bot's username, without the `@`. Invites sent from inside Telegram then look like `https://t.me/<bot>?startapp=ROOM` and open the game in Telegram. Until it's set, they carry the web link.
+6. For "your friend joined" messages: in BotFather, `/mybots` → your bot → API Token, and copy it. In the Cloudflare dashboard: Workers & Pages → `space-ace` → Settings → Variables and Secrets → Add → type **Secret**, name `TG_BOT_TOKEN`, paste the token → Deploy. Secrets stay set across deploys. Never commit the token; this repo is public.
+
+The worker only messages a player after checking Telegram's signature on their launch data with the token, and at most once a minute per player. To test locally, put `TG_BOT_TOKEN=…` in `.dev.vars` (ignored by git).
 
 ## Test locally
 

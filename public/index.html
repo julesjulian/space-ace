@@ -21,7 +21,7 @@ canvas{background:#000;display:block;max-width:100vw}
 <select id="cs" aria-label="Your country"></select>
 <div id="pad"><div data-k="l">◀</div><div class="mix" data-k="lt">+</div><div data-k="t">THRUST</div><div class="mix" data-k="rt">+</div><div data-k="r">▶</div></div>
 <script>
-let W=800,H=600,S=1,mini=null,selKey='',tg=null,tgName='';
+let W=800,H=600,S=1,mini=null,selKey='',tg=null,tgName='',tgWrite=null;
 const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d'),padEl=document.getElementById('pad'),cs=document.getElementById('cs');
 // Fill the window. W x H is the visible world in game pixels: the short side shows 600-900 of them, so phones see
 // what they always did, bigger screens see more of the cave, and beyond that everything just gets larger.
@@ -53,9 +53,6 @@ function fsIcon(){if(!fsOK)return;const x=W-44,y=H-44,s=28,k=9,f=isFS();g.global
 const TG_BOT='SpaceAceGameBot';
 const clean=s=>[...String(s||'').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g,'').trim()].slice(0,20).join(''),
  tgV=v=>!!(tg&&tg.isVersionAtLeast&&tg.isVersionAtLeast(v)),roomOf=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12);
-// Haptics: Telegram's on iPhone and Android; outside Telegram, a short vibration (Android only) for the touch buttons.
-function haptic(k){try{if(tgV('6.1')){const h=tg.HapticFeedback;if(k=='tick')h.selectionChanged();else if(k=='crash')h.impactOccurred('heavy');else h.notificationOccurred(k)}
- else if(k=='tick'&&navigator.vibrate&&navigator.userActivation&&navigator.userActivation.hasBeenActive)navigator.vibrate(8)}catch(e){}}
 if(/[#&]tgWebApp(Data|Version|Platform)=/.test(location.hash)||window.TelegramWebviewProxy){
  const s=document.createElement('script');s.src='https://telegram.org/js/telegram-web-app.js?65';s.onload=tgInit;document.head.appendChild(s)}
 function tgInit(){const t=window.Telegram&&Telegram.WebApp;if(!t||!t.platform||t.platform=='unknown')return;tg=t;
@@ -63,8 +60,8 @@ function tgInit(){const t=window.Telegram&&Telegram.WebApp;if(!t||!t.platform||t
   if(tgV('6.1')){t.setHeaderColor('#000000');t.setBackgroundColor('#0b0b14');t.BackButton.onClick(back)}
   if(tgV('7.10'))t.setBottomBarColor('#0b0b14');
   if(tgV('7.7'))t.disableVerticalSwipes();// a swipe on the touch buttons must steer, not close the game
-  const d=t.initDataUnsafe||{};tgName=clean(d.user&&d.user.first_name);if(mp)sendMe();
-  if(d.start_param&&state=='menu'&&!room){room=roomOf(d.start_param);if(room)state='join'}
+  const d=t.initDataUnsafe||{};tgName=clean(d.user&&d.user.first_name);if(mp){sendMe();sendTg()}
+  if(d.start_param&&state=='menu'&&!room)openInvite(d.start_param);
   t.onEvent('viewportChanged',fit);fsOK=tgV('8.0');
   if(fsOK){for(const ev of['safeAreaChanged','contentSafeAreaChanged','fullscreenChanged'])t.onEvent(ev,fit);
    if(/^(ios|android)$/.test(t.platform)&&!t.isFullscreen)t.requestFullscreen()}// phones: the whole screen; Telegram's buttons float on top
@@ -88,6 +85,8 @@ let DN=null;try{DN=new Intl.DisplayNames(['en'],{type:'region'})}catch(e){}
 const flag=c=>/^[A-Z]{2}$/.test(c||'')?String.fromCodePoint(...[...c].map(x=>0x1F1E6+x.charCodeAt(0)-65)):'🏳️',
  cname=c=>{try{return DN&&DN.of(c)||c}catch(e){return c}},
  store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+// This device's player id: coming back to a room (a reload, or from the bot's message) takes over the old seat.
+let myPid=store.get('sa_pid');if(!/^[a-z0-9]{8,16}$/.test(myPid||'')){myPid=Math.random().toString(36).slice(2,12).padEnd(10,'0');store.set('sa_pid',myPid)}
 let myC=store.get('sa_country');
 if(!CC.includes(myC)){myC='US';for(const l of navigator.languages||[navigator.language||'']){const m=/[-_]([A-Za-z]{2})\b/.exec(l);if(m&&CC.includes(m[1].toUpperCase())){myC=m[1].toUpperCase();break}}}
 for(const[n,c]of CC.map(c=>[cname(c),c]).sort((a,b)=>a[0].localeCompare(b[0]))){const o=document.createElement('option');o.value=c;o.textContent=flag(c)+' '+n;cs.appendChild(o)}
@@ -116,7 +115,7 @@ function padSync(){TK.l=TK.r=TK.t=0;for(const c of cells)c.classList.remove('on'
  for(const c of fingers.values())if(c){const k=c.dataset.k;if(k.includes('l'))TK.l=1;if(k.includes('r'))TK.r=1;if(k.includes('t'))TK.t=1;c.classList.add('on')}}
 padEl.addEventListener('pointerdown',e=>{e.preventDefault();try{padEl.setPointerCapture(e.pointerId)}catch(x){}fingers.set(e.pointerId,cellAt(e.clientX,e.clientY));padSync()});
 padEl.addEventListener('pointermove',e=>{if(!fingers.has(e.pointerId))return;const c=cellAt(e.clientX,e.clientY);
- if(c!==fingers.get(e.pointerId)){fingers.set(e.pointerId,c);padSync();if(c)haptic('tick')}});// a tick when you cross into another button
+ if(c!==fingers.get(e.pointerId)){fingers.set(e.pointerId,c);padSync()}});
 for(const t of['pointerup','pointercancel','lostpointercapture'])padEl.addEventListener(t,e=>{if(fingers.delete(e.pointerId))padSync()});
 cv.addEventListener('pointerdown',click);
 addEventListener('contextmenu',e=>e.preventDefault());
@@ -125,10 +124,12 @@ function click(e){
  if(onMenuButton(e)){if(menuArm>performance.now())leave();else menuArm=performance.now()+2500;return}
  menuArm=0;// any other tap cancels it
  const r=cv.getBoundingClientRect(),y=(e&&e.clientY!=null?(e.clientY-r.top)/r.height*H:-1)-oy();
- if(state=='menu'){if(!e||y>=318&&y<383)solo('bot');else if(y>=383&&y<448)solo('time');else if(y>=448&&y<513)startMP(Math.random().toString(36).slice(2,7).toUpperCase())}
+ if(state=='menu'){if(!e||y>=318&&y<383)solo('bot');else if(y>=383&&y<448)solo('time');else if(y>=448&&y<513)startMP(Math.random().toString(36).slice(2,7).toUpperCase(),true)}
  else if(state=='join'){if(!e||y>=330&&y<410)startMP(room);else if(y>=520)back()}
  else if(state=='over'){if(mp)send({t:'next',rid:mp.rid,map:(map+1)%MAPS.length});else{newRound((map+1)%MAPS.length);state='play';cd=mode=='time'?180:0}}
- else if(state=='lobby'){if(y+oy()>H-140)leave();else share()}}
+ else if(state=='lobby'){if(y+oy()>H-140)leave();else if(!mp)return;
+  else if(mp.open&&mp.n>=2){if(!mp.me)send({t:'start'})}// your friend is here: start the race
+  else if(mp.open)share();else if(mp.closed&&!mp.full)startMP(room)}}
 function solo(m){leave();mode=m;wins=[0,0];newRound(0);state='play';cd=m=='time'?180:0}
 function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function solid(x,y){const px=x>>1,py=y>>1;return x<0||y<0||px>=WW||py>=HH||mask[py*WW+px]}
@@ -226,16 +227,18 @@ function buildMini(){const n=Math.max(1,Math.round(MW*S)),c=document.createEleme
 function thrustFx(s){const c=Math.cos(s.a),n=Math.sin(s.a);
  for(let i=0;i<3;i++){const vx=-c*2.5+(Math.random()-.5)+s.vx*.3,vy=-n*2.5+(Math.random()-.5)+s.vy*.3,f=Math.random();
   parts.push({x:s.x-c*16+vx*f,y:s.y-n*16+vy*f,vx,vy,l:22,L:22,c:s.col})}}
-// Crash: sparks in the ship's colour. Each carries most of the ship's momentum (mx/my, with gravity, slowly fading)
-// on top of its own burst (vx/vy, braking hard), so the debris flies on along the ship's course.
-function boom(s){
- for(let i=0;i<220;i++){const a=Math.random()*6.283,v=1+Math.random()**.6*7.5,l=50+Math.random()*60|0;
-  parts.push({x:s.x,y:s.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,mx:s.vx*.85,my:s.vy*.85,l,L:l,c:s.col,dr:.955,w:i%3?1.5:2.5})}
- parts.push({x:s.x,y:s.y,vx:0,vy:0,mx:s.vx*.85,my:s.vy*.85,l:10,L:10,c:s.col,flash:46})}
+// Crash: sparks in the ship's colour. Each carries the ship's momentum (mx/my, with gravity, slowly fading) on top
+// of its own burst (vx/vy, braking hard). Four in five bursts point forward, within about 55° of the way the ship
+// was going (most near the middle); the rest go every way, slower. So the debris flies on ahead along its course.
+function boom(s){const dir=Math.hypot(s.vx,s.vy)>.3?Math.atan2(s.vy,s.vx):s.a;
+ for(let i=0;i<220;i++){const fw=i%5>0,a=fw?dir+(Math.random()+Math.random()-1)*.95:Math.random()*6.283,
+   v=fw?1+Math.random()**.6*6.5:.5+Math.random()*3,l=50+Math.random()*60|0;
+  parts.push({x:s.x,y:s.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,mx:s.vx,my:s.vy,l,L:l,c:s.col,dr:.955,w:i%3?1.5:2.5})}
+ parts.push({x:s.x,y:s.y,vx:0,vy:0,mx:s.vx,my:s.vy,l:10,L:10,c:s.col,flash:46})}
 const camX=x=>Math.max(0,Math.min(WD-W,x-W/2)),camY=y=>Math.max(0,Math.min(WD-H,y-H/2));
 // On a crash a "ghost" keeps flying the ship's course (gravity included) until the respawn; the camera rides along,
 // keeping its offset from the moment of the crash, off the map if that's where the course goes.
-function crash(s){boom(s);s.dead=100;s.fix=0;s.care=(s.care||0)+1;if(s===P1){shake=16;haptic('crash')}
+function crash(s){boom(s);s.dead=100;s.fix=0;s.care=(s.care||0)+1;if(s===P1)shake=16;
  s.gx=s.x;s.gy=s.y;s.gvx=s.vx;s.gvy=s.vy;s.cox=camX(s.x)-s.x;s.coy=camY(s.y)-s.y}
 function step(s,l,r,t){
  if(s.dead){s.gvy+=G;s.gvx*=.9995;s.gvy*=.9995;s.gx+=s.gvx;s.gy+=s.gvy;if(--s.dead==0){const p=s.home;s.a=-Math.PI/2;s.x=p.x;s.y=p.py-low(s.a)-1;s.pad=p;s.vx=s.vy=0;s.land=1}return}
@@ -290,17 +293,22 @@ function update(){
  else if(mode=='bot'){const[l,r,t]=live?bot(P2):[0,0,0];step(P2,l,r,t)}
  else if(live)tm++;
  if(!live)return;
- if(mode=='time'){if(P1.n>=circ.length){state='over';haptic('success');const b=best();msg=`All ${circ.length} in ${fmt(tm)}`;
+ if(mode=='time'){if(P1.n>=circ.length){state='over';const b=best();msg=`All ${circ.length} in ${fmt(tm)}`;
   if(!b||tm<b){store.set('sa_best_'+map,tm);msg2=b?'New best time!':'Best time saved'}else msg2='Your best: '+fmt(b)}}
  else if(P1.n>=need||P2.n>=need){state='over';msg2='';
-  if(P1.n>P2.n){wins[0]++;msg='You Win!'}else if(P1.n<P2.n){wins[1]++;msg='You Lose'}else msg='Draw';
-  haptic(P1.n>P2.n?'success':P1.n<P2.n?'error':'warning')}}
+  if(P1.n>P2.n){wins[0]++;msg='You Win!'}else if(P1.n<P2.n){wins[1]++;msg='You Lose'}else msg='Draw'}}
 function shipDraw(s){if(s.dead)return;g.save();g.translate(s.x-camx,s.y-camy);g.rotate(s.a);g.strokeStyle=s.col;g.lineWidth=2;
  g.beginPath();g.moveTo(22,0);g.lineTo(-16,13);g.lineTo(-8,0);g.lineTo(-16,-13);g.closePath();g.stroke();g.restore()}
 function txt(t,x,y,sz,col,al){g.font=`italic ${sz}px Georgia,serif`;g.fillStyle=col;g.textAlign=al||'center';g.fillText(t,x,y)}
 function draw(){
  syncSel();if(tg)tgSync();g.setTransform(S,0,0,S,0,0);g.globalAlpha=1;g.fillStyle='#000';g.fillRect(0,0,W,H);const o=oy();
- if(state=='lobby'){txt('Play a friend',W/2,o+200,40,'#b79bff');txt(lmsg,W/2,o+270,19,'#cfd2ff');txt('Room '+room,W/2,o+335,38,'#7dff9a');txt('Tap to share the invite link',W/2,o+405,22,'#ffdc3c');txt('Tap down here to leave',W/2,H-60,16,'#8f93c8');fsIcon();return}
+ if(state=='lobby'){txt('Play a friend',W/2,o+200,40,'#b79bff');
+  if(mp&&mp.open&&mp.n>=2){if(!mp.me){txt((oppN||'Your friend')+' is here!',W/2,o+300,36,'#7dff9a');txt('Tap to start the race',W/2,o+370,26,'#ffdc3c')}
+   else txt('Waiting for '+(oppN||'your friend')+' to start the race…',W/2,o+300,20,'#cfd2ff')}
+  else{txt(lmsg,W/2,o+270,19,'#cfd2ff');txt('Room '+room,W/2,o+335,38,'#7dff9a');
+   if(mp&&mp.open)txt('Tap to share the invite link',W/2,o+405,22,'#ffdc3c');else if(mp&&mp.closed&&!mp.full)txt('Tap to reconnect',W/2,o+405,22,'#ffdc3c');
+   if(mp&&mp.open&&mp.tgok&&tgWrite!==false)txt('We\u2019ll message you in Telegram when your friend joins',W/2,o+445,16,'#8f93c8')}
+  txt('Tap down here to leave',W/2,H-60,16,'#8f93c8');fsIcon();return}
  if(state=='menu'||state=='join'){
   txt('Space Ace',W/2,o+150,64,'#b9bdff');
   txt('your country · tap to change',W/2,o+248,15,'#8f93c8');txt(flag(myC)+' '+cname(myC)+' ▾',W/2,o+284,26,'#ffdc3c');
@@ -335,25 +343,35 @@ function draw(){
  if(cd>0)txt(Math.ceil(cd/60),W/2,H/2-40,96,'#ffdc3c');
  menuIcon();fsIcon()}
 let mp=null,tick=0,cd=0,oppC=null,oppN='',room='',lmsg='';
-const send=o=>{if(mp&&mp.open)mp.ws.send(JSON.stringify(o))},sendMe=()=>send({t:'me',c:myC,n:tgName});// country, and first name in Telegram
-function leave(){if(mp){try{mp.ws.close()}catch(e){}}mp=null;oppC=null;oppN='';cd=0;menuArm=0;state='menu'}
+const send=o=>{if(mp&&mp.open)mp.ws.send(JSON.stringify(o))},sendMe=()=>send({t:'me',c:myC,n:tgName}),// country, and first name in Telegram
+ sendTg=()=>{if(tg&&tg.initData)send({t:'tg',d:tg.initData})},// Telegram's signed launch data, so the bot can message you
+ baseTitle=document.title;
+function leave(){if(mp){try{mp.ws.close()}catch(e){}}mp=null;oppC=null;oppN='';cd=0;menuArm=0;state='menu';document.title=baseTitle}
 function share(){const u=location.origin+location.pathname+'?r='+room;
  if(tg){try{const l=TG_BOT?`https://t.me/${TG_BOT}?startapp=${room}`:u;// Telegram's chat picker
   tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(l)+'&text='+encodeURIComponent('Race me in Space Ace! Room '+room))}catch(e){}}
  else if(navigator.share)navigator.share({title:'Space Ace',text:'Race me in Space Ace!',url:u}).catch(()=>{});
  else if(navigator.clipboard){navigator.clipboard.writeText(u);lmsg='Invite link copied!'}}
-function startMP(code){leave();room=code;mode='online';wins=[0,0];state='lobby';lmsg='Connecting…';
- const ws=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host+'/ws?room='+code);mp={ws,open:0,slot:0,rid:0};
- ws.onopen=()=>{if(!mp||mp.ws!=ws)return;mp.open=1;lmsg='Waiting for your friend…';sendMe()};
+// host: you opened a new room. In Telegram, Telegram then asks whether the bot may message you (once).
+function startMP(code,host){leave();room=code;mode='online';wins=[0,0];state='lobby';lmsg='Connecting…';
+ if(host&&tg&&tgWrite==null){const u=(tg.initDataUnsafe||{}).user||{};if(u.allows_write_to_pm)tgWrite=true;else if(tgV('6.9'))try{tg.requestWriteAccess(ok=>{tgWrite=!!ok})}catch(e){}}
+ const ws=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host+'/ws?room='+code+'&pid='+myPid);mp={ws,open:0,slot:0,rid:0};
+ ws.onopen=()=>{if(!mp||mp.ws!=ws)return;mp.open=1;lmsg='Waiting for your friend…';sendMe();sendTg()};
  ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}if(mp&&mp.ws==ws)net(m)};
- ws.onclose=()=>{if(mp&&mp.ws==ws){mp.open=0;if(!mp.full&&state!='menu'){state='lobby';lmsg='Connection lost.'}}}}
+ ws.onclose=e=>{if(!mp||mp.ws!=ws)return;mp.open=0;mp.closed=1;document.title=baseTitle;
+  if(e.code==4000){mp.full=1;lmsg='You opened this race somewhere else.'}// the same player connected again elsewhere
+  if(state!='menu'){state='lobby';if(!mp.full)lmsg='Connection lost.'}}}
+// Back in the app with the connection gone (the phone slept, or Telegram was in the background): reconnect.
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible'&&state=='lobby'&&mp&&mp.closed&&!mp.full)startMP(room)});
 function net(m){
  const f=v=>Math.max(-9999,Math.min(9999,+v||0));
  if(m.t=='hello')mp.slot=m.slot;
  else if(m.t=='full'){mp.full=1;lmsg='That room already has two players.'}
  else if(m.t=='me'){if(/^[A-Z]{2}$/.test(m.c))oppC=m.c;oppN=clean(m.n)}
- else if(m.t=='peer'){if(m.n<2){oppC=null;oppN='';if(state!='menu'){state='lobby';lmsg='Waiting for your friend…'}}}
- else if(m.t=='go'){mp.rid=m.rid;newRound(m.map);P2.tx=P2.x;P2.ty=P2.y;P2.th=0;cd=180;state='play'}
+ else if(m.t=='tgok')mp.tgok=1;// the server checked your Telegram identity and can message you
+ else if(m.t=='peer'){mp.n=m.n;mp.me=!!m.me;document.title=m.n>=2&&!m.me?'▶ Your friend is here · '+baseTitle:baseTitle;
+  if(m.n<2){oppC=null;oppN='';if(state!='menu'){state='lobby';lmsg='Waiting for your friend…'}}}
+ else if(m.t=='go'){mp.rid=m.rid;document.title=baseTitle;newRound(m.map);P2.tx=P2.x;P2.ty=P2.y;P2.th=0;cd=180;state='play'}
  else if(m.t=='took'){const c=circ&&circ[m.i];if(c&&!c.t){c.t=1;(m.p==mp.slot?P1:P2).n++}}
  else if(m.t=='s'&&(state=='play'||state=='over')){P2.tx=f(m.x);P2.ty=f(m.y);P2.vx=f(m.vx);P2.vy=f(m.vy);P2.a=f(m.a);P2.th=m.th?1:0;
   if(m.d&&!P2.dead)boom(P2);P2.dead=m.d?1:0}}
@@ -362,5 +380,7 @@ function loop(t){acc+=Math.min(100,t-last);last=t;while(acc>16.67){update();acc-
 requestAnimationFrame(loop);
 // Invite links open a join screen first, so the friend can pick a country before the race: ?r=CODE on the web,
 // t.me/<bot>?startapp=CODE in Telegram (Telegram passes the code on as ?tgWebAppStartParam=CODE).
-if(typeof location!='undefined'){const q=new URLSearchParams(location.search),qr=q.get('r')||q.get('tgWebAppStartParam');if(qr){room=roomOf(qr);if(room)state='join'}}
+// CODE_back comes from the bot's "your friend joined" message: that's you coming back, so it goes straight in.
+function openInvite(s){const[c,back]=String(s).split('_');room=roomOf(c);if(!room)return;if(back=='back')startMP(room);else state='join'}
+if(typeof location!='undefined'){const q=new URLSearchParams(location.search),qr=q.get('r')||q.get('tgWebAppStartParam');if(qr)openInvite(qr)}
 </script></body></html>

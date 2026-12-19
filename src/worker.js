@@ -1,8 +1,45 @@
 import { DurableObject } from "cloudflare:workers";
 const j = (o) => JSON.stringify(o);
+// Names are plain text, at most 20 characters.
+const clean = (s) => typeof s === "string"
+  ? [...s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, "").trim()].slice(0, 20).join("")
+  : "";
 
-// One Room per invite code. It relays ship positions and decides who touched
-// each circle first. Everything else (maps, physics) runs on the phones.
+// Telegram. With the bot's token set as the secret TG_BOT_TOKEN, a player in Telegram who is waiting for a friend
+// gets a message from the bot when the friend joins. Without it, nothing here runs.
+// Launch data is only trusted after checking Telegram's signature with the token
+// (core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app), so nobody can make the bot message
+// someone else.
+const enc = new TextEncoder();
+async function hmac(key, data) {
+  const k = await crypto.subtle.importKey("raw", typeof key === "string" ? enc.encode(key) : key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(data)));
+}
+const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+async function tgUser(initData, token) {
+  const p = new URLSearchParams(initData), hash = p.get("hash") || "";
+  if (!/^[0-9a-f]{64}$/.test(hash) || !(Date.now() / 1000 - Number(p.get("auth_date")) < 86400)) return null;
+  const secret = await hmac("WebAppData", token);
+  // Every field but the hash, sorted by name. Telegram later added a "signature" field; accept it either way.
+  for (const skip of [["hash"], ["hash", "signature"]]) {
+    const check = [...p].filter(([k]) => !skip.includes(k)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => `${k}=${v}`).join("\n");
+    if (hex(await hmac(secret, check)) === hash) {
+      try { const u = JSON.parse(p.get("user")); return Number.isInteger(u?.id) ? u : null; } catch { return null; }
+    }
+  }
+  return null;
+}
+let botName = null;
+async function tgApi(env, method, body) {
+  const r = await fetch(`${env.TG_API || "https://api.telegram.org"}/bot${env.TG_BOT_TOKEN}/${method}`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: j(body || {}), signal: AbortSignal.timeout(4000),
+  });
+  return r.json();
+}
+
+// One Room per invite code. It relays ship positions and decides who touched each circle first. Everything else
+// (maps, physics) runs on the phones. A race starts once both players are ready: whoever joins is ready at once;
+// whoever was waiting taps to start, since they may have gone off to send the invite.
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -13,62 +50,108 @@ export class Room extends DurableObject {
     });
   }
   save() { this.ctx.storage.put("st", this.st); }
+  att(w) { try { return w.deserializeAttachment() || {}; } catch { return {}; } }
+  set(w, o) { try { w.serializeAttachment({ ...this.att(w), ...o }); } catch {} }
+  socks(except) { return this.ctx.getWebSockets().filter((w) => w !== except && !this.att(w).gone); }
   all(o, except) {
-    for (const w of this.ctx.getWebSockets()) if (w !== except) { try { w.send(j(o)); } catch {} }
+    for (const w of this.socks(except)) { try { w.send(j(o)); } catch {} }
   }
+  // Tell each player how many are here and who is ready.
   peers(except) {
-    const n = this.ctx.getWebSockets().filter((w) => w !== except).length;
-    this.all({ t: "peer", n }, except);
-    return n;
+    const s = this.socks(except);
+    for (const w of s) {
+      const o = s.find((x) => x !== w);
+      try { w.send(j({ t: "peer", n: s.length, me: !!this.att(w).ready, them: !!(o && this.att(o).ready) })); } catch {}
+    }
+  }
+  maybeGo() {
+    const s = this.socks();
+    if (s.length === 2 && !this.st.live && s.every((w) => this.att(w).ready)) this.go(this.st.map);
   }
   go(map) {
     this.st = { map, rid: this.st.rid + 1, taken: {}, live: true };
     this.save();
     this.all({ t: "go", map, rid: this.st.rid });
   }
+  async notify(w, name) {
+    const a = this.att(w), env = this.env;
+    if (!env.TG_BOT_TOKEN || !a.tg || a.ready || Date.now() - (a.toldAt || 0) < 60000) return;
+    this.set(w, { toldAt: Date.now() });// at most one message a minute
+    try {
+      if (!botName) botName = (await tgApi(env, "getMe")).result?.username || null;
+      const body = { chat_id: a.tg, text: `${name || "Your friend"} joined your race in Space Ace (room ${a.room}).`, link_preview_options: { is_disabled: true } };
+      if (botName) body.reply_markup = { inline_keyboard: [[{ text: "▶ Start the race", url: `https://t.me/${botName}?startapp=${a.room}_back` }]] };
+      await tgApi(env, "sendMessage", body);
+    } catch {}
+  }
   async fetch(req) {
     if (req.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
-    const socks = this.ctx.getWebSockets();
+    const u = new URL(req.url);
+    const pid = (u.searchParams.get("pid") || "").replace(/[^a-z0-9]/gi, "").slice(0, 16);
+    const room = (u.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+    // The same player connecting again (a reload, or back from the bot's message) takes over their old seat.
+    let slot;
+    const old = pid && this.socks().find((w) => this.att(w).pid === pid);
+    if (old) {
+      slot = this.att(old).slot;
+      this.set(old, { gone: 1 });
+      try { old.close(4000, "replaced"); } catch {}
+      this.st.live = false; this.save();
+    }
+    const socks = this.socks();
     const [client, server] = Object.values(new WebSocketPair());
     if (socks.length >= 2) {
       server.accept(); server.send(j({ t: "full" })); server.close(1000, "full");
       return new Response(null, { status: 101, webSocket: client });
     }
-    const slot = socks.map((w) => w.deserializeAttachment()?.slot).includes(0) ? 1 : 0;
+    if (slot === undefined) slot = socks.map((w) => this.att(w).slot).includes(0) ? 1 : 0;
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ slot });
+    server.serializeAttachment({ slot, pid, room, ready: socks.length > 0 });
     server.send(j({ t: "hello", slot }));
-    const n = this.peers();
-    if (n === 2 && !this.st.live) this.go(this.st.map);
+    this.peers(); this.maybeGo();
     return new Response(null, { status: 101, webSocket: client });
   }
-  webSocketMessage(ws, msg) {
-    if (typeof msg !== "string" || msg.length > 400) return;
+  async webSocketMessage(ws, msg) {
+    if (typeof msg !== "string" || msg.length > 4096) return;
     let m; try { m = JSON.parse(msg); } catch { return; }
-    const slot = ws.deserializeAttachment()?.slot, st = this.st;
+    if (msg.length > 400 && m.t !== "tg") return;
+    const a = this.att(ws), st = this.st;
+    if (a.gone) return;
     const n = (v) => Math.max(-9999, Math.min(9999, +v || 0));
     if (m.t === "s") {
       this.all({ t: "s", x: n(m.x), y: n(m.y), vx: n(m.vx), vy: n(m.vy), a: n(m.a), d: m.d ? 1 : 0, th: m.th ? 1 : 0 }, ws);
     } else if (m.t === "take" && st.live && Number.isInteger(m.i) && m.i >= 0 && m.i < 64 && st.taken[m.i] === undefined) {
-      st.taken[m.i] = slot; this.save(); this.all({ t: "took", i: m.i, p: slot });
+      st.taken[m.i] = a.slot; this.save(); this.all({ t: "took", i: m.i, p: a.slot });
     } else if (m.t === "next" && st.live && m.rid === st.rid && Number.isInteger(m.map) && m.map >= 0 && m.map < 64) {
       this.go(m.map);
+    } else if (m.t === "start") {
+      this.set(ws, { ready: true }); this.peers(); this.maybeGo();
     } else if (m.t === "me" && typeof m.c === "string" && /^[A-Z]{2}$/.test(m.c)) {
-      // A player's country, and first name when playing in Telegram (plain text, at most 20 characters):
-      // remember them on their socket, tell the other player, and send back the other's.
-      const name = typeof m.n === "string"
-        ? [...m.n.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, "").trim()].slice(0, 20).join("")
-        : "";
-      ws.serializeAttachment({ ...ws.deserializeAttachment(), c: m.c, n: name });
+      // A player's country, and first name in Telegram: remember them, tell the other player, send back the other's.
+      const name = clean(m.n);
+      this.set(ws, { c: m.c, n: name });
       this.all({ t: "me", c: m.c, n: name }, ws);
-      for (const w of this.ctx.getWebSockets()) {
-        const a = w !== ws && w.deserializeAttachment();
-        if (a?.c) ws.send(j({ t: "me", c: a.c, n: a.n || "" }));
+      for (const w of this.socks(ws)) {
+        const o = this.att(w);
+        if (o.c) ws.send(j({ t: "me", c: o.c, n: o.n || "" }));
       }
+      // The first word from someone who just joined: let the player waiting for them know, by a message from the bot.
+      if (!a.told) {
+        this.set(ws, { told: 1 });
+        const o = this.socks(ws)[0];
+        if (o) await this.notify(o, name);
+      }
+    } else if (m.t === "tg" && typeof m.d === "string" && this.env.TG_BOT_TOKEN && !a.tg) {
+      const u = await tgUser(m.d, this.env.TG_BOT_TOKEN);
+      if (u) { this.set(ws, { tg: u.id }); ws.send(j({ t: "tgok" })); }
     }
   }
   webSocketClose(ws, code) {
     try { ws.close(code && code < 1005 ? code : 1000, "bye"); } catch {}
+    if (this.att(ws).gone) return;// replaced by the same player's new connection
+    this.set(ws, { gone: 1 });
+    // Whoever stays is waiting again, and taps to start when someone (re)joins.
+    for (const w of this.socks(ws)) this.set(w, { ready: false });
     this.st.live = false; this.save(); this.peers(ws);
   }
   webSocketError(ws) { this.webSocketClose(ws, 1011); }
