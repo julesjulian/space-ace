@@ -2,12 +2,15 @@
 <html lang="en"><head><meta charset="utf-8"><title>Space Ace (rebuild)</title>
 <meta name="claude:search" content="A browser rebuild of the old Flash game Space Ace: fly a physics-based spaceship through low-gravity caves and collect more circles than a bot opponent. Vector-style graphics, ten generated maps, minimap, touch controls. Similar to Thrust or Gravity Force.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#0b0b14">
 <style>
 :root{--bg:#0b0b14;--fg:#cfd2ff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
-html,body{margin:0;background:var(--bg);color:var(--fg);font-family:Georgia,serif;height:100%}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:Georgia,serif;height:100%;overflow:hidden}
 body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;touch-action:none;user-select:none;-webkit-user-select:none}
 canvas{background:#000;display:block;max-width:100vw}
-#pad{display:flex;gap:10px;width:min(100vw,820px);padding:0 10px;box-sizing:border-box}
+#pad{display:none;gap:10px;width:min(100vw,820px);padding:0 10px;box-sizing:border-box}
+@media(any-pointer:coarse){#pad{display:flex}}
 #pad div{flex:1;padding:18px 0;text-align:center;border:1px solid #556;border-radius:10px;background:#161628;font-size:18px}
 #pad div.on{background:#34346a}
 @media(orientation:landscape){#pad div{padding:9px 0;font-size:15px}}
@@ -20,11 +23,23 @@ canvas{background:#000;display:block;max-width:100vw}
 <script>
 let W=800,H=600,S=1,mini=null,selKey='';
 const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d'),padEl=document.getElementById('pad'),cs=document.getElementById('cs');
-// The canvas gets as many pixels as the screen really has (devicePixelRatio), so lines stay crisp on phones.
-function fit(){const pt=innerHeight>innerWidth;W=pt?600:800;H=pt?800:600;
- const bh=padEl.offsetHeight+24,cw=Math.min(innerWidth,820,(innerHeight-bh)*W/H),dpr=Math.min(3,devicePixelRatio||1);
- S=cw*dpr/W;cv.width=Math.round(W*S);cv.height=Math.round(H*S);cv.style.width=cw+'px';cv.style.aspectRatio=W+'/'+H;mini=null;selKey=''}
+// Fill the window. W x H is the visible world in game pixels: the short side shows 600-900 of them, so phones see
+// what they always did, bigger screens see more of the cave, and beyond that everything just gets larger.
+// The canvas gets as many pixels as the screen really has (devicePixelRatio, capped), so lines stay crisp.
+function fit(){const rs=getComputedStyle(document.documentElement),inset=parseFloat(rs.paddingTop)+parseFloat(rs.paddingBottom)||0,
+ bh=padEl.offsetHeight?padEl.offsetHeight+20:0,cw=innerWidth,ch=Math.max(240,innerHeight-inset-bh),sh=Math.min(cw,ch),Z=sh/Math.min(900,Math.max(600,sh));
+ W=Math.round(cw/Z);H=Math.round(ch/Z);S=Z*Math.min(3,devicePixelRatio||1,Math.sqrt(6e6/(cw*ch)));
+ cv.width=Math.round(W*S);cv.height=Math.round(H*S);cv.style.width=cw+'px';cv.style.height=ch+'px';mini=null;selKey=''}
 addEventListener('resize',fit);fit();
+// Fullscreen (desktop, Android, iPad; iPhones get it via "Add to Home Screen"). Browsers only allow it from a click/tap or key.
+const DE=document.documentElement,fsOK=!!(DE.requestFullscreen||DE.webkitRequestFullscreen),isFS=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
+function toggleFS(){const d=document;try{if(isFS())(d.exitFullscreen||d.webkitExitFullscreen).call(d);else{const r=(DE.requestFullscreen||DE.webkitRequestFullscreen).call(DE,{navigationUI:'hide'});if(r&&r.catch)r.catch(()=>{})}}catch(e){}}
+const onFSButton=e=>{if(!fsOK||!e||e.clientX==null)return false;const r=cv.getBoundingClientRect();return(e.clientX-r.left)/r.width*W>W-64&&(e.clientY-r.top)/r.height*H>H-64};
+cv.addEventListener('click',e=>{if(onFSButton(e))toggleFS()});
+function fsIcon(){if(!fsOK)return;const x=W-44,y=H-44,s=28,k=9,f=isFS();g.globalAlpha=.6;g.strokeStyle='#cfd2ff';g.lineWidth=2.5;g.beginPath();
+ for(const[cx,cy,dx,dy]of[[x,y,1,1],[x+s,y,-1,1],[x,y+s,1,-1],[x+s,y+s,-1,-1]])// four corner brackets: pointing out = enter, in = exit
+  if(!f){g.moveTo(cx+dx*k,cy);g.lineTo(cx,cy);g.lineTo(cx,cy+dy*k)}else{g.moveTo(cx,cy+dy*k);g.lineTo(cx+dx*k,cy+dy*k);g.lineTo(cx+dx*k,cy)}
+ g.stroke();g.globalAlpha=1}
 const oy=()=>(H-600)/2;
 // Countries: ISO codes; names come from the browser, flags are emoji built from the code.
 const CC='AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW'.split(' ');
@@ -42,11 +57,12 @@ function syncSel(){const on=state=='menu'||state=='join',r=cv.getBoundingClientR
  if(k===selKey)return;selKey=k;cs.style.display=on?'block':'none';if(!on)return;
  const sc=r.width/W;Object.assign(cs.style,{left:r.left+(W/2-220)*sc+'px',top:r.top+(oy()+246)*sc+'px',width:440*sc+'px',height:52*sc+'px'})}
 const K={l:0,r:0,t:0},KM={ArrowLeft:'l',KeyA:'l',ArrowRight:'r',KeyD:'r',ControlLeft:'t',ControlRight:'t',Space:'t',ArrowUp:'t',KeyW:'t'};
-const G=.03,WW=2016,HH=2016,WD=4032,SH=14,MW=150;
+const G=.03,WW=2016,HH=2016,WD=4032,MW=150;
 let state='menu',mode='bot',map=0,mask,Mt,WP,RK,ED,RKm,pads=[],need=7,circ,fields,P1,P2,parts=[],wins=[0,0],msg='',msg2='',camx=0,camy=0,tm=0,shake=0;
 addEventListener('keydown',e=>{const k=KM[e.code];if(k){K[k]=1;e.preventDefault()}
  if(e.code=='F2'&&(state=='play'||state=='over')&&!mp){e.preventDefault();newRound(map);state='play';cd=mode=='time'?180:0}
  if(e.code=='Escape')leave();
+ if(e.code=='KeyF'&&e.target!==cs)toggleFS();
  if(e.code=='Enter')click()});
 addEventListener('keyup',e=>{const k=KM[e.code];if(k)K[k]=0});
 document.querySelectorAll('#pad div').forEach(d=>{const k=d.dataset.k;
@@ -55,6 +71,7 @@ document.querySelectorAll('#pad div').forEach(d=>{const k=d.dataset.k;
 cv.addEventListener('pointerdown',click);
 addEventListener('contextmenu',e=>e.preventDefault());
 function click(e){
+ if(onFSButton(e))return;// handled by the click listener
  const r=cv.getBoundingClientRect(),y=(e&&e.clientY!=null?(e.clientY-r.top)/r.height*H:-1)-oy();
  if(state=='menu'){if(!e||y>=318&&y<383)solo('bot');else if(y>=383&&y<448)solo('time');else if(y>=448&&y<513)startMP(Math.random().toString(36).slice(2,7).toUpperCase())}
  else if(state=='join'){if(!e||y>=330&&y<410)startMP(room);else if(y>=520){history.replaceState(null,'',location.pathname);state='menu'}}
@@ -63,8 +80,13 @@ function click(e){
 function solo(m){leave();mode=m;wins=[0,0];newRound(0);state='play';cd=m=='time'?180:0}
 function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function solid(x,y){const px=x>>1,py=y>>1;return x<0||y<0||px>=WW||py>=HH||mask[py*WW+px]}
-const PT=[[0,0],[14,0],[-14,0],[0,14],[0,-14],[10,10],[-10,10],[10,-10],[-10,-10]];
-const hit=(x,y)=>PT.some(p=>solid(x+p[0],y+p[1]));
+// The ship as drawn (nose, wing tip, tail notch, wing tip), grown 7% so its line width counts too.
+const HULL=[[22,0],[-16,13],[-8,0],[-16,-13]].map(([x,y])=>[-4.5+(x+4.5)*1.07,y*1.07]),OUT=[];
+for(let i=0;i<4;i++){const a=HULL[i],b=HULL[(i+1)%4],n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/3);for(let k=0;k<n;k++)OUT.push([a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n])}
+// Does the ship at (x,y), pointing at angle a, touch rock anywhere along its outline?
+const hit=(x,y,a)=>{const c=Math.cos(a),s=Math.sin(a);return OUT.some(p=>solid(x+p[0]*c-p[1]*s,y+p[0]*s+p[1]*c))};
+// How far the ship reaches below its centre at angle a (where it touches a pad).
+const low=a=>{const c=Math.cos(a),s=Math.sin(a);return Math.max(...HULL.map(p=>p[0]*s+p[1]*c))};
 function bfs(src){const d=new Int16Array(GW*GH).fill(-1);d[src]=0;const q=[src];
  for(let h=0;h<q.length;h++){const p=q[h];for(const n of[p-1,p+1,p-GW,p+GW])if(d[n]<0&&!Mt[n]){d[n]=d[p]+1;q.push(n)}}return d}
 const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid disc,S=spiral,Z=solid rect,R=open rect,Q=polygon,O=octagon,D=seed)]
@@ -82,7 +104,7 @@ const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid di
 [120,1,[800,450],(P,C,K,S,Z,R,Q,O,D)=>{Q(1,400,300,1600,300,1100,950,900,950);Q(1,900,1050,1100,1050,1600,1700,400,1700);R(930,940,140,120);Z(700,500,200,60);Z(1100,500,200,60);Z(800,1350,400,60);D(800,450);D(1200,450);D(1000,1300);D(600,1650)}],
 [300,1,[600,300],(P,C)=>{P(120,300,300,1700,300,1700,700,300,700,300,1100,1700,1100,1700,1500,300,1500)}]
 ];
-function mk(p,col){const x=p.x,y=p.py-SH-1;return{x,y,sx:x,sy:y,vx:0,vy:0,a:-Math.PI/2,dead:0,n:0,col,land:1,fix:0}}
+function mk(p,col){return{x:p.x,y:p.py-low(-Math.PI/2)-1,home:p,pad:p,vx:0,vy:0,a:-Math.PI/2,dead:0,n:0,col,land:1,fix:0}}
 const hs=(h,s,l)=>{s/=100;l/=100;const k=n=>(n+h/30)%12,A=s*Math.min(l,1-l),f=n=>l-A*Math.max(-1,Math.min(k(n)-3,9-k(n),1));return[f(0)*255,f(8)*255,f(4)*255]};
 const rgb=a=>'rgb('+a.map(Math.round)+')';
 // Walls as vectors: walk the boundary between rock and open pixels, then keep only its corners
@@ -155,17 +177,18 @@ function boom(s){const cols=[s.col,'#fff','#ffb347','#ff6a3d'];
  parts.push({x:s.x,y:s.y,vx:0,vy:0,l:10,L:10,c:'#fff',flash:46},{x:s.x,y:s.y,vx:0,vy:0,l:28,L:28,c:'#fff',ring:110},{x:s.x,y:s.y,vx:0,vy:0,l:40,L:40,c:s.col,ring:170})}
 function crash(s){boom(s);s.dead=100;s.fix=0;s.care=(s.care||0)+1;if(s===P1)shake=16}
 function step(s,l,r,t){
- if(s.dead){if(--s.dead==0){s.x=s.sx;s.y=s.sy;s.vx=s.vy=0;s.a=-Math.PI/2;s.land=1}return}
+ if(s.dead){if(--s.dead==0){const p=s.home;s.a=-Math.PI/2;s.x=p.x;s.y=p.py-low(s.a)-1;s.pad=p;s.vx=s.vy=0;s.land=1}return}
  s.a+=(r-l)*.06;
  if(s.fix>0){if(l||r||t)s.fix=0;else{const e=Math.atan2(Math.sin(-Math.PI/2-s.a),Math.cos(-Math.PI/2-s.a));s.a+=--s.fix?e*.3:e}}// ease upright after touchdown
+ if(s.land&&s.pad)s.y=s.pad.py-low(s.a)-1;// sitting on a pad: turning lifts the ship so its lowest corner rests on the pad
  if(t){s.vx+=Math.cos(s.a)*.13;s.vy+=Math.sin(s.a)*.13;thrustFx(s);s.land=0}
  s.vy+=G;s.vx*=.9995;s.vy*=.9995;
- s.x+=s.vx;if(hit(s.x,s.y))return crash(s);
+ s.x+=s.vx;if(hit(s.x,s.y,s.a))return crash(s);
  s.y+=s.vy;
- if(hit(s.x,s.y)){const p=pads.find(p=>s.x>p.x0&&s.x<p.x1&&Math.abs(s.y+SH-p.py)<16),d=Math.atan2(Math.sin(s.a+Math.PI/2),Math.cos(s.a+Math.PI/2));
-  if(p&&s.vy>0&&s.vy<1.5&&Math.abs(s.vx)<1.5&&(s.land||Math.abs(d)<.35)){
-   if(!s.land){s.fix=12;s.sx=p.x;s.sy=p.py-SH-1}// touchdown: straighten up, and respawn on this pad from now on
-   s.y=p.py-SH-1;s.vy=0;s.vx*=.7;s.land=1}else return crash(s)}
+ if(hit(s.x,s.y,s.a)){const lo=low(s.a),p=pads.find(p=>s.x>p.x0&&s.x<p.x1&&Math.abs(s.y+lo-p.py)<16),d=Math.atan2(Math.sin(s.a+Math.PI/2),Math.cos(s.a+Math.PI/2));
+  if(p&&s.vy>0&&s.vy<1.5&&Math.abs(s.vx)<1.5&&(s.land||Math.abs(d)<.35)&&!hit(s.x,p.py-lo-1,s.a)){
+   if(!s.land){s.fix=12;s.home=p}// touchdown: straighten up, and respawn on this pad from now on
+   s.pad=p;s.y=p.py-lo-1;s.vy=0;s.vx*=.7;s.land=1}else return crash(s)}
  for(const c of circ)if(!c.t&&Math.hypot(c.x-s.x,c.y-s.y)<26){if(!mp){c.t=1;s.n++}else if(s===P1&&!c.pend){c.pend=1;send({t:'take',i:circ.indexOf(c)})}}
 }
 // Can a ship fly from (x0,y0) to (x1,y1) in a straight line with r px to spare on both sides?
@@ -211,14 +234,14 @@ function shipDraw(s){if(s.dead)return;g.save();g.translate(s.x-camx,s.y-camy);g.
 function txt(t,x,y,sz,col,al){g.font=`italic ${sz}px Georgia,serif`;g.fillStyle=col;g.textAlign=al||'center';g.fillText(t,x,y)}
 function draw(){
  syncSel();g.setTransform(S,0,0,S,0,0);g.globalAlpha=1;g.fillStyle='#000';g.fillRect(0,0,W,H);const o=oy();
- if(state=='lobby'){txt('Play a friend',W/2,200,40,'#b79bff');txt(lmsg,W/2,270,19,'#cfd2ff');txt('Room '+room,W/2,335,38,'#7dff9a');txt('Tap to share the invite link',W/2,405,22,'#ffdc3c');txt('Tap down here to leave',W/2,H-60,16,'#8f93c8');return}
+ if(state=='lobby'){txt('Play a friend',W/2,o+200,40,'#b79bff');txt(lmsg,W/2,o+270,19,'#cfd2ff');txt('Room '+room,W/2,o+335,38,'#7dff9a');txt('Tap to share the invite link',W/2,o+405,22,'#ffdc3c');txt('Tap down here to leave',W/2,H-60,16,'#8f93c8');fsIcon();return}
  if(state=='menu'||state=='join'){
   txt('Space Ace',W/2,o+150,64,'#b9bdff');
   txt('your country · tap to change',W/2,o+248,15,'#8f93c8');txt(flag(myC)+' '+cname(myC)+' ▾',W/2,o+284,26,'#ffdc3c');
-  if(state=='join'){txt('You\u2019re invited to room '+room,W/2,o+200,22,'#cfd2ff');txt('▶ Join the race',W/2,o+378,32,'#7dff9a');txt('or go to the menu',W/2,o+560,16,'#8f93c8');return}
+  if(state=='join'){txt('You\u2019re invited to room '+room,W/2,o+200,22,'#cfd2ff');txt('▶ Join the race',W/2,o+378,32,'#7dff9a');txt('or go to the menu',W/2,o+560,16,'#8f93c8');fsIcon();return}
   txt('fly the caves · catch the circles',W/2,o+192,17,'#8f93c8');
   txt('▶ Race the bot',W/2,o+358,26,'#7dff9a');txt('⏱ Time trial: catch every circle',W/2,o+423,26,'#ffb347');txt('◆ Play a friend online',W/2,o+488,26,'#b79bff');
-  txt('Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · Esc menu',W/2,o+548,16,'#8f93c8');txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,o+575,16,'#ffdc3c');return}
+  txt('Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · Esc menu · F fullscreen',W/2,o+548,16,'#8f93c8');txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,o+575,16,'#ffdc3c');fsIcon();return}
  const sj=shake*.7;
  camx=Math.max(0,Math.min(WD-W,P1.x-W/2))+(Math.random()-.5)*sj;camy=Math.max(0,Math.min(WD-H,P1.y-H/2))+(Math.random()-.5)*sj;
  g.save();g.translate(-camx,-camy);g.fillStyle=RK;g.fillRect(camx,camy,W,H);g.scale(2,2);
@@ -244,7 +267,8 @@ function draw(){
   txt(`wins ${wins[0]}–${wins[1]} · map ${map+1}/${MAPS.length}`,12,86,16,'#8f93c8','left')}
  if(state=='over'){txt(msg,W/2,H/2-14,mode=='time'?44:56,'#7dff9a');if(msg2)txt(msg2,W/2,H/2+24,22,'#ffdc3c');txt('Tap or press Enter for the next map',W/2,H/2+(msg2?60:34),20,'#cfd2ff')}
  else if(P1.dead)txt('crashed — respawning',W/2,H/2+90,22,'#ff8a8a');
- if(cd>0)txt(Math.ceil(cd/60),W/2,H/2-40,96,'#ffdc3c')}
+ if(cd>0)txt(Math.ceil(cd/60),W/2,H/2-40,96,'#ffdc3c');
+ fsIcon()}
 let mp=null,tick=0,cd=0,oppC=null,room='',lmsg='';
 const send=o=>{if(mp&&mp.open)mp.ws.send(JSON.stringify(o))};
 function leave(){if(mp){try{mp.ws.close()}catch(e){}}mp=null;oppC=null;cd=0;state='menu'}
