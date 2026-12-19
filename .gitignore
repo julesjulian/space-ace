@@ -1,0 +1,12 @@
+# Dependencies (reinstalled from package-lock.json)
+node_modules/
+
+# Wrangler's local dev state
+.wrangler/
+
+# Local secrets, never commit
+.dev.vars*
+.env*
+
+# macOS
+.DS_Store
