@@ -4,6 +4,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#0b0b14">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Audiowide&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#0b0b14;--fg:#cfd2ff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
 html,body{margin:0;background:var(--bg);color:var(--fg);font-family:Georgia,serif;height:100%;overflow:hidden}
@@ -148,6 +149,8 @@ const hit=(x,y,a)=>{const c=Math.cos(a),s=Math.sin(a);return OUT.some(p=>solid(x
 const low=a=>{const c=Math.cos(a),s=Math.sin(a);return Math.max(...HULL.map(p=>p[0]*s+p[1]*c))};
 function bfs(src){const d=new Int16Array(GW*GH).fill(-1);d[src]=0;const q=[src];
  for(let h=0;h<q.length;h++){const p=q[h];for(const n of[p-1,p+1,p-GW,p+GW])if(d[n]<0&&!Mt[n]){d[n]=d[p]+1;q.push(n)}}return d}
+document.fonts&&document.fonts.load('20px Audiowide');// canvas text alone doesn't make the browser fetch a web font
+const NAMES=['Spiral Arch','Swirl','Branching Cave','Alien','Winding Cave','Blob Chambers','Castle','Octagon Rings','Turtle Grid','Worm','Twin Craters','Hourglass','Serpentine'];
 const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid disc,S=spiral,Z=solid rect,R=open rect,Q=polygon,O=octagon,D=seed)]
 [70,1,[330,1690],(P,C,K,S)=>{P(150,330,1650,300,1300,380,850,650,520,1050,420,1450,520,1700,850,1720,1250,1620,1600,1350,1720);S(120,1150,1100,470,50,2.1);P(120,1720,1250,1610,1100);C(130,1350,1720)}],
 [330,1,[700,1700],(P,C)=>{P(130,700,1750,640,1450,500,1200,520,900,700,700,950,620,1150,700,1250,900,1150,1100,900,1100,800,950,900,850,1050,880);P(120,640,1450,900,1580,1150,1520,1300,1300,1350,1050);P(120,1150,700,1250,500,1100,350,900,330,800,450);P(120,1300,1300,1480,1500,1450,1750,1250,1820);C(130,800,450);C(120,1250,1820)}],
@@ -319,7 +322,8 @@ function update(){
   if(P1.n>P2.n){wins[0]++;msg='You Win!'}else if(P1.n<P2.n){wins[1]++;msg='You Lose'}else msg='Draw'}}
 function shipDraw(s){if(s.dead)return;g.save();g.translate(s.x-camx,s.y-camy);g.rotate(s.a);g.strokeStyle=s.col;g.lineWidth=2;
  g.beginPath();g.moveTo(22,0);g.lineTo(-16,13);g.lineTo(-8,0);g.lineTo(-16,-13);g.closePath();g.stroke();g.restore()}
-function txt(t,x,y,sz,col,al){g.font=`italic ${sz}px Georgia,serif`;g.fillStyle=col;g.textAlign=al||'center';g.fillText(t,x,y)}
+// Big text (24px and up) in the arcade face, a little smaller since it runs wide; small text stays in Georgia.
+function txt(t,x,y,sz,col,al){g.font=sz>=24?`${Math.round(sz*.82)}px Audiowide,Georgia,serif`:`italic ${sz}px Georgia,serif`;g.fillStyle=col;g.textAlign=al||'center';g.fillText(t,x,y)}
 function draw(){
  syncSel();if(tg)tgSync();g.setTransform(S,0,0,S,0,0);g.globalAlpha=1;g.fillStyle='#000';g.fillRect(0,0,W,H);const o=oy();
  if(state=='lobby'){txt('Play a friend',W/2,o+200,40,'#b79bff');
@@ -354,13 +358,13 @@ function draw(){
  if(mode!='time'){g.fillStyle=P2.col;g.fillRect(mx+P2.x*k-2,my+P2.y*k-2,4,4)}g.fillStyle=P1.col;g.fillRect(mx+P1.x*k-2.5,my+P1.y*k-2.5,5,5);
  const me=flag(myC)+' You';
  if(mode=='time'){const b=best();txt(`${me} ○ ${P1.n}/${circ.length}`,12,30,24,P1.col,'left');txt(`⏱ ${fmt(tm)}`,12,60,24,'#ffdc3c','left');
-  txt(`${b?'best '+fmt(b)+' · ':''}map ${map+1}`,12,86,16,'#8f93c8','left')}
+  txt(`${b?'best '+fmt(b)+' · ':''}${NAMES[map]}`,12,86,16,'#8f93c8','left')}
  else{const them=mode=='bot'?'🤖 Bot':flag(oppC)+' '+(oppN||'Friend');
   txt(`${me} ○ ${P1.n}/${need}`,12,30,24,P1.col,'left');txt(`${them} ○ ${P2.n}/${need}`,12,60,24,P2.col,'left');
-  txt(`wins ${wins[0]}–${wins[1]} · map ${map+1}`,12,86,16,'#8f93c8','left')}
+  txt(`wins ${wins[0]}–${wins[1]} · ${NAMES[map]}`,12,86,16,'#8f93c8','left')}
  if(state=='over'){txt(msg,W/2,H/2-14,mode=='time'?44:56,'#7dff9a');if(msg2)txt(msg2,W/2,H/2+24,22,'#ffdc3c');txt('Tap or press Enter for the next map',W/2,H/2+(msg2?60:34),20,'#cfd2ff')}
  else if(P1.dead)txt('crashed — respawning',W/2,H/2+90,22,'#ff8a8a');
- if(cd>0)txt(Math.ceil(cd/60),W/2,H/2-40,96,'#ffdc3c');
+ if(cd>0){txt(Math.ceil(cd/60),W/2,H/2-40,96,'#ffdc3c');txt(NAMES[map],W/2,H/2-150,30,'#cfd2ff')}
  menuIcon();fsIcon()}
 let mp=null,tick=0,cd=0,oppC=null,oppN='',room='',lmsg='';
 const send=o=>{if(mp&&mp.open)mp.ws.send(JSON.stringify(o))},sendMe=()=>send({t:'me',c:myC,n:tgName}),// country, and first name in Telegram
