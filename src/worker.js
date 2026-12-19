@@ -53,6 +53,14 @@ export class Room extends DurableObject {
       st.taken[m.i] = slot; this.save(); this.all({ t: "took", i: m.i, p: slot });
     } else if (m.t === "next" && st.live && m.rid === st.rid && Number.isInteger(m.map) && m.map >= 0 && m.map < 64) {
       this.go(m.map);
+    } else if (m.t === "me" && typeof m.c === "string" && /^[A-Z]{2}$/.test(m.c)) {
+      // A player's country: remember it on their socket, tell the other player, and send back the other's.
+      ws.serializeAttachment({ ...ws.deserializeAttachment(), c: m.c });
+      this.all({ t: "me", c: m.c }, ws);
+      for (const w of this.ctx.getWebSockets()) {
+        const c = w !== ws && w.deserializeAttachment()?.c;
+        if (c) ws.send(j({ t: "me", c }));
+      }
     }
   }
   webSocketClose(ws, code) {

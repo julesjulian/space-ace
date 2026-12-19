@@ -12,19 +12,40 @@ canvas{background:#000;display:block;max-width:100vw}
 #pad div.on{background:#34346a}
 @media(orientation:landscape){#pad div{padding:9px 0;font-size:15px}}
 #pad div:nth-child(2){flex:2}
+#cs{position:fixed;display:none;opacity:0;font-size:16px;margin:0;padding:0;border:0;cursor:pointer;z-index:2}
 </style></head><body>
 <canvas id="c"></canvas>
+<select id="cs" aria-label="Your country"></select>
 <div id="pad"><div data-k="l">◀</div><div data-k="t">THRUST</div><div data-k="r">▶</div></div>
 <script>
-let W=800,H=600;const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d');
-function fit(){const pt=innerHeight>innerWidth;W=pt?600:800;H=pt?800:600;cv.width=W;cv.height=H;cv.style.aspectRatio=W+'/'+H;
- const bh=document.getElementById('pad').offsetHeight+24;cv.style.width=Math.min(innerWidth,820,(innerHeight-bh)*W/H)+'px'}
+let W=800,H=600,S=1,mini=null,selKey='';
+const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d'),padEl=document.getElementById('pad'),cs=document.getElementById('cs');
+// The canvas gets as many pixels as the screen really has (devicePixelRatio), so lines stay crisp on phones.
+function fit(){const pt=innerHeight>innerWidth;W=pt?600:800;H=pt?800:600;
+ const bh=padEl.offsetHeight+24,cw=Math.min(innerWidth,820,(innerHeight-bh)*W/H),dpr=Math.min(3,devicePixelRatio||1);
+ S=cw*dpr/W;cv.width=Math.round(W*S);cv.height=Math.round(H*S);cv.style.width=cw+'px';cv.style.aspectRatio=W+'/'+H;mini=null;selKey=''}
 addEventListener('resize',fit);fit();
+const oy=()=>(H-600)/2;
+// Countries: ISO codes; names come from the browser, flags are emoji built from the code.
+const CC='AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW'.split(' ');
+let DN=null;try{DN=new Intl.DisplayNames(['en'],{type:'region'})}catch(e){}
+const flag=c=>/^[A-Z]{2}$/.test(c||'')?String.fromCodePoint(...[...c].map(x=>0x1F1E6+x.charCodeAt(0)-65)):'🏳️',
+ cname=c=>{try{return DN&&DN.of(c)||c}catch(e){return c}},
+ store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+let myC=store.get('sa_country');
+if(!CC.includes(myC)){myC='US';for(const l of navigator.languages||[navigator.language||'']){const m=/[-_]([A-Za-z]{2})\b/.exec(l);if(m&&CC.includes(m[1].toUpperCase())){myC=m[1].toUpperCase();break}}}
+for(const[n,c]of CC.map(c=>[cname(c),c]).sort((a,b)=>a[0].localeCompare(b[0]))){const o=document.createElement('option');o.value=c;o.textContent=flag(c)+' '+n;cs.appendChild(o)}
+cs.value=myC;
+cs.addEventListener('change',()=>{myC=cs.value;store.set('sa_country',myC);send({t:'me',c:myC});cs.blur()});
+// The picker is a real <select> laid invisibly over the country line, so phones open their native list.
+function syncSel(){const on=state=='menu'||state=='join',r=cv.getBoundingClientRect(),k=on+','+r.left+','+r.top+','+r.width+','+H;
+ if(k===selKey)return;selKey=k;cs.style.display=on?'block':'none';if(!on)return;
+ const sc=r.width/W;Object.assign(cs.style,{left:r.left+(W/2-220)*sc+'px',top:r.top+(oy()+246)*sc+'px',width:440*sc+'px',height:52*sc+'px'})}
 const K={l:0,r:0,t:0},KM={ArrowLeft:'l',KeyA:'l',ArrowRight:'r',KeyD:'r',ControlLeft:'t',ControlRight:'t',Space:'t',ArrowUp:'t',KeyW:'t'};
-const G=.03,WW=2016,HH=2016,WD=4032,SH=14;
-let state='menu',map=0,mask,Mt,pads=[],need=7,off,circ,fields,P1,P2,parts=[],wins=[0,0],msg='',camx=0,camy=0;
+const G=.03,WW=2016,HH=2016,WD=4032,SH=14,MW=150;
+let state='menu',mode='bot',map=0,mask,Mt,WP,RK,ED,RKm,pads=[],need=7,circ,fields,P1,P2,parts=[],wins=[0,0],msg='',msg2='',camx=0,camy=0,tm=0,shake=0;
 addEventListener('keydown',e=>{const k=KM[e.code];if(k){K[k]=1;e.preventDefault()}
- if(e.code=='F2'&&state!='menu'&&!mp){e.preventDefault();newRound(map);state='play'}
+ if(e.code=='F2'&&(state=='play'||state=='over')&&!mp){e.preventDefault();newRound(map);state='play';cd=mode=='time'?180:0}
  if(e.code=='Escape')leave();
  if(e.code=='Enter')click()});
 addEventListener('keyup',e=>{const k=KM[e.code];if(k)K[k]=0});
@@ -34,10 +55,12 @@ document.querySelectorAll('#pad div').forEach(d=>{const k=d.dataset.k;
 cv.addEventListener('pointerdown',click);
 addEventListener('contextmenu',e=>e.preventDefault());
 function click(e){
- const my=e&&e.clientY!=null?(e.clientY-cv.getBoundingClientRect().top)/cv.getBoundingClientRect().height*H:0;
- if(state=='menu'){if(my>=385&&my<460)startMP(Math.random().toString(36).slice(2,7).toUpperCase());else{wins=[0,0];mp=null;opp='BOT';newRound(0);state='play'}}
- else if(state=='over'){if(mp)send({t:'next',rid:mp.rid,map:(map+1)%MAPS.length});else{newRound((map+1)%MAPS.length);state='play'}}
- else if(state=='lobby'){if(my>H-140)leave();else share()}}
+ const r=cv.getBoundingClientRect(),y=(e&&e.clientY!=null?(e.clientY-r.top)/r.height*H:-1)-oy();
+ if(state=='menu'){if(!e||y>=318&&y<383)solo('bot');else if(y>=383&&y<448)solo('time');else if(y>=448&&y<513)startMP(Math.random().toString(36).slice(2,7).toUpperCase())}
+ else if(state=='join'){if(!e||y>=330&&y<410)startMP(room);else if(y>=520){history.replaceState(null,'',location.pathname);state='menu'}}
+ else if(state=='over'){if(mp)send({t:'next',rid:mp.rid,map:(map+1)%MAPS.length});else{newRound((map+1)%MAPS.length);state='play';cd=mode=='time'?180:0}}
+ else if(state=='lobby'){if(y+oy()>H-140)leave();else share()}}
+function solo(m){leave();mode=m;wins=[0,0];newRound(0);state='play';cd=m=='time'?180:0}
 function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function solid(x,y){const px=x>>1,py=y>>1;return x<0||y<0||px>=WW||py>=HH||mask[py*WW+px]}
 const PT=[[0,0],[14,0],[-14,0],[0,14],[0,-14],[10,10],[-10,10],[10,-10],[-10,-10]];
@@ -59,11 +82,34 @@ const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid di
 [120,1,[800,450],(P,C,K,S,Z,R,Q,O,D)=>{Q(1,400,300,1600,300,1100,950,900,950);Q(1,900,1050,1100,1050,1600,1700,400,1700);R(930,940,140,120);Z(700,500,200,60);Z(1100,500,200,60);Z(800,1350,400,60);D(800,450);D(1200,450);D(1000,1300);D(600,1650)}],
 [300,1,[600,300],(P,C)=>{P(120,300,300,1700,300,1700,700,300,700,300,1100,1700,1100,1700,1500,300,1500)}]
 ];
-function mk(p,col){const x=p.x,y=p.py-SH-1;return{x,y,sx:x,sy:y,vx:0,vy:0,a:-Math.PI/2,dead:0,n:0,col,land:1}}
+function mk(p,col){const x=p.x,y=p.py-SH-1;return{x,y,sx:x,sy:y,vx:0,vy:0,a:-Math.PI/2,dead:0,n:0,col,land:1,fix:0}}
 const hs=(h,s,l)=>{s/=100;l/=100;const k=n=>(n+h/30)%12,A=s*Math.min(l,1-l),f=n=>l-A*Math.max(-1,Math.min(k(n)-3,9-k(n),1));return[f(0)*255,f(8)*255,f(4)*255]};
+const rgb=a=>'rgb('+a.map(Math.round)+')';
+// Walls as vectors: walk the boundary between rock and open pixels, then keep only its corners
+// (Douglas-Peucker), so every wall runs in a straight line from corner to corner.
+function trace(){
+ const VW=WW+1,B=new Uint8Array(VW*(HH+1)),STEP=[1,VW,-1,-VW],loops=[];// edge bits per corner: 1 right, 2 down, 4 left, 8 up
+ for(let y=0;y<HH;y++)for(let x=0;x<WW;x++){const i=y*WW+x;if(mask[i])continue;const v=y*VW+x;
+  if(y==0||mask[i-WW])B[v]|=1;if(x==WW-1||mask[i+1])B[v+1]|=2;if(y==HH-1||mask[i+WW])B[v+VW+1]|=4;if(x==0||mask[i-1])B[v+VW]|=8}
+ for(let v0=0;v0<B.length;v0++)while(B[v0]){
+  const d0=B[v0]&1?0:B[v0]&2?1:B[v0]&4?2:3;B[v0]&=~(1<<d0);let v=v0,d=d0;const p=[];
+  for(;;){v+=STEP[d];let nd=-1,end=0;
+   for(const c of[(d+1)&3,d,(d+3)&3]){if(v==v0&&c==d0){nd=c;end=1;break}if(B[v]&1<<c){nd=c;break}}// prefer turning right: diagonal gaps stay closed
+   if(nd<0)break;if(nd!=d)p.push(v%VW,(v/VW)|0);if(end)break;B[v]&=~(1<<nd);d=nd}
+  const s=simp(p,1.3);if(s.length>=6&&Math.abs(area(s))>=24)loops.push(s)}
+ return loops}
+function simp(p,eps){const n=p.length/2;if(n<4)return p;
+ let far=0,fd=-1;for(let i=1;i<n;i++){const d=(p[2*i]-p[0])**2+(p[2*i+1]-p[1])**2;if(d>fd){fd=d;far=i}}
+ const keep=new Uint8Array(n),st=[[0,far],[far,n]];keep[0]=keep[far]=1;
+ while(st.length){const[a,b]=st.pop(),bi=b%n,ax=p[2*a],ay=p[2*a+1],dx=p[2*bi]-ax,dy=p[2*bi+1]-ay,L=Math.hypot(dx,dy)||1;let m=-1,md=eps;
+  for(let i=a+1;i<b;i++){const d=Math.abs((p[2*i]-ax)*dy-(p[2*i+1]-ay)*dx)/L;if(d>md){md=d;m=i}}
+  if(m>=0){keep[m]=1;st.push([a,m],[m,b])}}
+ const o=[];for(let i=0;i<n;i++)if(keep[i])o.push(p[2*i],p[2*i+1]);return o}
+const area=p=>{let a=0;for(let i=0,n=p.length;i<n;i+=2){const j=(i+2)%n;a+=p[i]*p[j+1]-p[j]*p[i+1]}return a/2};
+function wallPath(loops){const P=new Path2D();for(const l of loops){P.moveTo(l[0],l[1]);for(let i=2;i<l.length;i+=2)P.lineTo(l[i],l[i+1]);P.closePath()}return P}
 function newRound(n){
- map=n;parts=[];const m=MAPS[n],h=m[0],sat=m[1],r=rng(n*7919+13),seeds=[];
- const mc=document.createElement('canvas');mc.width=WW;mc.height=HH;const q=mc.getContext('2d');
+ map=n;parts=[];shake=0;tm=0;const m=MAPS[n],h=m[0],sat=m[1],r=rng(n*7919+13),seeds=[];
+ const mc=document.createElement('canvas');mc.width=WW;mc.height=HH;const q=mc.getContext('2d',{willReadFrequently:true});
  q.fillStyle='#000';q.fillRect(0,0,WW,HH);q.strokeStyle='#fff';q.lineCap='square';q.lineJoin='miter';q.miterLimit=2;
  const fl=c=>{q.fillStyle=c?'#fff':'#000'},
  ng=(rr,x,y)=>{const k=7+(rr/25|0)%3,a0=r()*6.28;q.beginPath();for(let i=0;i<k;i++){const an=a0+i*6.2832/k,rj=rr*(.82+r()*.3);q[i?'lineTo':'moveTo'](x+rj*Math.cos(an),y+rj*Math.sin(an))}q.closePath();q.fill()},
@@ -75,7 +121,7 @@ function newRound(n){
  O=(c,rr,x,y)=>Q(c,...[...Array(8)].flatMap((_,i)=>[x+rr*Math.cos(i*.7854+.3927),y+rr*Math.sin(i*.7854+.3927)])),
  D=(x,y)=>seeds.push([x,y]);
  m[3](P,C,K,S,Z,R,Q,O,D);
- const dt=q.getImageData(0,0,WW,HH).data;mask=new Uint8Array(WW*HH);for(let i=0;i<mask.length;i++)mask[i]=dt[i*4]<128?1:0;
+ let dt=q.getImageData(0,0,WW,HH).data;mask=new Uint8Array(WW*HH);for(let i=0;i<mask.length;i++)mask[i]=dt[i*4]<128?1:0;
  const sd=seeds.filter(s=>!mask[(s[1]|0)*WW+(s[0]|0)]);pads=[];
  const add=(x,y)=>{x|=0;y|=0;let f=y;while(f<y+400&&f<HH-60&&!mask[f*WW+x])f++;
   if(f>=y+400||f>=HH-60||x<60||x>WW-60||pads.some(p=>Math.hypot(p.mx-x,p.my-f)<350))return 0;
@@ -83,15 +129,13 @@ function newRound(n){
   pads.push({mx:x,my:f,x:x*2,py:f*2,x0:(x-35)*2,x1:(x+35)*2});return 1};
  if(!add(m[2][0],m[2][1]))for(const s of sd)if(add(s[0],s[1]))break;
  for(let k=0;k<60&&pads.length<4;k++){const s=sd[Math.floor(r()*sd.length)];add(s[0],s[1])}
+ // Vectorize the walls, then rebuild the collision mask from those same polygons: what you see is what you hit.
+ WP=wallPath(trace());
+ q.fillStyle='#000';q.fillRect(0,0,WW,HH);q.fillStyle='#fff';q.fill(WP,'evenodd');
+ dt=q.getImageData(0,0,WW,HH).data;for(let i=0;i<mask.length;i++)mask[i]=dt[i*4]<128?1:0;
  Mt=new Uint8Array(GW*GH);
  for(let i=0;i<Mt.length;i++){const x=(i%GW+.5)*T,y=(Math.floor(i/GW)+.5)*T;Mt[i]=[[0,0],[26,0],[-26,0],[0,26],[0,-26]].some(d=>solid(x+d[0],y+d[1]))?1:0}
- off=document.createElement('canvas');off.width=WW;off.height=HH;
- const o=off.getContext('2d'),im=o.createImageData(WW,HH),d=im.data,RK=hs(h,sat?40:0,20),ED=hs(h,sat?85:0,sat?62:72);
- for(let py=0;py<HH;py++)for(let px=0;px<WW;px++){const i=py*WW+px;if(!mask[i])continue;
-  const e=px<1||py<1||px>=WW-1||py>=HH-1?0:(!mask[i-1]||!mask[i+1]||!mask[i-WW]||!mask[i+WW]),c=e?ED:RK,z=i*4;
-  d[z]=c[0];d[z+1]=c[1];d[z+2]=c[2];d[z+3]=255}
- for(const p of pads)for(let py=p.my-1;py<p.my+1;py++)for(let px=p.mx-35;px<p.mx+35;px++){const z=(py*WW+px)*4;d[z]=255;d[z+1]=220;d[z+2]=60;d[z+3]=255}
- o.putImageData(im,0,0);
+ RK=rgb(hs(h,sat?40:0,20));ED=rgb(hs(h,sat?85:0,sat?62:72));RKm=rgb(hs(h,sat?45:0,30));mini=null;
  const p0=pads[0],dS=bfs(((p0.py-30)/T|0)*GW+(p0.x/T|0));P1=mk(p0,'#7dff9a');P2=mk(p0,'#b79bff');
  let op=[];for(let i=GW+1;i<Mt.length-GW-1;i++)if(dS[i]>=6&&[-GW-1,-GW,-GW+1,-1,1,GW-1,GW,GW+1].every(k=>!Mt[i+k]))op.push(i);
  if(op.length<40){op=[];for(let i=0;i<Mt.length;i++)if(dS[i]>=6)op.push(i)}
@@ -99,20 +143,29 @@ function newRound(n){
  for(let t=0;circ.length<13&&t<3000&&op.length;t++){const i=op[Math.floor(r()*op.length)],x=(i%GW+.5)*T,y=(Math.floor(i/GW)+.5)*T;
   if(circ.some(c=>Math.hypot(c.x-x,c.y-y)<4*T))continue;circ.push({x,y,t:0});fields.push(bfs(i))}
  need=Math.floor(circ.length/2)+1}
-function puff(s,n,sp,l){for(let i=0;i<n;i++){const a=Math.random()*6.283,v=Math.random()*sp;
- parts.push({x:s.x,y:s.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l,L:l,c:s.col})}}
+function buildMini(){const n=Math.max(1,Math.round(MW*S)),c=document.createElement('canvas');c.width=c.height=n;const m=c.getContext('2d'),k=n/WW;
+ m.scale(k,k);m.fillStyle=RKm;m.fillRect(0,0,WW,HH);m.fillStyle='#000';m.fill(WP,'evenodd');
+ m.strokeStyle=ED;m.lineWidth=S/k;m.lineJoin='round';m.stroke(WP);
+ m.strokeStyle='#ffdc3c';m.lineWidth=2*S/k;m.beginPath();for(const p of pads){m.moveTo(p.mx-35,p.my);m.lineTo(p.mx+35,p.my)}m.stroke();return c}
 function thrustFx(s){const c=Math.cos(s.a),n=Math.sin(s.a);
  parts.push({x:s.x-c*16,y:s.y-n*16,vx:-c*2.5+(Math.random()-.5)+s.vx*.3,vy:-n*2.5+(Math.random()-.5)+s.vy*.3,l:22,L:22,c:s.col})}
-function crash(s){puff(s,40,4,50);s.dead=100}
+function boom(s){const cols=[s.col,'#fff','#ffb347','#ff6a3d'];
+ for(let i=0;i<110;i++){const a=Math.random()*6.283,v=1+Math.random()**.6*7.5,l=45+Math.random()*50|0;
+  parts.push({x:s.x,y:s.y,vx:Math.cos(a)*v+s.vx*.4,vy:Math.sin(a)*v+s.vy*.4,l,L:l,c:cols[i%4],dr:.955,w:i%3?1.5:2.5})}
+ parts.push({x:s.x,y:s.y,vx:0,vy:0,l:10,L:10,c:'#fff',flash:46},{x:s.x,y:s.y,vx:0,vy:0,l:28,L:28,c:'#fff',ring:110},{x:s.x,y:s.y,vx:0,vy:0,l:40,L:40,c:s.col,ring:170})}
+function crash(s){boom(s);s.dead=100;s.fix=0;if(s===P1)shake=16}
 function step(s,l,r,t){
  if(s.dead){if(--s.dead==0){s.x=s.sx;s.y=s.sy;s.vx=s.vy=0;s.a=-Math.PI/2;s.land=1}return}
  s.a+=(r-l)*.06;
+ if(s.fix>0){if(l||r||t)s.fix=0;else{const e=Math.atan2(Math.sin(-Math.PI/2-s.a),Math.cos(-Math.PI/2-s.a));s.a+=--s.fix?e*.3:e}}// ease upright after touchdown
  if(t){s.vx+=Math.cos(s.a)*.13;s.vy+=Math.sin(s.a)*.13;thrustFx(s);s.land=0}
  s.vy+=G;s.vx*=.9995;s.vy*=.9995;
  s.x+=s.vx;if(hit(s.x,s.y))return crash(s);
  s.y+=s.vy;
  if(hit(s.x,s.y)){const p=pads.find(p=>s.x>p.x0&&s.x<p.x1&&Math.abs(s.y+SH-p.py)<16),d=Math.atan2(Math.sin(s.a+Math.PI/2),Math.cos(s.a+Math.PI/2));
-  if(p&&s.vy>0&&s.vy<1.5&&Math.abs(s.vx)<1.5&&(s.land||Math.abs(d)<.35)){s.y=p.py-SH-1;s.vy=0;s.vx*=.7;s.land=1}else return crash(s)}
+  if(p&&s.vy>0&&s.vy<1.5&&Math.abs(s.vx)<1.5&&(s.land||Math.abs(d)<.35)){
+   if(!s.land){s.fix=12;s.sx=p.x;s.sy=p.py-SH-1}// touchdown: straighten up, and respawn on this pad from now on
+   s.y=p.py-SH-1;s.vy=0;s.vx*=.7;s.land=1}else return crash(s)}
  for(const c of circ)if(!c.t&&Math.hypot(c.x-s.x,c.y-s.y)<26){if(!mp){c.t=1;s.n++}else if(s===P1&&!c.pend){c.pend=1;send({t:'take',i:circ.indexOf(c)})}}
 }
 function bot(b){
@@ -129,63 +182,84 @@ function bot(b){
  if(b.land)b.up=12;const lift=b.up>0;if(lift)b.up--;
  const ty=lift?-.2:ay-G,m=lift?.2:Math.hypot(ax,ty);if(lift)ax=0;let e=Math.atan2(ty,ax)-b.a;e=Math.atan2(Math.sin(e),Math.cos(e));
  return[e<-.08?1:0,e>.08?1:0,m>.06&&Math.abs(e)<(b.land||lift?.2:.6)?1:0]}
+const fmt=f=>{const s=f/60;return Math.floor(s/60)+':'+(s%60).toFixed(1).padStart(4,'0')},best=()=>+store.get('sa_best_'+map)||0;
 function update(){
+ if(shake>0)shake--;
+ for(const p of parts){p.x+=p.vx;p.y+=p.vy;if(p.dr){p.vx*=p.dr;p.vy*=p.dr}p.l--}parts=parts.filter(p=>p.l>0);
  if(state!='play')return;
  if(cd>0){cd--;return}
  step(P1,K.l,K.r,K.t);
- if(mp){P2.tx+=P2.vx;P2.ty+=P2.vy;P2.x+=(P2.tx-P2.x)*.3;P2.y+=(P2.ty-P2.y)*.3;if(P2.th&&!P2.dead)thrustFx(P2);
+ if(mode=='online'){P2.tx+=P2.vx;P2.ty+=P2.vy;P2.x+=(P2.tx-P2.x)*.3;P2.y+=(P2.ty-P2.y)*.3;if(P2.th&&!P2.dead)thrustFx(P2);
   if(++tick%3==0)send({t:'s',x:P1.x|0,y:P1.y|0,vx:+P1.vx.toFixed(2),vy:+P1.vy.toFixed(2),a:+P1.a.toFixed(2),d:P1.dead?1:0,th:K.t&&!P1.dead?1:0})}
- else{const[l,r,t]=bot(P2);step(P2,l,r,t)}
- for(const p of parts){p.x+=p.vx;p.y+=p.vy;p.l--}parts=parts.filter(p=>p.l>0);
- if(P1.n>=need||P2.n>=need){state='over';
+ else if(mode=='bot'){const[l,r,t]=bot(P2);step(P2,l,r,t)}
+ else tm++;
+ if(mode=='time'){if(P1.n>=circ.length){state='over';const b=best();msg=`All ${circ.length} in ${fmt(tm)}`;
+  if(!b||tm<b){store.set('sa_best_'+map,tm);msg2=b?'New best time!':'Best time saved'}else msg2='Your best: '+fmt(b)}}
+ else if(P1.n>=need||P2.n>=need){state='over';msg2='';
   if(P1.n>P2.n){wins[0]++;msg='You Win!'}else if(P1.n<P2.n){wins[1]++;msg='You Lose'}else msg='Draw'}}
 function shipDraw(s){if(s.dead)return;g.save();g.translate(s.x-camx,s.y-camy);g.rotate(s.a);g.strokeStyle=s.col;g.lineWidth=2;
  g.beginPath();g.moveTo(22,0);g.lineTo(-16,13);g.lineTo(-8,0);g.lineTo(-16,-13);g.closePath();g.stroke();g.restore()}
 function txt(t,x,y,sz,col,al){g.font=`italic ${sz}px Georgia,serif`;g.fillStyle=col;g.textAlign=al||'center';g.fillText(t,x,y)}
 function draw(){
- g.fillStyle='#000';g.fillRect(0,0,W,H);
+ syncSel();g.setTransform(S,0,0,S,0,0);g.globalAlpha=1;g.fillStyle='#000';g.fillRect(0,0,W,H);const o=oy();
  if(state=='lobby'){txt('Play a friend',W/2,200,40,'#b79bff');txt(lmsg,W/2,270,19,'#cfd2ff');txt('Room '+room,W/2,335,38,'#7dff9a');txt('Tap to share the invite link',W/2,405,22,'#ffdc3c');txt('Tap down here to leave',W/2,H-60,16,'#8f93c8');return}
- if(state=='menu'){
-  txt('Space Ace',W/2,230,64,'#b9bdff');txt('rebuild · first to catch over half the circles wins',W/2,275,17,'#8f93c8');
-  txt('▶ Play solo vs. a bot',W/2,360,26,'#7dff9a');txt('◆ Play a friend online',W/2,432,26,'#b79bff');
-  txt('Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · Esc menu',W/2,500,16,'#8f93c8');txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,528,16,'#ffdc3c');return}
- camx=Math.max(0,Math.min(GW*T-W,P1.x-W/2));camy=Math.max(0,Math.min(GH*T-H,P1.y-H/2));
- g.drawImage(off,camx/2,camy/2,W/2,H/2,0,0,W,H);
+ if(state=='menu'||state=='join'){
+  txt('Space Ace',W/2,o+150,64,'#b9bdff');
+  txt('your country · tap to change',W/2,o+248,15,'#8f93c8');txt(flag(myC)+' '+cname(myC)+' ▾',W/2,o+284,26,'#ffdc3c');
+  if(state=='join'){txt('You\u2019re invited to room '+room,W/2,o+200,22,'#cfd2ff');txt('▶ Join the race',W/2,o+378,32,'#7dff9a');txt('or go to the menu',W/2,o+560,16,'#8f93c8');return}
+  txt('fly the caves · catch the circles',W/2,o+192,17,'#8f93c8');
+  txt('▶ Race the bot',W/2,o+358,26,'#7dff9a');txt('⏱ Time trial: catch every circle',W/2,o+423,26,'#ffb347');txt('◆ Play a friend online',W/2,o+488,26,'#b79bff');
+  txt('Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · Esc menu',W/2,o+548,16,'#8f93c8');txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,o+575,16,'#ffdc3c');return}
+ const sj=shake*.7;
+ camx=Math.max(0,Math.min(WD-W,P1.x-W/2))+(Math.random()-.5)*sj;camy=Math.max(0,Math.min(WD-H,P1.y-H/2))+(Math.random()-.5)*sj;
+ g.save();g.translate(-camx,-camy);g.fillStyle=RK;g.fillRect(camx,camy,W,H);g.scale(2,2);
+ g.fillStyle='#000';g.fill(WP,'evenodd');g.strokeStyle=ED;g.lineWidth=.75;g.lineJoin='miter';g.miterLimit=4;g.stroke(WP);
+ g.strokeStyle='#ffdc3c';g.lineWidth=1.25;g.beginPath();for(const p of pads){g.moveTo(p.mx-35,p.my-.6);g.lineTo(p.mx+35,p.my-.6)}g.stroke();g.restore();
  g.strokeStyle='#fff';g.lineWidth=1.5;
  for(const c of circ)if(!c.t){g.beginPath();g.arc(c.x-camx,c.y-camy,7,0,6.283);g.stroke()}
- for(const p of parts){g.globalAlpha=p.l/p.L;g.strokeStyle=p.c;g.beginPath();g.moveTo(p.x-camx,p.y-camy);g.lineTo(p.x-camx-p.vx*3,p.y-camy-p.vy*3);g.stroke()}
- g.globalAlpha=1;shipDraw(P2);shipDraw(P1);
- const mw=130,mh=130,mx=W-mw-8,my=8,k=mw/WD;
- g.globalAlpha=.75;g.drawImage(off,mx,my,mw,mh);g.globalAlpha=1;g.strokeStyle='#445';g.strokeRect(mx,my,mw,mh);
- g.fillStyle='#fff';for(const c of circ)if(!c.t)g.fillRect(mx+c.x*k-1,my+c.y*k-1,3,3);
- g.fillStyle=P2.col;g.fillRect(mx+P2.x*k-2,my+P2.y*k-2,4,4);g.fillStyle=P1.col;g.fillRect(mx+P1.x*k-2,my+P1.y*k-2,4,4);
- txt(`YOU ○ ${P1.n}/${need}`,12,30,26,P1.col,'left');txt(`${opp} ○ ${P2.n}/${need}`,12,60,26,P2.col,'left');
- txt(`wins ${wins[0]}–${wins[1]} · map ${map+1}/${MAPS.length}`,12,86,16,'#8f93c8','left');
- if(state=='over'){txt(msg,W/2,H/2-10,56,'#7dff9a');txt('Tap or press Enter for the next map',W/2,H/2+34,20,'#cfd2ff')}
- else if(P1.dead)txt('crashed — respawning',W/2,H/2,24,'#ff8a8a');
+ for(const p of parts){const a=p.l/p.L;g.globalAlpha=a;
+  if(p.ring){g.strokeStyle=p.c;g.lineWidth=1+2.5*a;g.beginPath();g.arc(p.x-camx,p.y-camy,p.ring*Math.sqrt(1-a),0,6.283);g.stroke()}
+  else if(p.flash){g.fillStyle=p.c;g.globalAlpha=a*.7;g.beginPath();g.arc(p.x-camx,p.y-camy,p.flash*(1.2-a*.6),0,6.283);g.fill()}
+  else{g.strokeStyle=p.c;g.lineWidth=p.w||1.5;g.beginPath();g.moveTo(p.x-camx,p.y-camy);g.lineTo(p.x-camx-p.vx*3,p.y-camy-p.vy*3);g.stroke()}}
+ g.globalAlpha=1;if(mode!='time')shipDraw(P2);shipDraw(P1);
+ const mx=W-MW-8,my=8,k=MW/WD;if(!mini)mini=buildMini();
+ g.globalAlpha=.85;g.drawImage(mini,mx,my,MW,MW);g.globalAlpha=1;g.lineWidth=1;g.strokeStyle='#556';g.strokeRect(mx,my,MW,MW);
+ g.strokeStyle='rgba(255,255,255,.35)';g.strokeRect(mx+camx*k,my+camy*k,W*k,H*k);
+ g.fillStyle='#fff';for(const c of circ)if(!c.t){g.beginPath();g.arc(mx+c.x*k,my+c.y*k,1.8,0,6.283);g.fill()}
+ if(mode!='time'){g.fillStyle=P2.col;g.fillRect(mx+P2.x*k-2,my+P2.y*k-2,4,4)}g.fillStyle=P1.col;g.fillRect(mx+P1.x*k-2.5,my+P1.y*k-2.5,5,5);
+ const me=flag(myC)+' You';
+ if(mode=='time'){const b=best();txt(`${me} ○ ${P1.n}/${circ.length}`,12,30,24,P1.col,'left');txt(`⏱ ${fmt(tm)}`,12,60,24,'#ffdc3c','left');
+  txt(`${b?'best '+fmt(b)+' · ':''}map ${map+1}/${MAPS.length}`,12,86,16,'#8f93c8','left')}
+ else{const them=mode=='bot'?'🤖 Bot':flag(oppC)+' Friend';
+  txt(`${me} ○ ${P1.n}/${need}`,12,30,24,P1.col,'left');txt(`${them} ○ ${P2.n}/${need}`,12,60,24,P2.col,'left');
+  txt(`wins ${wins[0]}–${wins[1]} · map ${map+1}/${MAPS.length}`,12,86,16,'#8f93c8','left')}
+ if(state=='over'){txt(msg,W/2,H/2-14,mode=='time'?44:56,'#7dff9a');if(msg2)txt(msg2,W/2,H/2+24,22,'#ffdc3c');txt('Tap or press Enter for the next map',W/2,H/2+(msg2?60:34),20,'#cfd2ff')}
+ else if(P1.dead)txt('crashed — respawning',W/2,H/2+90,22,'#ff8a8a');
  if(cd>0)txt(Math.ceil(cd/60),W/2,H/2-40,96,'#ffdc3c')}
-let mp=null,tick=0,cd=0,opp='BOT',room='',lmsg='';
+let mp=null,tick=0,cd=0,oppC=null,room='',lmsg='';
 const send=o=>{if(mp&&mp.open)mp.ws.send(JSON.stringify(o))};
-function leave(){if(mp){try{mp.ws.close()}catch(e){}}mp=null;opp='BOT';cd=0;state='menu'}
+function leave(){if(mp){try{mp.ws.close()}catch(e){}}mp=null;oppC=null;cd=0;state='menu'}
 function share(){const u=location.origin+location.pathname+'?r='+room;
  if(navigator.share)navigator.share({title:'Space Ace',text:'Race me in Space Ace!',url:u}).catch(()=>{});
  else if(navigator.clipboard){navigator.clipboard.writeText(u);lmsg='Invite link copied!'}}
-function startMP(code){leave();room=code;opp='FRIEND';wins=[0,0];state='lobby';lmsg='Connecting…';
+function startMP(code){leave();room=code;mode='online';wins=[0,0];state='lobby';lmsg='Connecting…';
  const ws=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host+'/ws?room='+code);mp={ws,open:0,slot:0,rid:0};
- ws.onopen=()=>{mp.open=1;lmsg='Waiting for your friend…'};
- ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}net(m)};
+ ws.onopen=()=>{if(!mp||mp.ws!=ws)return;mp.open=1;lmsg='Waiting for your friend…';send({t:'me',c:myC})};
+ ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}if(mp&&mp.ws==ws)net(m)};
  ws.onclose=()=>{if(mp&&mp.ws==ws){mp.open=0;if(!mp.full&&state!='menu'){state='lobby';lmsg='Connection lost.'}}}}
 function net(m){
  const f=v=>Math.max(-9999,Math.min(9999,+v||0));
  if(m.t=='hello')mp.slot=m.slot;
  else if(m.t=='full'){mp.full=1;lmsg='That room already has two players.'}
- else if(m.t=='peer'){if(m.n<2&&state!='menu'){state='lobby';lmsg='Waiting for your friend…'}}
+ else if(m.t=='me'){if(/^[A-Z]{2}$/.test(m.c))oppC=m.c}
+ else if(m.t=='peer'){if(m.n<2){oppC=null;if(state!='menu'){state='lobby';lmsg='Waiting for your friend…'}}}
  else if(m.t=='go'){mp.rid=m.rid;newRound(m.map);P2.tx=P2.x;P2.ty=P2.y;P2.th=0;cd=180;state='play'}
  else if(m.t=='took'){const c=circ&&circ[m.i];if(c&&!c.t){c.t=1;(m.p==mp.slot?P1:P2).n++}}
  else if(m.t=='s'&&state=='play'){P2.tx=f(m.x);P2.ty=f(m.y);P2.vx=f(m.vx);P2.vy=f(m.vy);P2.a=f(m.a);P2.th=m.th?1:0;
-  if(m.d&&!P2.dead)puff(P2,40,4,50);P2.dead=m.d?1:0}}
+  if(m.d&&!P2.dead)boom(P2);P2.dead=m.d?1:0}}
 let last=0,acc=0;
 function loop(t){acc+=Math.min(100,t-last);last=t;while(acc>16.67){update();acc-=16.67}draw();requestAnimationFrame(loop)}
 requestAnimationFrame(loop);
-if(typeof location!='undefined'){const qr=new URLSearchParams(location.search).get('r');if(qr)startMP(qr.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12))}
+// Invite links (?r=CODE) open a join screen first, so the friend can pick a country before the race.
+if(typeof location!='undefined'){const qr=new URLSearchParams(location.search).get('r');if(qr){room=qr.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12);if(room)state='join'}}
 </script></body></html>
