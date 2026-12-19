@@ -157,7 +157,7 @@ const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid di
 [10,1,[1000,880],(P,C,K,S,Z,R,Q,O,D)=>{C(330,1000,1000);[[450,420],[1550,420],[330,1050],[1670,1050],[620,1720],[1400,1720]].forEach(p=>{P(260,1000,1000,...p);C(250,...p)});P(240,1000,1000,1000,150);Q(0,920,1130,1080,1130,1080,1450,920,1450);D(1000,880)}],
 [0,0,[815,700],(P,C,K,S,Z,R,Q,O,D)=>{R(560,250,170,350);R(915,250,170,350);R(1270,250,170,350);Q(1,560,560,1440,560,1440,900,1000,1750,560,900);Z(700,760,230,70);Z(1070,760,230,70);Z(850,1150,300,60);D(815,700);D(1185,700);D(1000,1000)}],
 [280,1,[1000,1000],(P,C,K,S,Z,R,Q,O,D)=>{O(1,850,1000,1000);O(0,650,1000,1000);O(1,470,1000,1000);O(0,300,1000,1000);O(1,150,1000,1000);R(930,340,140,360);R(930,1300,140,360);R(340,930,360,140);R(1300,930,360,140);R(950,690,100,180);R(950,1140,100,170);D(1000,250);D(1000,1750);D(250,1000);D(1750,1000);D(1000,600);D(1000,1400)}],
-[150,1,[780,1350],(P,C,K,S,Z,R,Q,O,D)=>{C(130,1000,330);P(120,1000,330,1000,520);Q(1,620,520,1380,520,1380,1500,1000,1800,620,1500);for(let i=0;i<3;i++)for(let j=0;j<3;j++)Z(720+i*220,640+j*250,120,120);D(780,590);D(1000,590);D(1220,590);D(780,840);D(1220,1090)}],
+[150,1,[1000,590],(P,C,K,S,Z,R,Q,O,D)=>{C(130,1000,330);P(120,1000,330,1000,520);Q(1,620,520,1380,520,1380,1500,1000,1800,620,1500);for(let i=0;i<3;i++)for(let j=0;j<3;j++)Z(720+i*220,640+j*250,120,120);D(1000,590)},{pads:1,circ:[[1000,330],...[670,890,1110,1330].flatMap(x=>[580,1325].map(y=>[x,y])),...[825,1075].flatMap(y=>[670,1330].map(x=>[x,y]))]}],
 [235,1,[1000,1570],(P,C,K,S,Z,R,Q,O,D)=>{C(330,1000,1500);K(140,1000,1380);Q(0,930,1610,1070,1610,1000,1740);P(150,1000,1250,1000,950);Q(1,350,500,1000,380,1650,520,1700,800,1300,960,700,940,380,760);K(120,800,640);K(100,1150,700);D(1000,1570);D(1450,700)}],
 [40,1,[600,380],(P,C,K,S,Z,R,Q,O,D)=>{C(330,600,600);K(130,600,600);C(330,1400,1400);K(130,1400,1400);C(260,1400,500);K(100,1400,500);P(130,600,900,700,1100,1100,1250,1400,1100);P(120,930,600,1150,550,1250,500);D(600,370);D(1400,1300)}],
 [120,1,[800,450],(P,C,K,S,Z,R,Q,O,D)=>{Q(1,400,300,1600,300,1100,950,900,950);Q(1,900,1050,1100,1050,1600,1700,400,1700);R(930,940,140,120);Z(700,500,200,60);Z(1100,500,200,60);Z(800,1350,400,60);D(800,450);D(1200,450);D(1000,1300);D(600,1650)}],
@@ -209,7 +209,7 @@ function newRound(n){
   for(let py=f-40;py<f+20;py++)for(let px=x-35;px<x+35;px++)mask[py*WW+px]=py>=f?1:0;
   pads.push({mx:x,my:f,x:x*2,py:f*2,x0:(x-35)*2,x1:(x+35)*2});return 1};
  if(!add(m[2][0],m[2][1]))for(const s of sd)if(add(s[0],s[1]))break;
- for(let k=0;k<60&&pads.length<4;k++){const s=sd[Math.floor(r()*sd.length)];add(s[0],s[1])}
+ const fx=m[4]||{};for(let k=0;k<60&&pads.length<(fx.pads||4);k++){const s=sd[Math.floor(r()*sd.length)];add(s[0],s[1])}
  // Vectorize the walls, then rebuild the collision mask from those same polygons: what you see is what you hit.
  WP=wallPath(trace());
  q.fillStyle='#000';q.fillRect(0,0,WW,HH);q.fillStyle='#fff';q.fill(WP,'evenodd');
@@ -221,6 +221,7 @@ function newRound(n){
  let op=[];for(let i=GW+1;i<Mt.length-GW-1;i++)if(dS[i]>=6&&[-GW-1,-GW,-GW+1,-1,1,GW-1,GW,GW+1].every(k=>!Mt[i+k]))op.push(i);
  if(op.length<40){op=[];for(let i=0;i<Mt.length;i++)if(dS[i]>=6)op.push(i)}
  circ=[];fields=[];
+ if(fx.circ)for(const[cx,cy]of fx.circ){const x=cx*2,y=cy*2;circ.push({x,y,t:0});fields.push(bfs(Math.floor(y/T)*GW+Math.floor(x/T)))}
  for(let t=0;circ.length<13&&t<3000&&op.length;t++){const i=op[Math.floor(r()*op.length)],x=(i%GW+.5)*T,y=(Math.floor(i/GW)+.5)*T;
   if(circ.some(c=>Math.hypot(c.x-x,c.y-y)<4*T))continue;circ.push({x,y,t:0});fields.push(bfs(i))}
  need=Math.floor(circ.length/2)+1}
@@ -248,6 +249,7 @@ function crash(s){boom(s);s.dead=100;s.fix=0;s.care=(s.care||0)+1;if(s===P1)shak
  s.gx=s.x;s.gy=s.y;s.gvx=s.vx;s.gvy=s.vy;s.cox=camX(s.x)-s.x;s.coy=camY(s.y)-s.y}
 function step(s,l,r,t){
  if(s.dead){s.gvy+=G;s.gvx*=.9995;s.gvy*=.9995;s.gx+=s.gvx;s.gy+=s.gvy;if(--s.dead==0){const p=s.home;s.a=-Math.PI/2;s.x=p.x;s.y=p.py-low(s.a)-1;s.pad=p;s.vx=s.vy=0;s.land=1}return}
+ if(s.land)l=r=0;// no turning while parked on a pad
  s.a+=(r-l)*.06;
  if(s.fix>0){if(l||r||t)s.fix=0;else{const e=Math.atan2(Math.sin(-Math.PI/2-s.a),Math.cos(-Math.PI/2-s.a));s.a+=--s.fix?e*.3:e}}// ease upright after touchdown
  if(s.land&&s.pad)s.y=s.pad.py-low(s.a)-1;// sitting on a pad: turning lifts the ship so its lowest corner rests on the pad
