@@ -154,7 +154,7 @@ const low=a=>{const c=Math.cos(a),s=Math.sin(a);return Math.max(...HULL.map(p=>p
 function bfs(src){const d=new Int16Array(GW*GH).fill(-1);d[src]=0;const q=[src];
  for(let h=0;h<q.length;h++){const p=q[h];for(const n of[p-1,p+1,p-GW,p+GW])if(d[n]<0&&!Mt[n]){d[n]=d[p]+1;q.push(n)}}return d}
 document.fonts&&document.fonts.load('20px Audiowide');// canvas text alone doesn't make the browser fetch a web font
-const NAMES=['Spiral Arch','Swirl','Branching Cave','Alien','Winding Cave','Blob Chambers','Castle','Octagon Rings','Turtle Grid','Worm','Twin Craters','Hourglass','Serpentine','Dortmund U','Uterus','Pedestal'];
+const NAMES=['Spiral Arch','Swirl','Branching Cave','Alien','Winding Cave','Blob Chambers','Castle','Octagon Rings','Turtle Grid','Worm','Twin Craters','Hourglass','Serpentine','Dortmund U','Uterus','Pedestal','Fjords','Treble Clef','Feynman','France'];
 const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid disc,S=spiral,Z=solid rect,R=open rect,Q=polygon,O=octagon,D=seed)]
 [70,1,[330,1690],(P,C,K,S)=>{P(150,330,1650,300,1300,380,850,650,520,1050,420,1450,520,1700,850,1720,1250,1620,1600,1350,1720);S(120,1150,1100,470,50,2.1);P(120,1720,1250,1610,1100);C(130,1350,1720)}],
 [330,1,[700,1700],(P,C)=>{P(130,700,1750,640,1450,500,1200,520,900,700,700,950,620,1150,700,1250,900,1150,1100,900,1100,800,950,900,850,1050,880);P(120,640,1450,900,1580,1150,1520,1300,1300,1350,1050);P(120,1150,700,1250,500,1100,350,900,330,800,450);P(120,1300,1300,1480,1500,1450,1750,1250,1820);C(130,800,450);C(120,1250,1820)}],
@@ -182,7 +182,26 @@ const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid di
  [[420,480],[1580,480],[330,1150],[1670,1150]].forEach(([x,y])=>O(1,150,x,y));
  P(95,1230,1330,1330,1560,1520,1460,1580,1640,1420,1760,1600,1880,1820,1780,1800,1560);O(1,110,1800,1540);
  Q(0,920,1460,940,1160,895,1070,920,940,950,1010,1050,1010,1080,940,1105,1070,1060,1160,1080,1460);D(1000,970)},
- {pads:1,circ:[[420,480],[1580,480],[330,1150],[1670,1150],[1800,1540]]}]
+ {pads:1,circ:[[420,480],[1580,480],[330,1150],[1670,1150],[1800,1540]]}],
+// Fjords: open sea up top, a jagged coast, and long narrow fjords hanging down into the land
+[200,1,[1000,650],(P,C,K,S,Z,R,Q,O,D)=>{R(120,150,1760,620);
+ P(110,250,700,280,1000,200,1250,260,1500);P(105,520,700,560,950,480,1200,600,1400,540,1700);P(110,800,700,760,1050,860,1300);
+ P(100,1200,700,1250,900,1150,1150,1260,1450,1200,1750);P(110,1480,700,1430,1000,1520,1250);P(105,1760,700,1800,950,1700,1200,1780,1550);
+ Q(0,340,771,400,640,440,771);Q(0,640,771,690,660,730,771);Q(0,1300,771,1340,650,1400,771);Q(0,1590,771,1640,670,1690,771);
+ K(60,600,350);K(50,1450,400);D(1000,650)},{pads:1,circ:[[260,1500],[540,1700],[860,1300],[1200,1750],[1520,1250],[1780,1550],[1000,300]]}],
+// Treble Clef: one long winding tunnel from the curl at the bottom, up the spine, round the top loop and into the swirl
+[50,1,[800,1700],(P,C,K,S,Z,R,Q,O,D)=>{C(130,800,1730);
+ P(115,800,1730,700,1700,760,1600,900,1620,1000,1700,1020,1500,980,1000,1000,600,1080,350,1050,200,920,250,880,450,980,700,1150,850,1300,1050,1300,1350,1100,1480,800,1450,650,1250,750,1000,980,950,1180,1100,1150,1280,1000,1300,920,1200);
+ C(100,1060,230);C(90,920,1200);D(800,1700)},{pads:1,circ:[[1060,240],[920,1200],[1300,1200],[660,1250],[800,1460],[880,450],[1200,900]]}],
+// Feynman: two particles come in, meet, become a wiggly photon (zigzag tunnels) and leave as two particles
+[270,1,[1000,1000],(P,C,K,S,Z,R,Q,O,D)=>{P(130,200,450,550,1000,200,1550);C(160,550,1000);C(120,200,450);C(120,200,1550);
+ P(80,550,1000,610,790,680,1210,750,790,820,1210,890,1000,1000,1000);O(1,110,1000,1000);D(1000,1000)},
+ {mirror:1,pads:1,circ:[[200,450],[1800,450],[200,1550],[1800,1550],[1000,1000]]}],
+// France: fly over the land around the mountains, from Paris; Normandy and Brittany only through narrow passages
+[220,1,[1050,520],(P,C,K,S,Z,R,Q,O,D)=>{Q(1,1050,150,1250,300,1650,450,1600,800,1500,1100,1680,1400,1700,1650,1400,1700,1100,1700,1000,1720,950,1850,500,1850,560,1500,600,1150,500,900,650,800,850,500);
+ P(75,880,560,800,470,720,520,650,430);C(130,650,420);P(75,700,850,560,790,450,840,300,720);C(140,300,720);
+ Q(0,1500,1150,1600,1250,1560,1450,1450,1300);K(170,1050,1250);Q(0,500,1860,600,1740,700,1800,800,1720,900,1790,950,1860);
+ Z(990,580,120,40);D(1050,520)},{pads:1,circ:[[650,420],[300,720],[1350,1150],[1420,1380],[700,1300],[900,1600],[1150,1580]]}]
 ];
 function mk(p,col){return{x:p.x,y:p.py-low(-Math.PI/2)-1,home:p,pad:p,vx:0,vy:0,a:-Math.PI/2,dead:0,n:0,col,land:1,fix:0}}
 const hs=(h,s,l)=>{s/=100;l/=100;const k=n=>(n+h/30)%12,A=s*Math.min(l,1-l),f=n=>l-A*Math.max(-1,Math.min(k(n)-3,9-k(n),1));return[f(0)*255,f(8)*255,f(4)*255]};
