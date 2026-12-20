@@ -182,11 +182,12 @@ const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid di
  [[420,480],[1580,480],[330,1150],[1670,1150]].forEach(([x,y])=>O(1,150,x,y));
  // two loop chambers: a ring around a pillar, blocked by a wall right next to the way in, so you have to go nearly all the way round
  const Wl=(x1,y1,x2,y2,t)=>{const l=Math.hypot(x2-x1,y2-y1),nx=-(y2-y1)/l*t/2,ny=(x2-x1)/l*t/2;Q(0,x1+nx,y1+ny,x2+nx,y2+ny,x2-nx,y2-ny,x1-nx,y1-ny)};
- P(95,1230,1330,1290,1450,1340,1490);P(90,1335,1630,1380,1760,1525,1800);P(90,1755,1705,1800,1560);
- O(1,135,1450,1560);O(1,135,1660,1800);O(0,60,1450,1560);O(0,60,1660,1800);
- Wl(1400,1560,1305,1560,24);Wl(1660-.34*50,1800-.94*50,1660-.34*145,1800-.94*145,24);O(1,110,1800,1540);
+ [[1230,1330,1260,1390,82],[1260,1390,1290,1450,70],[1290,1450,1340,1490,76],[1335,1630,1360,1700,68],[1360,1700,1380,1760,80],[1380,1760,1450,1785,66],[1450,1785,1525,1800,74],
+  [1755,1705,1780,1630,66],[1780,1630,1800,1560,78]].forEach(([a,b,c,d,w])=>P(w,a,b,c,d));
+ O(1,128,1450,1560);O(1,128,1660,1800);O(0,60,1450,1560);O(0,60,1660,1800);
+ Wl(1400,1560,1305,1560,50);Wl(1660-.34*50,1800-.94*50,1660-.34*145,1800-.94*145,50);O(1,110,1800,1540);
  Q(0,920,1460,940,1160,895,1070,920,940,950,1010,1050,1010,1080,940,1105,1070,1060,1160,1080,1460);D(1000,970)},
- {pads:1,circ:[[420,480],[1580,480],[330,1150],[1670,1150],[1800,1540]]}],
+ {pads:1,rag:[1220,1320,1920,1960],circ:[[420,480],[1580,480],[330,1150],[1670,1150],[1800,1540]]}],
 // Fjords: open sea to the west, a ragged coast, and long winding fjords cutting east into the land.
 // Built once from a fixed seed so the dots can sit at the fjord heads.
 ...(()=>{let sd=7;const rn=()=>(sd=sd*16807%2147483647)/2147483647,coast=[],fj=[];
@@ -263,7 +264,8 @@ function newRound(n){
  m[3](P,C,K,S,Z,R,Q,O,D);const fx=m[4]||{};
  // fx.rag: roughen every wall by stamping small open and solid blobs along the edges
  if(fx.rag){const d=q.getImageData(0,0,WW,HH).data,v=(x,y)=>d[(y*WW+x)*4]>128;
-  for(let k=0;k<6000;k++){const x=20+(r()*(WW-40)|0),y=20+(r()*(HH-40)|0),o=v(x,y),e=o?12:5;// open blobs bite in, solid ones only right at a wall
+  const[bx,by,bX,bY]=fx.rag.length?fx.rag:[20,20,WW-20,HH-20],nk=6000*(bX-bx)*(bY-by)/(WW*HH)|0;// fx.rag:[x0,y0,x1,y1] roughens just that box
+  for(let k=0;k<nk;k++){const x=bx+(r()*(bX-bx)|0),y=by+(r()*(bY-by)|0),o=v(x,y),e=o?12:5;// open blobs bite in, solid ones only right at a wall
    if(v(x+e,y)==o&&v(x-e,y)==o&&v(x,y+e)==o&&v(x,y-e)==o)continue;fl(!o);ng(o?7+r()*14:5+r()*8,x,y)}}
  // Symmetric maps: the right half is the left half mirrored about x=1000.
  if(fx.mirror){const t=document.createElement('canvas');t.width=WW;t.height=HH;t.getContext('2d').drawImage(mc,0,0);q.save();q.translate(2000,0);q.scale(-1,1);q.drawImage(t,0,0,1000,HH,0,0,1000,HH);q.restore()}
