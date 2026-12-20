@@ -312,7 +312,9 @@ function newRound(n){
   const nearOK=i=>{for(let oy=-2;oy<=2;oy++)for(let ox=-2;ox<=2;ox++)if(dS[i+oy*GW+ox]>=0)return 1;return 0};
   // thinner margin only out where the normal paths don't go, so it still takes off and crosses the open parts safely
   for(let i=0;i<M2.length;i++){const x=(i%GW+.5)*T,y=(Math.floor(i/GW)+.5)*T;M2[i]=!Mt[i]?0:nearOK(i)?1:[[0,0],[10,0],[-10,0],[0,10],[0,-10]].some(d=>solid(x+d[0],y+d[1]))?1:0}
-  Mt=M2;fields.forEach((f,i)=>{if(f[sk]<0){fields[i]=bfs(Math.floor(circ[i].y/T)*GW+Math.floor(circ[i].x/T),N8);circ[i].tight=1}});Mt=keep}
+  Mt=M2;fields.forEach((f,i)=>{if(f[sk]<0){fields[i]=bfs(Math.floor(circ[i].y/T)*GW+Math.floor(circ[i].x/T),N8);circ[i].tight=1}});Mt=keep;
+  // and a normal, safe path to where the tight part begins, for getting there across the open parts
+  circ.forEach((c,i)=>{if(!c.tight)return;let e=-1;for(let j=0;j<dS.length;j++)if(dS[j]>=0&&fields[i][j]>=0&&(e<0||fields[i][j]<fields[i][e]))e=j;if(e>=0)c.entry=bfs(e)})}
  need=Math.floor(circ.length/2)+1}
 function buildMini(){const n=Math.max(1,Math.round(MW*S)),c=document.createElement('canvas');c.width=c.height=n;const m=c.getContext('2d'),k=n/WW;
  m.scale(k,k);m.fillStyle=RKm;m.fillRect(0,0,WW,HH);m.fillStyle='#000';m.fill(WP,'evenodd');
@@ -367,22 +369,21 @@ function bot(b){
  if(b.dead)return[0,0,0];
  if(b.n!==b.seenN){b.seenN=b.n;b.care=0}// caught a circle: back to full speed
  const c0=Math.floor(b.y/T)*GW+Math.floor(b.x/T);let cell=c0,ti=-1,bd=1e9;
- for(let rr=1;rr<=3&&ti<0;rr++)for(let oy=-rr;oy<=rr;oy++)for(let ox=-rr;ox<=rr;ox++)circ.forEach((c,i)=>{const o=oy*GW+ox,d=c.t||c.tight&&(b.care||0)>=3?-1:fields[i][c0+o];if(d>=0&&d+Math.abs(ox)+Math.abs(oy)<bd){bd=d+Math.abs(ox)+Math.abs(oy);ti=i;cell=c0+o}});
+ for(let rr=1;rr<=3&&ti<0;rr++)for(let oy=-rr;oy<=rr;oy++)for(let ox=-rr;ox<=rr;ox++)circ.forEach((c,i)=>{const o=oy*GW+ox,d=c.t?-1:fields[i][c0+o];if(d>=0&&d+Math.abs(ox)+Math.abs(oy)<bd){bd=d+Math.abs(ox)+Math.abs(oy);ti=i;cell=c0+o}});
  // In a tight spot (say, a pad tucked between rocks) with no path found yet: just rise straight up.
- if(ti<0&&b.land&&circ.some(c=>!c.t&&c.tight)&&(b.care||0)>=3)return[0,0,0];// crashed 3 times going for a tight dot since its last catch: give up, stay parked
  if(ti<0){if(b.land&&!b.lifted){b.up=20;b.lifted=1}if(b.up>0||b.vy>1){b.up=Math.max(0,b.up-1);let e=-Math.PI/2-b.a;e=Math.atan2(Math.sin(e),Math.cos(e));return[e<-.08?1:0,e>.08?1:0,Math.abs(e)<.2?1:0]}return[0,0,0]}
  // Follow the distance field towards the nearest circle, aiming at the farthest point on it that we can
  // reach in a straight line without clipping a wall (so it doesn't cut corners).
  b.lifted=0;const tg2=circ[ti].tight&&!(dSg[c0]>=0);// only in the tight part itself: thin margins
- const f=fields[ti],nb=circ[ti].tight?N8:N4,okd=(p,o)=>tg2||!(o%GW&&Math.abs(o)>1)||!Mt[p+(o>0?GW:-GW)]&&!Mt[p+o-(o>0?GW:-GW)];// out in the open, no diagonal corner-cutting
+ const ent=circ[ti].entry&&!tg2&&circ[ti].entry[c0]>0,f=ent?circ[ti].entry:fields[ti],nb=circ[ti].tight&&!ent?N8:N4,okd=(p,o)=>tg2||!(o%GW&&Math.abs(o)>1)||!Mt[p+(o>0?GW:-GW)]&&!Mt[p+o-(o>0?GW:-GW)];// out in the open, no diagonal corner-cutting
  const nx=p=>{let q=p;for(const o of nb){const n=p+o;if(f[n]>=0&&f[n]<f[q]&&okd(p,o))q=n}if(q==p)for(const o of nb){const n=p+o;if(f[n]>=0&&f[n]<f[q])q=n}return q};// (if that's the only way down, cut it anyway)
  let p=cell,w=null,first=null;
- for(let k=0;k<8;k++){const pt=f[p]==0?circ[ti]:{x:(p%GW+.5)*T,y:(Math.floor(p/GW)+.5)*T};if(!first)first=pt;
+ for(let k=0;k<8;k++){const pt=f[p]==0&&!ent?circ[ti]:{x:(p%GW+.5)*T,y:(Math.floor(p/GW)+.5)*T};if(!first)first=pt;
   if(clearLine(b.x,b.y,pt.x,pt.y,tg2?12:30))w=pt;else if(w)break;
   if(f[p]==0)break;p=nx(p)}
  if(!w||w!==circ[ti]&&Math.hypot(w.x-b.x,w.y-b.y)<50){// never stall on a waypoint it's already at: aim a few steps further along the path
   let q=cell;for(let k=0;k<3&&f[q]>0;k++){q=nx(q)}
-  w=f[q]==0?circ[ti]:{x:(q%GW+.5)*T,y:(Math.floor(q/GW)+.5)*T}}// never stall on a waypoint it's already at: keep moving along the path
+  w=f[q]==0&&!ent?circ[ti]:{x:(q%GW+.5)*T,y:(Math.floor(q/GW)+.5)*T}}// never stall on a waypoint it's already at: keep moving along the path
  // Each crash since its last circle makes the bot slower and more careful, so it can't repeat the same crash forever.
  const dx=w.x-b.x,dy=w.y-b.y,L=Math.hypot(dx,dy)||1,sp=Math.min(2.4*Math.max(.4,1-.2*(b.care||0))*(tg2?.45:1),L*.03);
  let ax=(dx/L*sp-b.vx)*.09,ay=(dy/L*sp-b.vy)*.09;
@@ -390,7 +391,7 @@ function bot(b){
  b.st=Math.hypot(b.vx,b.vy)<.35?(b.st||0)+1:Math.max(0,(b.st||0)-2);if(b.st>60)b.free=50;if(b.free>0)b.free--;
  const rp=tg2?30:60,rs=b.free>0?0:tg2?.02:.04;// in a tight tunnel, only shy away from walls that are really close
  for(let k=0;k<8;k++){const a=k*Math.PI/4,u=Math.cos(a),v=Math.sin(a);if(solid(b.x+u*rp,b.y+v*rp)){ax-=u*rs;ay-=v*rs}}
- if(b.land)b.up=12;const lift=b.up>0;if(lift)b.up--;
+ if(b.land)b.up=circ[ti].tight?35:12;const lift=b.up>0;if(lift)b.up--;
  const ty=lift?-.2:ay-G,m=lift?.2:Math.hypot(ax,ty);if(lift)ax=0;let e=Math.atan2(ty,ax)-b.a;e=Math.atan2(Math.sin(e),Math.cos(e));
  return[e<-.08?1:0,e>.08?1:0,m>.06&&Math.abs(e)<(b.land||lift?.2:.6)?1:0]}
 const fmt=f=>{const s=f/60;return Math.floor(s/60)+':'+(s%60).toFixed(1).padStart(4,'0')},best=()=>+store.get('sa_best_'+map)||0;
