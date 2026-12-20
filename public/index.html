@@ -156,7 +156,7 @@ function bfs(src){const d=new Int16Array(GW*GH).fill(-1);d[src]=0;const q=[src];
 document.fonts&&document.fonts.load('20px Audiowide');// canvas text alone doesn't make the browser fetch a web font
 const NAMES=['Spiral Arch','Swirl','Branching Cave','Alien','Winding Cave','Blob Chambers','Castle','Octagon Rings','Turtle Grid','Worm','Twin Craters','Sands','Serpentine','Das U','Genesis','Throne Room','Fjords','Overture','Virtual Photon',"L'Hexagone",'All Hallows'];
 const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid disc,S=spiral,Z=solid rect,R=open rect,Q=polygon,O=octagon,D=seed)]
-[70,1,[330,1690],(P,C,K,S)=>{P(150,330,1650,300,1300,380,850,650,520,1050,420,1450,520,1700,850,1720,1250,1620,1600,1350,1720);S(120,1150,1100,470,50,2.1);P(120,1720,1250,1610,1100);C(130,1350,1720)}],
+[70,1,[330,1690],(P,C,K,S)=>{P(150,330,1650,300,1300,380,850,650,520,1050,420,1450,520,1700,850,1720,1250,1620,1600,1350,1720);S(120,1150,1100,470,50,2.1);P(120,1720,1250,1610,1100);C(130,1350,1720)},{wide:1}],
 [330,1,[700,1700],(P,C)=>{P(130,700,1750,640,1450,500,1200,520,900,700,700,950,620,1150,700,1250,900,1150,1100,900,1100,800,950,900,850,1050,880);P(120,640,1450,900,1580,1150,1520,1300,1300,1350,1050);P(120,1150,700,1250,500,1100,350,900,330,800,450);P(120,1300,1300,1480,1500,1450,1750,1250,1820);C(130,800,450);C(120,1250,1820)}],
 [160,1,[900,1750],(P,C)=>{P(130,900,1800,850,1500,700,1300,450,1250,300,1050,400,850,650,800);P(120,700,1300,1000,1200,1250,1300,1550,1150,1700,900,1600,650,1350,600);P(120,650,800,700,550,900,450,1100,500,1350,600);P(120,900,450,850,250,650,250);P(120,1250,1300,1350,1600,1250,1800,1050,1850);C(110,650,250);C(110,1050,1850);C(120,300,1050)}],
 [245,1,[1000,1400],(P,C,K,S,Z,R,Q,O,D)=>{C(400,1000,1100);K(215,1000,1100);D(1000,1400);D(1000,800);P(120,780,820,600,650,450,450);P(120,1220,820,1400,650,1550,450);C(150,450,450);C(150,1550,450);K(45,450,450);K(45,1550,450);P(120,760,1450,620,1600,700,1780,880,1730);P(120,1240,1450,1380,1600,1300,1780,1120,1730)},{mirror:1,pads:1,circ:[[1000,1380],[880,1730],[1120,1730],...[[450,530],[376,410],[524,410]].flatMap(([x,y])=>[[x,y],[2000-x,y]])]}],
@@ -265,13 +265,14 @@ function newRound(n){
  // Extra pads only where there's open room above them, so a pad never juts into a tunnel and blocks it.
  const add=(x,y,strict)=>{x|=0;y|=0;let f=y;while(f<y+400&&f<HH-60&&!mask[f*WW+x])f++;
   if(f>=y+400||f>=HH-60||x<60||x>WW-60||pads.some(p=>Math.hypot(p.mx-x,p.my-f)<350)||strict&&!roomy(x,f))return 0;
-  for(let py=f-40;py<f+20;py++)for(let px=x-35;px<x+35;px++)mask[py*WW+px]=py>=f?1:0;
-  pads.push({mx:x,my:f,x:x*2,py:f*2,x0:(x-35)*2,x1:(x+35)*2});return 1};
+  let hw=35;if(!pads.length&&fx.wide){let l=x,rr=x;while(l>0&&!mask[(f-40)*WW+l])l--;while(rr<WW-1&&!mask[(f-40)*WW+rr])rr++;x=(l+rr+1)>>1;hw=(rr-l-1)>>1}// fx.wide: the start pad spans its tunnel wall to wall
+  for(let py=f-40;py<f+20;py++)for(let px=x-hw;px<x+hw;px++)if(py>=f)mask[py*WW+px]=1;else if(Math.abs(px-x)<Math.max(35,hw))mask[py*WW+px]=0;
+  pads.push({mx:x,my:f,hw,x:x*2,py:f*2,x0:(x-hw)*2,x1:(x+hw)*2});return 1};
  // On a mirrored map, pads come in mirrored pairs (or sit on the middle line).
  const addM=(x,y,st)=>{x|=0;y|=0;if(!fx.mirror)return add(x,y,st);if(Math.abs(x-1000)<175)return add(1000,y,st);x=Math.min(x,2000-x);if(pads.some(p=>Math.hypot(p.mx-(2000-x),p.my-y)<350)||!add(x,y,st))return 0;
   const L=pads[pads.length-1],X=2000-L.mx;// the twin: same height, columns mirrored about x=1000
   for(let py=L.my-40;py<L.my+20;py++)for(let px=L.mx-35;px<L.mx+35;px++)mask[py*WW+1999-px]=mask[py*WW+px];
-  pads.push({mx:X,my:L.my,x:X*2,py:L.py,x0:(X-35)*2,x1:(X+35)*2});return 1};
+  pads.push({mx:X,my:L.my,hw:35,x:X*2,py:L.py,x0:(X-35)*2,x1:(X+35)*2});return 1};
  if(!addM(m[2][0],m[2][1]))for(const s of sd)if(addM(s[0],s[1]))break;
  for(let k=0;k<60&&pads.length<(fx.pads||4);k++){const s=sd[Math.floor(r()*sd.length)];addM(s[0],s[1],1)}
  // Vectorize the walls, then rebuild the collision mask from those same polygons: what you see is what you hit.
@@ -298,7 +299,7 @@ function newRound(n){
 function buildMini(){const n=Math.max(1,Math.round(MW*S)),c=document.createElement('canvas');c.width=c.height=n;const m=c.getContext('2d'),k=n/WW;
  m.scale(k,k);m.fillStyle=RKm;m.fillRect(0,0,WW,HH);m.fillStyle='#000';m.fill(WP,'evenodd');
  m.strokeStyle=ED;m.lineWidth=S/k;m.lineJoin='round';m.stroke(WP);
- m.strokeStyle='#ffdc3c';m.lineWidth=2*S/k;m.beginPath();for(const p of pads){m.moveTo(p.mx-35,p.my);m.lineTo(p.mx+35,p.my)}m.stroke();return c}
+ m.strokeStyle='#ffdc3c';m.lineWidth=2*S/k;m.beginPath();for(const p of pads){m.moveTo(p.mx-p.hw,p.my);m.lineTo(p.mx+p.hw,p.my)}m.stroke();return c}
 // Bubble pop when a circle is caught: the circle's ring bursts outward and fades, flinging a few droplets
 // in the catcher's colour.
 function pop(c,col){parts.push({x:c.x,y:c.y,vx:0,vy:0,l:16,L:16,c:'#fff',ring:7});
@@ -406,7 +407,7 @@ function draw(){
  camx=(P1.dead&&P1.gx!=null?P1.gx+P1.cox:camX(P1.x))+(Math.random()-.5)*sj;camy=(P1.dead&&P1.gy!=null?P1.gy+P1.coy:camY(P1.y))+(Math.random()-.5)*sj;
  g.save();g.translate(-camx,-camy);g.fillStyle=RK;g.fillRect(camx,camy,W,H);g.scale(2,2);
  g.fillStyle='#000';g.fill(WP,'evenodd');g.strokeStyle=ED;g.lineWidth=.75;g.lineJoin='miter';g.miterLimit=4;g.stroke(WP);
- g.strokeStyle='#ffdc3c';g.lineWidth=1.25;g.beginPath();for(const p of pads){g.moveTo(p.mx-35,p.my-.6);g.lineTo(p.mx+35,p.my-.6)}g.stroke();g.restore();
+ g.strokeStyle='#ffdc3c';g.lineWidth=1.25;g.beginPath();for(const p of pads){g.moveTo(p.mx-p.hw,p.my-.6);g.lineTo(p.mx+p.hw,p.my-.6)}g.stroke();g.restore();
  g.strokeStyle='#fff';g.lineWidth=1.5;
  for(const c of circ)if(!c.t){g.beginPath();g.arc(c.x-camx,c.y-camy,7,0,6.283);g.stroke()}
  for(const p of parts){const a=p.l/p.L;g.globalAlpha=a;
