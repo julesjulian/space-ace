@@ -387,7 +387,7 @@ function draw(){
   txt(`${me} ○ ${P1.n}/${need}`,12,30,24,P1.col,'left');txt(`${them} ○ ${P2.n}/${need}`,12,60,24,P2.col,'left');
   txt(`wins ${wins[0]}–${wins[1]} · ${NAMES[map]}`,12,86,16,'#8f93c8','left')}
  if(state=='over'){txt(msg,W/2,H/2-14,mode=='time'?44:56,'#7dff9a');if(msg2)txt(msg2,W/2,H/2+24,22,'#ffdc3c');txt('Tap or press Enter for the next map',W/2,H/2+(msg2?60:34),20,'#cfd2ff')}
- else if(P1.dead)txt('crashed — respawning',W/2,H/2+90,22,'#ff8a8a');
+ else if(P1.dead)txt('Crashed!',W/2,H/2+90,44,'#ff8a8a');
  if(cd>0){txt(Math.ceil(cd/60),W/2,H/2-40,96,'#ffdc3c');txt(NAMES[map],W/2,H/2-150,30,'#cfd2ff')}
  menuIcon();fsIcon()}
 let mp=null,tick=0,cd=0,oppC=null,oppN='',room='',lmsg='';
