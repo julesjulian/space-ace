@@ -103,7 +103,7 @@ function syncSel(){const on=state=='menu'||state=='join',r=cv.getBoundingClientR
  const sc=r.width/W;Object.assign(cs.style,{left:r.left+(W/2-220)*sc+'px',top:r.top+(oy()+246)*sc+'px',width:440*sc+'px',height:52*sc+'px'})}
 const K={l:0,r:0,t:0},KM={ArrowLeft:'l',KeyA:'l',ArrowRight:'r',KeyD:'r',ControlLeft:'t',ControlRight:'t',Space:'t',ArrowUp:'t',KeyW:'t'};
 const G=.03,WW=2016,HH=2016,WD=4032,MW=150;
-let state='menu',mode='bot',map=0,mask,Mt,WP,RK,ED,RKm,pads=[],need=7,circ,fields,P1,P2,parts=[],wins=[0,0],msg='',msg2='',camx=0,camy=0,tm=0,shake=0;
+let dSg=null,state='menu',mode='bot',map=0,mask,Mt,WP,RK,ED,RKm,pads=[],need=7,circ,fields,P1,P2,parts=[],wins=[0,0],msg='',msg2='',camx=0,camy=0,tm=0,shake=0;
 addEventListener('keydown',e=>{const k=KM[e.code];if(k){K[k]=1;e.preventDefault()}
  if(e.code=='F2'&&(state=='play'||state=='over')&&!mp){e.preventDefault();newRound(map);state='play';cd=180}
  if(e.code=='Escape')leave();
@@ -151,8 +151,9 @@ for(let i=0;i<4;i++){const a=HULL[i],b=HULL[(i+1)%4],n=Math.ceil(Math.hypot(b[0]
 const hit=(x,y,a)=>{const c=Math.cos(a),s=Math.sin(a);return OUT.some(p=>solid(x+p[0]*c-p[1]*s,y+p[0]*s+p[1]*c))};
 // How far the ship reaches below its centre at angle a (where it touches a pad).
 const low=a=>{const c=Math.cos(a),s=Math.sin(a);return Math.max(...HULL.map(p=>p[0]*s+p[1]*c))};
-function bfs(src){const d=new Int16Array(GW*GH).fill(-1);d[src]=0;const q=[src];
- for(let h=0;h<q.length;h++){const p=q[h];for(const n of[p-1,p+1,p-GW,p+GW])if(d[n]<0&&!Mt[n]){d[n]=d[p]+1;q.push(n)}}return d}
+const N4=[-1,1,-GW,GW],N8=[-1,1,-GW,GW,-GW-1,-GW+1,GW-1,GW+1];
+function bfs(src,nb=N4){const d=new Int16Array(GW*GH).fill(-1);d[src]=0;const q=[src];
+ for(let h=0;h<q.length;h++){const p=q[h];for(const o of nb){const n=p+o;if(d[n]<0&&!Mt[n]){d[n]=d[p]+1;q.push(n)}}}return d}
 document.fonts&&document.fonts.load('20px Audiowide');// canvas text alone doesn't make the browser fetch a web font
 const NAMES=['Spiral Arch','Swirl','Branching Cave','Alien','Winding Cave','Blob Chambers','Castle','Octagon Rings','Turtle Grid','Worm','Twin Craters','Sands','Serpentine','Das U','Genesis','Throne Room','Fjords','Overture','Virtual Photon',"L'Hexagone",'All Hallows'];
 const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid disc,S=spiral,Z=solid rect,R=open rect,Q=polygon,O=octagon,D=seed)]
@@ -186,7 +187,7 @@ const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid di
   [1755,1705,1780,1630,66],[1780,1630,1800,1560,78]].forEach(([a,b,c,d,w])=>P(w,a,b,c,d));
  O(1,128,1450,1560);O(1,128,1660,1800);O(0,60,1450,1560);O(0,60,1660,1800);
  Wl(1400,1560,1305,1560,50);Wl(1660-.34*50,1800-.94*50,1660-.34*145,1800-.94*145,50);O(1,110,1800,1540);
- Q(0,920,1460,940,1160,880,1070,895,985,950,1010,1050,1010,1105,985,1120,1070,1060,1160,1080,1460);D(1000,970)},
+ Q(0,920,1460,940,1160,850,1080,830,995,890,1050,950,1010,1050,1010,1110,1050,1170,995,1150,1080,1060,1160,1080,1460);D(1000,970)},
  {pads:1,rag:[1220,1320,1920,1960],circ:[[420,480],[1580,480],[330,1150],[1670,1150],[1800,1540]]}],
 // Fjords: open sea to the west, a ragged coast, and long winding fjords cutting east into the land.
 // Built once from a fixed seed so the dots can sit at the fjord heads.
@@ -294,7 +295,7 @@ function newRound(n){
  for(let i=0;i<Mt.length;i++){const x=(i%GW+.5)*T,y=(Math.floor(i/GW)+.5)*T;Mt[i]=[[0,0],[26,0],[-26,0],[0,26],[0,-26]].some(d=>solid(x+d[0],y+d[1]))?1:0}
  RK=rgb(hs(h,sat?40:0,20));ED=rgb(hs(h,sat?85:0,sat?62:72));RKm=rgb(hs(h,sat?45:0,30));mini=null;
  const p0=pads[0];let r0=(p0.py-30)/T|0;while(r0>0&&Mt[r0*GW+(p0.x/T|0)])r0--;// first open cell above the start pad
- const dS=bfs(r0*GW+(p0.x/T|0));P1=mk(p0,'#7dff9a');P2=mk(p0,'#b79bff');
+ const dS=bfs(r0*GW+(p0.x/T|0));dSg=dS;P1=mk(p0,'#7dff9a');P2=mk(p0,'#b79bff');
  let op=[];for(let i=GW+1;i<Mt.length-GW-1;i++)if(dS[i]>=6&&[-GW-1,-GW,-GW+1,-1,1,GW-1,GW,GW+1].every(k=>!Mt[i+k]))op.push(i);
  if(op.length<40){op=[];for(let i=0;i<Mt.length;i++)if(dS[i]>=6)op.push(i)}
  circ=[];fields=[];
@@ -305,6 +306,13 @@ function newRound(n){
   if(circ.length+pts.length>13||ci.some(c=>Mt[c]||!(dS[c]>=6))||pts.some(([a,b])=>circ.some(c=>Math.hypot(c.x-a,c.y-b)<4*T))||pts.length==2&&pts[1][0]-pts[0][0]<4*T)continue;
   pts.forEach(([a,b],k)=>{circ.push({x:a,y:b,t:0});fields.push(bfs(ci[k]))})}
  if(circ.length%2==0&&!fx.circ){circ.pop();fields.pop()}// an odd count, so there's never a tie
+ // A dot the bot can't reach with its usual safety margin (a really tight tunnel): give it a path with a thinner margin,
+ // so it at least tries, slowly and carefully.
+ const sk=(r0*GW+(p0.x/T|0));if(fields.some(f=>f[sk]<0)){const keep=Mt,M2=new Uint8Array(GW*GH);
+  const nearOK=i=>{for(let oy=-2;oy<=2;oy++)for(let ox=-2;ox<=2;ox++)if(dS[i+oy*GW+ox]>=0)return 1;return 0};
+  // thinner margin only out where the normal paths don't go, so it still takes off and crosses the open parts safely
+  for(let i=0;i<M2.length;i++){const x=(i%GW+.5)*T,y=(Math.floor(i/GW)+.5)*T;M2[i]=!Mt[i]?0:nearOK(i)?1:[[0,0],[10,0],[-10,0],[0,10],[0,-10]].some(d=>solid(x+d[0],y+d[1]))?1:0}
+  Mt=M2;fields.forEach((f,i)=>{if(f[sk]<0){fields[i]=bfs(Math.floor(circ[i].y/T)*GW+Math.floor(circ[i].x/T),N8);circ[i].tight=1}});Mt=keep}
  need=Math.floor(circ.length/2)+1}
 function buildMini(){const n=Math.max(1,Math.round(MW*S)),c=document.createElement('canvas');c.width=c.height=n;const m=c.getContext('2d'),k=n/WW;
  m.scale(k,k);m.fillStyle=RKm;m.fillRect(0,0,WW,HH);m.fillStyle='#000';m.fill(WP,'evenodd');
@@ -359,20 +367,29 @@ function bot(b){
  if(b.dead)return[0,0,0];
  if(b.n!==b.seenN){b.seenN=b.n;b.care=0}// caught a circle: back to full speed
  const c0=Math.floor(b.y/T)*GW+Math.floor(b.x/T);let cell=c0,ti=-1,bd=1e9;
- for(let rr=1;rr<=3&&ti<0;rr++)for(let oy=-rr;oy<=rr;oy++)for(let ox=-rr;ox<=rr;ox++)circ.forEach((c,i)=>{const o=oy*GW+ox,d=c.t?-1:fields[i][c0+o];if(d>=0&&d+Math.abs(ox)+Math.abs(oy)<bd){bd=d+Math.abs(ox)+Math.abs(oy);ti=i;cell=c0+o}});
+ for(let rr=1;rr<=3&&ti<0;rr++)for(let oy=-rr;oy<=rr;oy++)for(let ox=-rr;ox<=rr;ox++)circ.forEach((c,i)=>{const o=oy*GW+ox,d=c.t||c.tight&&(b.care||0)>=3?-1:fields[i][c0+o];if(d>=0&&d+Math.abs(ox)+Math.abs(oy)<bd){bd=d+Math.abs(ox)+Math.abs(oy);ti=i;cell=c0+o}});
  // In a tight spot (say, a pad tucked between rocks) with no path found yet: just rise straight up.
- if(ti<0){if(b.land)b.up=20;if(b.up>0){b.up--;let e=-Math.PI/2-b.a;e=Math.atan2(Math.sin(e),Math.cos(e));return[e<-.08?1:0,e>.08?1:0,Math.abs(e)<.2?1:0]}return[0,0,0]}
+ if(ti<0&&b.land&&circ.some(c=>!c.t&&c.tight)&&(b.care||0)>=3)return[0,0,0];// crashed 3 times going for a tight dot since its last catch: give up, stay parked
+ if(ti<0){if(b.land&&!b.lifted){b.up=20;b.lifted=1}if(b.up>0||b.vy>1){b.up=Math.max(0,b.up-1);let e=-Math.PI/2-b.a;e=Math.atan2(Math.sin(e),Math.cos(e));return[e<-.08?1:0,e>.08?1:0,Math.abs(e)<.2?1:0]}return[0,0,0]}
  // Follow the distance field towards the nearest circle, aiming at the farthest point on it that we can
  // reach in a straight line without clipping a wall (so it doesn't cut corners).
- const f=fields[ti];let p=cell,w=null,first=null;
+ b.lifted=0;const tg2=circ[ti].tight&&!(dSg[c0]>=0);// only in the tight part itself: thin margins
+ const f=fields[ti],nb=circ[ti].tight?N8:N4,okd=(p,o)=>tg2||!(o%GW&&Math.abs(o)>1)||!Mt[p+(o>0?GW:-GW)]&&!Mt[p+o-(o>0?GW:-GW)];// out in the open, no diagonal corner-cutting
+ const nx=p=>{let q=p;for(const o of nb){const n=p+o;if(f[n]>=0&&f[n]<f[q]&&okd(p,o))q=n}if(q==p)for(const o of nb){const n=p+o;if(f[n]>=0&&f[n]<f[q])q=n}return q};// (if that's the only way down, cut it anyway)
+ let p=cell,w=null,first=null;
  for(let k=0;k<8;k++){const pt=f[p]==0?circ[ti]:{x:(p%GW+.5)*T,y:(Math.floor(p/GW)+.5)*T};if(!first)first=pt;
-  if(clearLine(b.x,b.y,pt.x,pt.y,30))w=pt;else if(w)break;
-  if(f[p]==0)break;let q=p;for(const n of[p-1,p+1,p-GW,p+GW])if(f[n]>=0&&f[n]<f[q])q=n;p=q}
- if(!w)w=first;
+  if(clearLine(b.x,b.y,pt.x,pt.y,tg2?12:30))w=pt;else if(w)break;
+  if(f[p]==0)break;p=nx(p)}
+ if(!w||w!==circ[ti]&&Math.hypot(w.x-b.x,w.y-b.y)<50){// never stall on a waypoint it's already at: aim a few steps further along the path
+  let q=cell;for(let k=0;k<3&&f[q]>0;k++){q=nx(q)}
+  w=f[q]==0?circ[ti]:{x:(q%GW+.5)*T,y:(Math.floor(q/GW)+.5)*T}}// never stall on a waypoint it's already at: keep moving along the path
  // Each crash since its last circle makes the bot slower and more careful, so it can't repeat the same crash forever.
- const dx=w.x-b.x,dy=w.y-b.y,L=Math.hypot(dx,dy)||1,sp=Math.min(2.4*Math.max(.4,1-.2*(b.care||0)),L*.03);
+ const dx=w.x-b.x,dy=w.y-b.y,L=Math.hypot(dx,dy)||1,sp=Math.min(2.4*Math.max(.4,1-.2*(b.care||0))*(tg2?.45:1),L*.03);
  let ax=(dx/L*sp-b.vx)*.09,ay=(dy/L*sp-b.vy)*.09;
- for(let k=0;k<8;k++){const a=k*Math.PI/4,u=Math.cos(a),v=Math.sin(a);if(solid(b.x+u*60,b.y+v*60)){ax-=u*.04;ay-=v*.04}}
+ // Hovering in place for a second (its wall-shyness cancelling its pull towards the target)? Ignore the walls a moment.
+ b.st=Math.hypot(b.vx,b.vy)<.35?(b.st||0)+1:Math.max(0,(b.st||0)-2);if(b.st>60)b.free=50;if(b.free>0)b.free--;
+ const rp=tg2?30:60,rs=b.free>0?0:tg2?.02:.04;// in a tight tunnel, only shy away from walls that are really close
+ for(let k=0;k<8;k++){const a=k*Math.PI/4,u=Math.cos(a),v=Math.sin(a);if(solid(b.x+u*rp,b.y+v*rp)){ax-=u*rs;ay-=v*rs}}
  if(b.land)b.up=12;const lift=b.up>0;if(lift)b.up--;
  const ty=lift?-.2:ay-G,m=lift?.2:Math.hypot(ax,ty);if(lift)ax=0;let e=Math.atan2(ty,ax)-b.a;e=Math.atan2(Math.sin(e),Math.cos(e));
  return[e<-.08?1:0,e>.08?1:0,m>.06&&Math.abs(e)<(b.land||lift?.2:.6)?1:0]}
