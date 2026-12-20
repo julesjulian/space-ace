@@ -32,10 +32,14 @@ function fit(){
   const a=tg.safeAreaInset||{},b=tg.contentSafeAreaInset||{},st=document.documentElement.style;
   st.paddingTop=`max(env(safe-area-inset-top,0px),${(a.top||0)+(b.top||0)}px)`;st.paddingBottom=`max(env(safe-area-inset-bottom,0px),${(a.bottom||0)+(b.bottom||0)}px)`}
  const rs=getComputedStyle(document.documentElement),inset=parseFloat(rs.paddingTop)+parseFloat(rs.paddingBottom)||0,
- bh=padEl.offsetHeight?padEl.offsetHeight+20:0,cw=innerWidth,ch=Math.max(240,innerHeight-inset-bh),sh=Math.min(cw,ch),Z=sh/Math.min(900,Math.max(600,sh));
+ bh=padEl.offsetHeight?padEl.offsetHeight+20:0,vv=window.visualViewport,cw=Math.round(vv?vv.width:innerWidth),ch=Math.max(240,Math.round((vv?vv.height:innerHeight)-inset-bh)),sh=Math.min(cw,ch),Z=sh/Math.min(900,Math.max(600,sh));
  W=Math.round(cw/Z);H=Math.round(ch/Z);S=Z*Math.min(3,devicePixelRatio||1,Math.sqrt(6e6/(cw*ch)));
  cv.width=Math.round(W*S);cv.height=Math.round(H*S);cv.style.width=cw+'px';cv.style.height=ch+'px';mini=null;selKey=''}
-addEventListener('resize',fit);fit();
+// Phones report the new size late when going fullscreen or rotating, so measure again a few times after.
+const refit=()=>{fit();[100,300,700].forEach(t=>setTimeout(fit,t))};
+addEventListener('resize',refit);addEventListener('orientationchange',refit);
+document.addEventListener('fullscreenchange',refit);document.addEventListener('webkitfullscreenchange',refit);
+if(window.visualViewport)visualViewport.addEventListener('resize',refit);fit();
 // Fullscreen (desktop, Android, iPad; iPhones get it via "Add to Home Screen"). Browsers only allow it from a click/tap or key.
 const DE=document.documentElement,isFS=()=>tgV('8.0')?tg.isFullscreen:!!(document.fullscreenElement||document.webkitFullscreenElement);
 let fsOK=!!(DE.requestFullscreen||DE.webkitRequestFullscreen);
@@ -63,7 +67,7 @@ function tgInit(){const t=window.Telegram&&Telegram.WebApp;if(!t||!t.platform||t
   if(tgV('7.7'))t.disableVerticalSwipes();// a swipe on the touch buttons must steer, not close the game
   const d=t.initDataUnsafe||{};tgName=clean(d.user&&d.user.first_name);if(mp){sendMe();sendTg()}
   if(d.start_param&&state=='menu'&&!room)openInvite(d.start_param);
-  t.onEvent('viewportChanged',fit);fsOK=tgV('8.0');
+  t.onEvent('viewportChanged',refit);t.onEvent('fullscreenChanged',refit);t.onEvent('safeAreaChanged',refit);t.onEvent('contentSafeAreaChanged',refit);fsOK=tgV('8.0');
   if(fsOK){for(const ev of['safeAreaChanged','contentSafeAreaChanged','fullscreenChanged'])t.onEvent(ev,fit);
    if(/^(ios|android)$/.test(t.platform)&&!t.isFullscreen)t.requestFullscreen()}// phones: the whole screen; Telegram's buttons float on top
  }catch(e){}
