@@ -154,7 +154,7 @@ const low=a=>{const c=Math.cos(a),s=Math.sin(a);return Math.max(...HULL.map(p=>p
 function bfs(src){const d=new Int16Array(GW*GH).fill(-1);d[src]=0;const q=[src];
  for(let h=0;h<q.length;h++){const p=q[h];for(const n of[p-1,p+1,p-GW,p+GW])if(d[n]<0&&!Mt[n]){d[n]=d[p]+1;q.push(n)}}return d}
 document.fonts&&document.fonts.load('20px Audiowide');// canvas text alone doesn't make the browser fetch a web font
-const NAMES=['Spiral Arch','Swirl','Branching Cave','Alien','Winding Cave','Blob Chambers','Castle','Octagon Rings','Turtle Grid','Worm','Twin Craters','Hourglass','Serpentine','Dortmund U','Uterus','Pedestal','Fjords','Treble Clef','Feynman','France','Pumpkin'];
+const NAMES=['Spiral Arch','Swirl','Branching Cave','Alien','Winding Cave','Blob Chambers','Castle','Octagon Rings','Turtle Grid','Worm','Twin Craters','Sands','Serpentine','Das U','Genesis','Throne Room','Fjords','Overture','Virtual Photon',"L'Hexagone",'All Hallows'];
 const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid disc,S=spiral,Z=solid rect,R=open rect,Q=polygon,O=octagon,D=seed)]
 [70,1,[330,1690],(P,C,K,S)=>{P(150,330,1650,300,1300,380,850,650,520,1050,420,1450,520,1700,850,1720,1250,1620,1600,1350,1720);S(120,1150,1100,470,50,2.1);P(120,1720,1250,1610,1100);C(130,1350,1720)}],
 [330,1,[700,1700],(P,C)=>{P(130,700,1750,640,1450,500,1200,520,900,700,700,950,620,1150,700,1250,900,1150,1100,900,1100,800,950,900,850,1050,880);P(120,640,1450,900,1580,1150,1520,1300,1300,1350,1050);P(120,1150,700,1250,500,1100,350,900,330,800,450);P(120,1300,1300,1480,1500,1450,1750,1250,1820);C(130,800,450);C(120,1250,1820)}],
