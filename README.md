@@ -34,5 +34,6 @@ Needs Node.js 18+.
 
 ## How it works
 
-- `public/index.html`: the whole game. Each map is drawn by code with its own fixed seed, so every phone builds exactly the same cave, wherever the map sits in the list. Give a new map a `seed` of its own.
+- `public/index.html`: the game itself.
+- `public/maps/`: one file per map. Each map is drawn by code with its own fixed seed, so every phone builds exactly the same cave. A new map needs a `seed` of its own and a `<script>` tag in `index.html`; add the tag at the end, since online rooms pick maps by their position in that list.
 - `src/worker.js`: one Durable Object per invite code. It relays ship positions and decides who touched each circle first.
