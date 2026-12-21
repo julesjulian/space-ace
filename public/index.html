@@ -4,6 +4,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#0b0b14">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/telegram-bot-picture.png">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Audiowide&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#0b0b14;--fg:#cfd2ff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
@@ -103,9 +104,10 @@ function syncSel(){const on=state=='menu'||state=='join',r=cv.getBoundingClientR
  const sc=r.width/W;Object.assign(cs.style,{left:r.left+(W/2-220)*sc+'px',top:r.top+(oy()+246)*sc+'px',width:440*sc+'px',height:52*sc+'px'})}
 const K={l:0,r:0,t:0},KM={ArrowLeft:'l',KeyA:'l',ArrowRight:'r',KeyD:'r',ControlLeft:'t',ControlRight:'t',Space:'t',ArrowUp:'t',KeyW:'t'};
 const G=.03,WW=2016,HH=2016,WD=4032,MW=150;
-let WRAP=false,WE=null,dSg=null,state='menu',mode='bot',map=0,mask,Mt,WP,RK,ED,RKm,pads=[],need=7,circ,fields,P1,P2,parts=[],wins=[0,0],msg='',msg2='',camx=0,camy=0,tm=0,shake=0;
+let msel=0,WRAP=false,WE=null,dSg=null,state='menu',mode='bot',map=0,mask,Mt,WP,RK,ED,RKm,pads=[],need=7,circ,fields,P1,P2,parts=[],wins=[0,0],msg='',msg2='',camx=0,camy=0,tm=0,shake=0;
 addEventListener('keydown',e=>{const k=KM[e.code];if(k){K[k]=1;e.preventDefault()}
  if(e.code=='F2'&&(state=='play'||state=='over')&&!mp){e.preventDefault();newRound(map);state='play';cd=180}
+ if(state=='menu'&&(e.code=='ArrowUp'||e.code=='ArrowDown')){e.preventDefault();msel=(msel+(e.code=='ArrowUp'?2:1))%3}// pick a game mode, Enter starts it
  if(e.code=='Escape')leave();
  if(e.code=='KeyF'&&e.target!==cs)toggleFS();
  if(e.code=='Enter')click()});
@@ -129,7 +131,8 @@ function click(e){
  if(onMenuButton(e)){if(menuArm>performance.now())leave();else menuArm=performance.now()+2500;return}
  menuArm=0;// any other tap cancels it
  const r=cv.getBoundingClientRect(),y=(e&&e.clientY!=null?(e.clientY-r.top)/r.height*H:-1)-oy();
- if(state=='menu'){if(!e||y>=318&&y<383)solo('bot');else if(y>=383&&y<448)solo('time');else if(y>=448&&y<513)startMP(Math.random().toString(36).slice(2,7).toUpperCase(),true)}
+ if(state=='menu'){const i=!e?msel:y>=318&&y<383?0:y>=383&&y<448?1:y>=448&&y<513?2:-1;// Enter: the highlighted mode
+  if(i==0)solo('bot');else if(i==1)solo('time');else if(i==2)startMP(Math.random().toString(36).slice(2,7).toUpperCase(),true)}
  else if(state=='join'){if(!e||y>=330&&y<410)startMP(room);else if(y>=520)back()}
  else if(state=='over'){if(mp)send({t:'next',rid:mp.rid});else{newRound(nextMap());state='play';cd=180}}
  else if(state=='lobby'){if(y+oy()>H-140)leave();else if(!mp)return;
@@ -159,22 +162,22 @@ function bfs(src,nb=N4){const d=new Int16Array(GW*GH).fill(-1);d[src]=0;const q=
 document.fonts&&document.fonts.load('20px Audiowide');// canvas text alone doesn't make the browser fetch a web font
 const NAMES=['Spiral Arch','Swirl','Branching Cave','Alien','Winding Cave','Blob Chambers','Castle','Octagon Rings','Turtle Grid','Worm','Twin Craters','Sands','Serpentine','Das U','Genesis','Throne Room','Fjords','Overture','Virtual Photon',"L'Hexagone",'All Hallows','Seven Seas','Breath','Alhambra'];
 const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid disc,S=spiral,Z=solid rect,R=open rect,Q=polygon,O=octagon,D=seed)]
-[70,1,[330,1690],(P,C,K,S)=>{P(150,330,1650,300,1300,380,850,650,520,1050,420,1450,520,1700,850,1720,1250,1620,1600,1350,1720);S(120,1150,1100,470,50,2.1);P(120,1720,1250,1610,1100);C(130,1350,1720)},{wide:1}],
-[330,1,[700,1700],(P,C)=>{P(130,700,1750,640,1450,500,1200,520,900,700,700,950,620,1150,700,1250,900,1150,1100,900,1100,800,950,900,850,1050,880);P(120,640,1450,900,1580,1150,1520,1300,1300,1350,1050);P(120,1150,700,1250,500,1100,350,900,330,800,450);P(120,1300,1300,1480,1500,1450,1750,1250,1820);C(130,800,450);C(120,1250,1820)}],
-[160,1,[900,1750],(P,C)=>{P(130,900,1800,850,1500,700,1300,450,1250,300,1050,400,850,650,800);P(120,700,1300,1000,1200,1250,1300,1550,1150,1700,900,1600,650,1350,600);P(120,650,800,700,550,900,450,1100,500,1350,600);P(120,900,450,850,250,650,250);P(120,1250,1300,1350,1600,1250,1800,1050,1850);C(110,650,250);C(110,1050,1850);C(120,300,1050)}],
-[245,1,[1000,1400],(P,C,K,S,Z,R,Q,O,D)=>{C(400,1000,1100);K(215,1000,1100);D(1000,1400);D(1000,800);P(120,780,820,600,650,450,450);P(120,1220,820,1400,650,1550,450);C(150,450,450);C(150,1550,450);K(45,450,450);K(45,1550,450);P(120,760,1450,620,1600,700,1780,880,1730);P(120,1240,1450,1380,1600,1300,1780,1120,1730)},{mirror:1,pads:1,circ:[[1000,1380],[880,1730],[1120,1730],...[[450,530],[376,410],[524,410]].flatMap(([x,y])=>[[x,y],[2000-x,y]])]}],
-[195,1,[400,1690],(P,C)=>{P(130,400,1700,300,1500,450,1350,700,1300,900,1050,800,800,1000,600,1250,450,1500,500,1650,700,1650,950,1450,1150,1250,1350,1200,1650);P(120,800,800,550,650,450,800);C(120,450,800);C(130,1200,1650)}],
-[10,1,[1000,880],(P,C,K,S,Z,R,Q,O,D)=>{C(330,1000,1000);[[450,420],[1550,420],[330,1050],[1670,1050],[620,1720],[1400,1720]].forEach(p=>{P(260,1000,1000,...p);C(250,...p)});P(240,1000,1000,1000,150);Q(0,920,1130,1080,1130,1080,1450,920,1450);D(1000,880)},{mirror:1,circ:[[1000,1000],[450,420],[1550,420],[330,1050],[1670,1050],[620,1720],[1380,1720]]}],
-[0,0,[815,700],(P,C,K,S,Z,R,Q,O,D)=>{R(560,250,170,350);R(915,250,170,350);R(1270,250,170,350);Q(1,560,560,1440,560,1440,900,1000,1750,560,900);Z(700,760,230,70);Z(1070,760,230,70);Z(850,1150,300,60);D(815,700);D(1185,700);D(1000,1000)},{mirror:1,circ:[[645,320],[1000,320],[1355,320],[1000,1000],[1000,1620]]}],
-[280,1,[1000,1000],(P,C,K,S,Z,R,Q,O,D)=>{O(1,850,1000,1000);O(0,650,1000,1000);O(1,470,1000,1000);O(0,300,1000,1000);O(1,150,1000,1000);R(930,340,140,360);R(930,1300,140,360);R(340,930,360,140);R(1300,930,360,140);R(950,690,100,180);R(950,1140,100,170);D(1000,250);D(1000,1750);D(250,1000);D(1750,1000);D(1000,600);D(1000,1400)},{mirror:1}],
-[150,1,[1000,590],(P,C,K,S,Z,R,Q,O,D)=>{C(130,1000,330);P(120,1000,330,1000,520);Q(1,620,520,1380,520,1380,1500,1000,1800,620,1500);for(let i=0;i<3;i++)for(let j=0;j<3;j++)Z(720+i*220,640+j*250,120,120);D(1000,590)},{mirror:1,pads:1,circ:[[1000,330],...[670,890,1110,1330].flatMap(x=>[580,1325].map(y=>[x,y])),...[825,1075].flatMap(y=>[670,1330].map(x=>[x,y]))]}],
-[235,1,[1000,1570],(P,C,K,S,Z,R,Q,O,D)=>{C(360,1000,1500);K(100,1000,1450);Q(0,950,1640,1050,1640,1000,1730);P(150,1000,1250,1000,950);Q(1,350,500,1000,380,1650,520,1700,800,1300,960,700,940,380,760);K(120,800,640);K(100,1150,700);D(1000,1570);D(1450,700)}],
-[40,1,[600,380],(P,C,K,S,Z,R,Q,O,D)=>{C(330,600,600);K(130,600,600);C(330,1400,1400);K(130,1400,1400);C(260,1400,500);K(100,1400,500);P(130,600,900,700,1100,1100,1250,1400,1100);P(120,930,600,1150,550,1250,500);D(600,370);D(1400,1300)},{rag:1}],
-[120,1,[800,450],(P,C,K,S,Z,R,Q,O,D)=>{Q(1,400,300,1600,300,1100,950,900,950);Q(1,900,1050,1100,1050,1600,1700,400,1700);R(930,940,140,120);Z(700,500,200,60);Z(1100,500,200,60);Z(800,1350,400,60);D(800,450);D(1200,450);D(1000,1300);D(600,1650)},{mirror:1}],
-[300,1,[600,300],(P,C)=>{P(120,300,300,1700,300,1700,700,300,700,300,1100,1700,1100,1700,1500,300,1500)}],
+[70,1,[330,1690],(P,C,K,S)=>{P(150,330,1650,300,1300,380,850,650,520,1050,420,1450,520,1700,850,1720,1250,1620,1600,1350,1720);S(120,1150,1100,470,50,2.1);P(120,1720,1250,1610,1100);C(130,1350,1720)},{seed:13,wide:1}],
+[330,1,[700,1700],(P,C)=>{P(130,700,1750,640,1450,500,1200,520,900,700,700,950,620,1150,700,1250,900,1150,1100,900,1100,800,950,900,850,1050,880);P(120,640,1450,900,1580,1150,1520,1300,1300,1350,1050);P(120,1150,700,1250,500,1100,350,900,330,800,450);P(120,1300,1300,1480,1500,1450,1750,1250,1820);C(130,800,450);C(120,1250,1820)},{seed:7932}],
+[160,1,[900,1750],(P,C)=>{P(130,900,1800,850,1500,700,1300,450,1250,300,1050,400,850,650,800);P(120,700,1300,1000,1200,1250,1300,1550,1150,1700,900,1600,650,1350,600);P(120,650,800,700,550,900,450,1100,500,1350,600);P(120,900,450,850,250,650,250);P(120,1250,1300,1350,1600,1250,1800,1050,1850);C(110,650,250);C(110,1050,1850);C(120,300,1050)},{seed:15851}],
+[245,1,[1000,1400],(P,C,K,S,Z,R,Q,O,D)=>{C(400,1000,1100);K(215,1000,1100);D(1000,1400);D(1000,800);P(120,780,820,600,650,450,450);P(120,1220,820,1400,650,1550,450);C(150,450,450);C(150,1550,450);K(45,450,450);K(45,1550,450);P(120,760,1450,620,1600,700,1780,880,1730);P(120,1240,1450,1380,1600,1300,1780,1120,1730)},{seed:23770,mirror:1,pads:1,circ:[[1000,1380],[880,1730],[1120,1730],...[[450,530],[376,410],[524,410]].flatMap(([x,y])=>[[x,y],[2000-x,y]])]}],
+[195,1,[400,1690],(P,C)=>{P(130,400,1700,300,1500,450,1350,700,1300,900,1050,800,800,1000,600,1250,450,1500,500,1650,700,1650,950,1450,1150,1250,1350,1200,1650);P(120,800,800,550,650,450,800);C(120,450,800);C(130,1200,1650)},{seed:31689}],
+[10,1,[1000,880],(P,C,K,S,Z,R,Q,O,D)=>{C(330,1000,1000);[[450,420],[1550,420],[330,1050],[1670,1050],[620,1720],[1400,1720]].forEach(p=>{P(260,1000,1000,...p);C(250,...p)});P(240,1000,1000,1000,150);Q(0,920,1130,1080,1130,1080,1450,920,1450);D(1000,880)},{seed:39608,mirror:1,circ:[[1000,1000],[450,420],[1550,420],[330,1050],[1670,1050],[620,1720],[1380,1720]]}],
+[0,0,[815,700],(P,C,K,S,Z,R,Q,O,D)=>{R(560,250,170,350);R(915,250,170,350);R(1270,250,170,350);Q(1,560,560,1440,560,1440,900,1000,1750,560,900);Z(700,760,230,70);Z(1070,760,230,70);Z(850,1150,300,60);D(815,700);D(1185,700);D(1000,1000)},{seed:47527,mirror:1,circ:[[645,320],[1000,320],[1355,320],[1000,1000],[1000,1620]]}],
+[280,1,[1000,1000],(P,C,K,S,Z,R,Q,O,D)=>{O(1,850,1000,1000);O(0,650,1000,1000);O(1,470,1000,1000);O(0,300,1000,1000);O(1,150,1000,1000);R(930,340,140,360);R(930,1300,140,360);R(340,930,360,140);R(1300,930,360,140);R(950,690,100,180);R(950,1140,100,170);D(1000,250);D(1000,1750);D(250,1000);D(1750,1000);D(1000,600);D(1000,1400)},{seed:55446,mirror:1}],
+[150,1,[1000,590],(P,C,K,S,Z,R,Q,O,D)=>{C(130,1000,330);P(120,1000,330,1000,520);Q(1,620,520,1380,520,1380,1500,1000,1800,620,1500);for(let i=0;i<3;i++)for(let j=0;j<3;j++)Z(720+i*220,640+j*250,120,120);D(1000,590)},{seed:63365,mirror:1,pads:1,circ:[[1000,330],...[670,890,1110,1330].flatMap(x=>[580,1325].map(y=>[x,y])),...[825,1075].flatMap(y=>[670,1330].map(x=>[x,y]))]}],
+[235,1,[1000,1570],(P,C,K,S,Z,R,Q,O,D)=>{C(360,1000,1500);K(100,1000,1450);Q(0,950,1640,1050,1640,1000,1730);P(150,1000,1250,1000,950);Q(1,350,500,1000,380,1650,520,1700,800,1300,960,700,940,380,760);K(120,800,640);K(100,1150,700);D(1000,1570);D(1450,700)},{seed:71284}],
+[40,1,[600,380],(P,C,K,S,Z,R,Q,O,D)=>{C(330,600,600);K(130,600,600);C(330,1400,1400);K(130,1400,1400);C(260,1400,500);K(100,1400,500);P(130,600,900,700,1100,1100,1250,1400,1100);P(120,930,600,1150,550,1250,500);D(600,370);D(1400,1300)},{seed:79203,rag:1}],
+[120,1,[800,450],(P,C,K,S,Z,R,Q,O,D)=>{Q(1,400,300,1600,300,1100,950,900,950);Q(1,900,1050,1100,1050,1600,1700,400,1700);R(930,940,140,120);Z(700,500,200,60);Z(1100,500,200,60);Z(800,1350,400,60);D(800,450);D(1200,450);D(1000,1300);D(600,1650)},{seed:87122,mirror:1}],
+[300,1,[600,300],(P,C)=>{P(120,300,300,1700,300,1700,700,300,700,300,1100,1700,1100,1700,1500,300,1500)},{seed:95041}],
 // Dortmund U: a building with window pillars, and two overlapping golden U's on its roof (not symmetric)
 [45,1,[1000,1700],(P,C,K,S,Z,R,Q,O,D)=>{R(450,1200,1100,600);for(let i=0;i<4;i++)Z(560+i*250,1330,130,110);for(let i=0;i<4;i++)Z(560+i*250,1540,130,90);
- P(120,620,560,620,900,670,990,790,1030,910,990,960,900,960,300);P(120,1060,250,1060,950,1110,1040,1240,1080,1370,1040,1420,950,1420,420);P(130,1000,1010,1000,1210);P(120,960,900,1060,950);D(1000,1700);D(620,1180);D(1380,1180)}],
+ P(120,620,560,620,900,670,990,790,1030,910,990,960,900,960,300);P(120,1060,250,1060,950,1110,1040,1240,1080,1370,1040,1420,950,1420,420);P(130,1000,1010,1000,1210);P(120,960,900,1060,950);D(1000,1700);D(620,1180);D(1380,1180)},{seed:102960}],
 // Genesis, gone strange: a pulsing bead-chain stalk up to a wavy flower with a staring pupil, curly loop-de-loop
 // shoots out to a spiky sun on each side, and a hypnotic dead-end eye of rings floating between them
 [330,1,[1000,1720],(P,C,K,S,Z,R,Q,O,D)=>{const F=(c,x,y,f,n=96)=>Q(c,...[...Array(n)].flatMap((_,i)=>{const a=i*6.2832/n,rr=f(a);return[x+rr*Math.cos(a),y+rr*Math.sin(a)]}));// polar shape r=f(angle)
@@ -188,7 +191,7 @@ const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid di
   const A=[790,930],B=[545,455],L=Math.hypot(B[0]-A[0],B[1]-A[1]),ux=(B[0]-A[0])/L,uy=(B[1]-A[1])/L,sh=[];
   for(let i=0;i<=96;i++){const ph=i/96*12.566,al=ph*L/12.566-125*Math.sin(ph),ac=125-125*Math.cos(ph);sh.push(A[0]+al*ux+ac*uy,A[1]+al*uy-ac*ux)}
   P(66,...sh);F(1,515,330,a=>110+60*Math.cos(9*a));C(70,515,330);D(1000,960);D(1000,1720)},
-  {mirror:1,circ:[[1000,960],[515,330],[1485,330]]}],
+  {seed:110879,mirror:1,circ:[[1000,960],[515,330],[1485,330]]}],
 // Pedestal: an octagon hub with the start pad on a tall pedestal between two peaks, four mirrored easy chambers,
 // and one narrow, twisting tail out to the lower right
 [15,1,[1000,970],(P,C,K,S,Z,R,Q,O,D)=>{O(1,440,1000,1000);
@@ -201,7 +204,7 @@ const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid di
  O(1,128,1450,1560);O(1,128,1660,1800);O(0,60,1450,1560);O(0,60,1660,1800);
  Wl(1400,1560,1305,1560,50);Wl(1660-.34*50,1800-.94*50,1660-.34*145,1800-.94*145,50);O(1,110,1800,1540);
  Q(0,920,1460,940,1160,850,1080,830,995,890,1050,950,1010,1050,1010,1110,1050,1170,995,1150,1080,1060,1160,1080,1460);D(1000,970)},
- {pads:1,rag:[1220,1320,1920,1960],circ:[[420,480],[1580,480],[330,1150],[1670,1150],[1800,1540]]}],
+ {seed:118798,pads:1,rag:[1220,1320,1920,1960],circ:[[420,480],[1580,480],[330,1150],[1670,1150],[1800,1540]]}],
 // Fjords: open sea to the west, a ragged coast, and long winding fjords cutting east into the land.
 // Built once from a fixed seed so the dots can sit at the fjord heads.
 ...(()=>{let sd=7;const rn=()=>(sd=sd*16807%2147483647)/2147483647,coast=[],fj=[];
@@ -212,15 +215,15 @@ const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid di
  return[[200,1,[350,1000],(P,C,K,S,Z,R,Q,O,D)=>{Q(1,100,100,...coast,100,1900);
   for(const[p,b]of fj){P(72,...p);b.forEach(c=>C(...c))}
   K(70,350,1110);K(55,420,620);K(45,260,1460);K(35,470,1700);D(350,1000)},
-  {pads:1,circ:[[300,300],...fj.map(([p])=>[Math.round(p[p.length-2]),Math.round(p[p.length-1])])]}]]})(),
+  {seed:126717,pads:1,circ:[[300,300],...fj.map(([p])=>[Math.round(p[p.length-2]),Math.round(p[p.length-1])])]}]]})(),
 // Treble Clef: one long winding tunnel from the curl at the bottom, up the spine, round the top loop and into the swirl
 [50,1,[800,1700],(P,C,K,S,Z,R,Q,O,D)=>{C(130,800,1730);
  P(115,800,1730,700,1700,760,1600,900,1620,1000,1700,1020,1500,980,1000,1000,600,1080,350,1050,200,920,250,880,450,980,700,1150,850,1300,1050,1300,1350,1100,1480,800,1450,650,1250,750,1000,980,950,1180,1100,1150,1280,1000,1300,920,1200);
- C(100,1060,230);C(90,920,1200);D(800,1700)},{pads:1,circ:[[1060,240],[920,1200],[1300,1200],[660,1250],[800,1460],[880,450],[1200,900]]}],
+ C(100,1060,230);C(90,920,1200);D(800,1700)},{seed:134636,pads:1,circ:[[1060,240],[920,1200],[1300,1200],[660,1250],[800,1460],[880,450],[1200,900]]}],
 // Feynman: two particles come in, meet, become a wiggly photon (zigzag tunnels) and leave as two particles
 [270,1,[1000,1000],(P,C,K,S,Z,R,Q,O,D)=>{P(130,200,450,400,1000,200,1550);C(110,400,1000);C(120,200,450);C(120,200,1550);
  P(66,480,1000,550,850,620,1150,690,850,760,1150,830,850,900,1100,925,990);P(72,925,990,1000,1000);R(930,965,140,85);D(1000,1000)},
- {mirror:1,pads:1,circ:[[200,450],[1800,450],[200,1550],[1800,1550],[1000,1000]]}],
+ {seed:142555,mirror:1,pads:1,circ:[[200,450],[1800,450],[200,1550],[1800,1550],[1000,1000]]}],
 // L'Hexagone: a Tour de France. Only the border is flyable; you start in Paris and take the Seine out to the coast.
 // Brittany and the Cotentin (Normandy) are narrow and twisty.
 [220,1,[1050,520],(P,C,K,S,Z,R,Q,O,D)=>{const B=[1000,130,1150,200,1300,330,1450,380,1620,450,1780,520,1800,650,1760,800,1700,950,1620,1000,1680,1150,1720,1300,1650,1420,1750,1560,1600,1640,
@@ -228,14 +231,14 @@ const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid di
   540,600,520,460,600,470,640,560,800,520,900,380,950,230,1000,130];
  for(let i=0;i+3<B.length;i+=2){const n=B[i]<660&&B[i+1]<1000&&B[i+2]<660&&B[i+3]<1000;P(n?66:95,B[i],B[i+1],B[i+2],B[i+3]);C(n?36:50,B[i],B[i+1])}
  R(980,470,140,100);P(80,1000,520,920,470,860,540,800,520);D(1050,520)},
- {pads:1,circ:[[520,460],[120,760],[530,1200],[750,1800],[1150,1680],[1720,1300],[1620,1000]]}],
+ {seed:150474,pads:1,circ:[[520,460],[120,760],[530,1200],[750,1800],[1150,1680],[1720,1300],[1620,1000]]}],
 // All Hallows: a lumpy, lopsided jack-o'-lantern with a crooked stem, slanted mean eyes and a jagged grin, all solid rock to fly around
 [25,1,[1000,1580],(P,C,K,S,Z,R,Q,O,D)=>{Q(1,...[...Array(48)].flatMap((_,i)=>{const a=i*.1309,k=1+.035*Math.sin(5*a)+.03*Math.cos(a);return[1000+(700+30*Math.sin(a))*k*Math.cos(a),1120+550*k*Math.sin(a)]}));
  P(100,1000,640,990,480,1040,360,1110,300);C(85,1120,290);
  Q(0,600,820,880,925,845,985,640,955);Q(0,1130,935,1395,795,1370,965,1165,995);Q(0,955,1125,1070,1135,1025,1030);
  Q(0,560,1180,660,1280,720,1280,750,1360,790,1290,870,1300,900,1385,940,1310,1030,1320,1070,1395,1110,1310,1200,1290,1230,1365,1270,1270,1340,1240,1440,1140,
   1400,1260,1320,1380,1260,1420,1230,1365,1190,1440,1060,1470,1020,1415,980,1470,820,1450,780,1395,740,1440,640,1360);D(1000,1580)},
- {pads:1,circ:[[1120,290],[420,1050],[1600,1150],[720,720],[1300,720],[780,1570],[1250,1560]]}],
+ {seed:158393,pads:1,circ:[[1120,290],[420,1050],[1600,1150],[720,720],[1300,720],[780,1570],[1250,1560]]}],
 // Seven Seas: the whole world, equirectangular. Fly off the east edge and you come back in the west; over the North Pole
 // you come down the far side of the globe. Start on the Antarctic coast.
 ...(()=>{const M=([lo,la])=>[(lo+180)*5.6,(90-la)*5.6],L=[
@@ -283,12 +286,12 @@ const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid di
   [[47,45],[49.5,46.5],[53,45],[51,44],[53,42],[52.8,40],[54,37.3],[50.3,37.2],[49,38.5],[49.5,40.5],[47.5,42.8]],
   [[-95,59],[-94,61],[-90,64],[-85,65],[-80,65],[-72,64.5],[-60,63.5],[-60,60.5],[-70,60.5],[-77,61],[-78,59],[-77,56],[-79,54],[-79.5,51.5],[-82,52.5],[-85,55],[-88,56.5],[-92,57.2]]];
  return[[205,1,M([-165,-70]),(P,C,K,S,Z,R,Q,O,D)=>{R(0,0,2016,1008);L.forEach(l=>Q(0,...l.flatMap(M)));SEA.forEach(l=>Q(1,...l.flatMap(M)));D(...M([-165,-70]))},
-  {wrap:1,pads:1,circ:[[165,35],[-120,-30],[-75,14.5],[162,-40],[111,-4.7],[90,85],[88,14],[-85,60],[-25,-30]].map(M)}]]})(),
+  {seed:166312,wrap:1,pads:1,circ:[[165,35],[-120,-30],[-75,14.5],[162,-40],[111,-4.7],[90,85],[88,14],[-85,60],[-25,-30]].map(M)}]]})(),
 // Breath: an oxygen molecule. Two atoms (an electron ring round each nucleus), a double bond between them, and two lone pairs on each atom.
 [185,1,[1000,1080],(P,C,K,S,Z,R,Q,O,D)=>{const E=(c,x,y,r)=>Q(c,...[...Array(40)].flatMap((_,i)=>[x+r*Math.cos(i*.1571),y+r*Math.sin(i*.1571)]));
   E(1,560,1000,300);E(0,560,1000,195);P(70,840,930,1160,930);P(70,840,1070,1160,1070);R(955,930,90,140);
   for(const sgn of[-1,1]){P(95,560-300*Math.cos(.7),1000+sgn*300*Math.sin(.7),250,1000+sgn*270);E(1,240,1000+sgn*275,100)}D(1000,1080)},
-  {mirror:1,pads:1,circ:[[240,725],[240,1275],[1760,725],[1760,1275],[1000,950]]}],
+  {seed:174231,mirror:1,pads:1,circ:[[240,725],[240,1275],[1760,725],[1760,1275],[1000,950]]}],
 // Alhambra: a 12-fold girih. The tunnels are the strapwork lines, found with Hankin's method on the 4.6.12 tiling
 // (dodecagons, hexagons and squares): two rays leave each edge's midpoint at an angle and run until they meet.
 // That gives 12-point stars round each dodecagon, 6-point stars in the hexagons, and the rock pieces between.
@@ -303,7 +306,7 @@ const MAPS=[// [hue, coloured?, start seed, draw(P=tunnel,C=open disc,K=solid di
   for(let j=-3;j<=3;j++)for(let i=-3;i<=3;i++){const[cx,cy]=cen(i,j);poly(cx,cy,12,L*(2+r3)/2,0);
    for(const a of[.5236,1.5708])poly(...hex(i,j,a),6,L*r3/2,3.1416-a);for(const a of[0,1.0472,2.0944])poly(...sq(i,j,a),4,L/2,-a)}
 },
-  {mirror:1,pads:2,duo:1,padw:22,circ:H}]]})()
+  {seed:182150,mirror:1,pads:2,duo:1,padw:22,circ:H}]]})()
 ];
 function mk(p,col){return{x:p.x,y:p.py-low(-Math.PI/2)-1,home:p,pad:p,vx:0,vy:0,a:-Math.PI/2,dead:0,n:0,col,land:1,fix:0}}
 const hs=(h,s,l)=>{s/=100;l/=100;const k=n=>(n+h/30)%12,A=s*Math.min(l,1-l),f=n=>l-A*Math.max(-1,Math.min(k(n)-3,9-k(n),1));return[f(0)*255,f(8)*255,f(4)*255]};
@@ -334,7 +337,7 @@ function edgePath(loops){const P=new Path2D();for(const l of loops){const n=l.le
   if(x1==x2&&(x1==0||x1==WW)||y1==y2&&y1==0)continue;P.moveTo(x1,y1);P.lineTo(x2,y2)}}return P}
 function wallPath(loops){const P=new Path2D();for(const l of loops){P.moveTo(l[0],l[1]);for(let i=2;i<l.length;i+=2)P.lineTo(l[i],l[i+1]);P.closePath()}return P}
 function newRound(n){
- map=n;parts=[];shake=0;tm=0;const m=MAPS[n],h=m[0],sat=m[1],r=rng(n*7919+13),seeds=[];
+ map=n;parts=[];shake=0;tm=0;const m=MAPS[n],h=m[0],sat=m[1],r=rng(m[4].seed),seeds=[];// each map's own fixed seed, so its random details never depend on where it sits in MAPS
  const mc=document.createElement('canvas');mc.width=WW;mc.height=HH;const q=mc.getContext('2d',{willReadFrequently:true});
  q.fillStyle='#000';q.fillRect(0,0,WW,HH);q.strokeStyle='#fff';q.lineCap='square';q.lineJoin='miter';q.miterLimit=2;
  const fl=c=>{q.fillStyle=c?'#fff':'#000'},
@@ -527,6 +530,8 @@ function draw(){
   txt('your country · tap to change',W/2,o+248,15,'#8f93c8');txt(flag(myC)+' '+cname(myC)+' ▾',W/2,o+284,26,'#ffdc3c');
   if(state=='join'){txt('You\u2019re invited to room '+room,W/2,o+200,22,'#cfd2ff');txt('▶ Join the race',W/2,o+378,32,'#7dff9a');txt('or go to the menu',W/2,o+560,16,'#8f93c8');fsIcon();return}
   txt('fly the caves · catch the circles',W/2,o+192,17,'#8f93c8');
+  // with a keyboard, a box shows which mode Enter starts (↑ ↓ move it)
+  if(!padEl.offsetHeight){g.strokeStyle=['#7dff9a','#ffb347','#b79bff'][msel];g.globalAlpha=.7;g.lineWidth=2;g.beginPath();g.roundRect(W/2-240,o+322+msel*65,480,52,12);g.stroke();g.globalAlpha=1}
   txt('▶ Race the bot',W/2,o+358,26,'#7dff9a');txt('⏱ Time trial: catch every circle',W/2,o+423,26,'#ffb347');txt('◆ Play a friend online',W/2,o+488,26,'#b79bff');
   txt(padEl.offsetHeight?'Slide along the buttons · the striped bands turn and thrust at once':'Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · Esc menu · F fullscreen',W/2,o+548,16,'#8f93c8');txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,o+575,16,'#ffdc3c');fsIcon();return}
  const sj=shake*.7;
