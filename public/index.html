@@ -52,6 +52,7 @@ const MAPS=[],NAMES=[],addMap=(name,m)=>{NAMES.push(name);MAPS.push(m)};
 <script src="maps/seven-seas.js"></script>
 <script src="maps/breath.js"></script>
 <script src="maps/alhambra.js"></script>
+<script src="maps/gustavs-lair.js"></script>
 <script>
 let W=800,H=600,S=1,mini=null,selKey='',tg=null,tgName='',tgWrite=null;
 const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d'),padEl=document.getElementById('pad'),cs=document.getElementById('cs');
@@ -255,6 +256,7 @@ function newRound(n){
   for(let py=L.my-40;py<L.my+20;py++)for(let px=L.mx-L.hw;px<L.mx+L.hw;px++)mask[py*WW+1999-px]=mask[py*WW+px];
   pads.push({mx:X,my:L.my,hw:L.hw,x:X*2,py:L.py,x0:(X-L.hw)*2,x1:(X+L.hw)*2});return 1};
  if(!addM(m[2][0],m[2][1]))for(const s of sd)if(addM(s[0],s[1]))break;
+ for(const[x,y]of fx.stops||[])addM(x,y);// fx.stops: landing pads at these spots (and their mirror twins)
  for(let k=0;k<60&&pads.length<(fx.pads||4);k++){const s=sd[Math.floor(r()*sd.length)];addM(s[0],s[1],1)}
  // Vectorize the walls, then rebuild the collision mask from those same polygons: what you see is what you hit.
  const LP=trace();WP=wallPath(LP);WE=WRAP?edgePath(LP):WP;
@@ -370,7 +372,9 @@ function bot(b){
  if(b.land)b.up=circ[ti].tight?35:12;const lift=b.up>0;if(lift)b.up--;
  const ty=lift?-.2:ay-G,m=lift?.2:Math.hypot(ax,ty);if(lift)ax=0;let e=Math.atan2(ty,ax)-b.a;e=Math.atan2(Math.sin(e),Math.cos(e));
  return[e<-.08?1:0,e>.08?1:0,m>.06&&Math.abs(e)<(b.land||lift?.2:.6)?1:0]}
-const fmt=f=>{const s=f/60;return Math.floor(s/60)+':'+(s%60).toFixed(1).padStart(4,'0')},best=()=>+store.get('sa_best_'+map)||0;
+const fmt=f=>{const s=f/60;return Math.floor(s/60)+':'+(s%60).toFixed(1).padStart(4,'0')},best=()=>+store.get('sa_best_'+NAMES[map])||0;
+// Best times are saved under the map's name. Older versions saved them under its position in the list: move those over once.
+if(!store.get('sa_best_byname')){NAMES.forEach((n,i)=>{const v=store.get('sa_best_'+i);if(v&&!store.get('sa_best_'+n))store.set('sa_best_'+n,v);try{localStorage.removeItem('sa_best_'+i)}catch(e){}});store.set('sa_best_byname','1')}
 function update(){
  if(shake>0)shake--;
  for(const p of parts){p.x+=p.vx;p.y+=p.vy;if(p.dr){p.vx*=p.dr;p.vy*=p.dr}if(p.mx!=null){p.my+=G;p.x+=p.mx;p.y+=p.my;p.mx*=.997;p.my*=.997}p.l--}parts=parts.filter(p=>p.l>0);
@@ -390,7 +394,7 @@ function update(){
  else if(live)tm++;
  if(!live)return;
  if(mode=='time'){if(P1.n>=circ.length){state='over';const b=best();msg=`All ${circ.length} in ${fmt(tm)}`;
-  if(!b||tm<b){store.set('sa_best_'+map,tm);msg2=b?'New best time!':'Best time saved'}else msg2='Your best: '+fmt(b)}}
+  if(!b||tm<b){store.set('sa_best_'+NAMES[map],tm);msg2=b?'New best time!':'Best time saved'}else msg2='Your best: '+fmt(b)}}
  else if(P1.n>=need||P2.n>=need){state='over';msg2='';
   if(P1.n>P2.n){wins[0]++;msg='You Win!'}else if(P1.n<P2.n){wins[1]++;msg='You Lose'}else msg='Draw'}}
 // Where world x lands on screen; on a wraparound map, the copy nearest the view.

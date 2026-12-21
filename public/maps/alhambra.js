@@ -12,4 +12,4 @@ addMap('Alhambra',(()=>{const L=175,r3=Math.sqrt(3),G=L*(3+r3),h=G*r3/2,th=1,u=a
   for(let j=-3;j<=3;j++)for(let i=-3;i<=3;i++){const[cx,cy]=cen(i,j);poly(cx,cy,12,L*(2+r3)/2,0);
    for(const a of[.5236,1.5708])poly(...hex(i,j,a),6,L*r3/2,3.1416-a);for(const a of[0,1.0472,2.0944])poly(...sq(i,j,a),4,L/2,-a)}
 },
-  {seed:182150,mirror:1,pads:2,duo:1,padw:22,circ:H}]})());
+  {seed:182150,mirror:1,pads:6,duo:1,padw:22,stops:[[260,600],[674,1317]],circ:H}]})());
