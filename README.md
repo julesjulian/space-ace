@@ -32,6 +32,8 @@ Needs Node.js 18+.
     npm install
     npx wrangler dev        # http://127.0.0.1:8787, open it in two browser tabs
 
+Run the unit tests with `npm test` (uses Node's built-in test runner; no browser or extra packages needed).
+
 ## How it works
 
 - `public/index.html`: the game itself.

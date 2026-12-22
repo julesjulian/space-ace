@@ -1,0 +1,249 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const source = fs.readFileSync(path.join(root, "src/worker.js"), "utf8");
+
+// Node cannot import Cloudflare's built-in module, so swap in the same tiny base class for tests.
+const testable = source.replace(
+  'import { DurableObject } from "cloudflare:workers";',
+  'class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }',
+);
+const moduleUrl = `data:text/javascript;base64,${Buffer.from(testable).toString("base64")}`;
+const { Room, default: worker } = await import(moduleUrl);
+
+class FakeSocket {
+  constructor(attachment = {}) {
+    this.attachment = structuredClone(attachment);
+    this.sent = [];
+    this.closed = [];
+  }
+  accept() {}
+  send(message) { this.sent.push(JSON.parse(message)); }
+  close(code, reason) { this.closed.push({ code, reason }); }
+  serializeAttachment(value) { this.attachment = structuredClone(value); }
+  deserializeAttachment() { return this.attachment ? structuredClone(this.attachment) : {}; }
+}
+
+class FakeCtx {
+  constructor() {
+    this.data = new Map();
+    this.sockets = [];
+    this.puts = 0;
+    this.loading = Promise.resolve();
+  }
+  get storage() {
+    return {
+      get: async (key) => this.data.get(key),
+      put: async (key, value) => { this.puts++; this.data.set(key, value); },
+    };
+  }
+  blockConcurrencyWhile(fn) { this.loading = fn(); }
+  acceptWebSocket(ws) { this.sockets.push(ws); }
+  getWebSockets() { return this.sockets; }
+}
+
+async function makeRoom(env = {}) {
+  const ctx = new FakeCtx();
+  const room = new Room(ctx, env);
+  await ctx.loading;
+  return { room, ctx, env };
+}
+
+function join(ctx, attachment) {
+  const ws = new FakeSocket(attachment);
+  ctx.acceptWebSocket(ws);
+  return ws;
+}
+
+const send = (room, ws, payload) => room.webSocketMessage(ws, JSON.stringify(payload));
+
+test("nextMap shuffles through every map without repeating across bags", async () => {
+  const { room } = await makeRoom();
+  room.st.maps = 7;
+  for (let cycle = 0; cycle < 5; cycle++) {
+    const seen = Array.from({ length: 7 }, () => room.nextMap());
+    assert.deepEqual([...seen].sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6]);
+  }
+  for (let i = 0; i < 50; i++) {
+    room.st.bag = [];
+    room.st.map = 2;
+    assert.notEqual(room.nextMap(), 2, "new bag should not start by repeating the last map");
+  }
+});
+
+test("a race starts only after both players are ready and broadcasts the same map", async () => {
+  const { room, ctx } = await makeRoom();
+  const a = join(ctx, { slot: 0, pid: "a", room: "TEST", ready: true });
+  const b = join(ctx, { slot: 1, pid: "b", room: "TEST", ready: false });
+  a.sent = [];
+  b.sent = [];
+
+  assert.equal(room.st.live, false);
+  await send(room, b, { t: "start" });
+
+  assert.equal(room.st.live, true);
+  assert.equal(room.att(b).ready, true);
+  const goA = a.sent.find((m) => m.t === "go");
+  const goB = b.sent.find((m) => m.t === "go");
+  assert.ok(goA && goB);
+  assert.equal(goA.map, room.st.map);
+  assert.equal(goA.rid, 1);
+  assert.deepEqual(goA, goB);
+});
+
+test("ship updates relay only to the other player with clamped values", async () => {
+  const { room, ctx } = await makeRoom();
+  const a = join(ctx, { slot: 0, pid: "a", room: "TEST", ready: true });
+  const b = join(ctx, { slot: 1, pid: "b", room: "TEST", ready: true });
+  a.sent = [];
+  b.sent = [];
+
+  await send(room, a, { t: "s", x: 123456, y: -123456, vx: "5", vy: 20000, a: 0.5, d: 1, th: 1 });
+  assert.equal(a.sent.length, 0);
+  assert.deepEqual(b.sent.at(-1), { t: "s", x: 9999, y: -9999, vx: 5, vy: 9999, a: 0.5, d: 1, th: 1 });
+
+  b.sent = [];
+  await send(room, a, { t: "s", pad: "x".repeat(420) });
+  assert.equal(b.sent.length, 0, "oversized non-Telegram messages are ignored");
+  await room.webSocketMessage(a, "not json");
+  await room.webSocketMessage(a, 123);
+  assert.equal(b.sent.length, 0);
+});
+
+test("a circle can only be taken once per round and only while live", async () => {
+  const { room, ctx } = await makeRoom();
+  room.st.live = true;
+  const a = join(ctx, { slot: 0, pid: "a", room: "TEST" });
+  const b = join(ctx, { slot: 1, pid: "b", room: "TEST" });
+  a.sent = [];
+  b.sent = [];
+
+  await send(room, a, { t: "take", i: 4 });
+  assert.deepEqual(a.sent.at(-1), { t: "took", i: 4, p: 0 });
+  assert.deepEqual(b.sent.at(-1), { t: "took", i: 4, p: 0 });
+
+  const before = [a.sent.length, b.sent.length];
+  for (const bad of [{ t: "take", i: 4 }, { t: "take", i: -1 }, { t: "take", i: 64 }, { t: "take", i: 1.5 }]) {
+    await send(room, b, bad);
+  }
+  assert.deepEqual([a.sent.length, b.sent.length], before);
+
+  room.st.live = false;
+  await send(room, b, { t: "take", i: 5 });
+  assert.deepEqual([a.sent.length, b.sent.length], before);
+});
+
+test("next round requires the current round id and resets claimed circles", async () => {
+  const { room, ctx } = await makeRoom();
+  room.st = { ...room.st, rid: 3, live: true, taken: { 1: 0 }, map: 2, maps: 5 };
+  const a = join(ctx, { slot: 0, pid: "a", room: "TEST" });
+  const b = join(ctx, { slot: 1, pid: "b", room: "TEST" });
+  a.sent = [];
+  b.sent = [];
+
+  await send(room, a, { t: "next", rid: 2 });
+  assert.equal(room.st.rid, 3);
+  assert.deepEqual(room.st.taken, { 1: 0 });
+
+  await send(room, a, { t: "next", rid: 3 });
+  assert.equal(room.st.rid, 4);
+  assert.deepEqual(room.st.taken, {});
+  assert.ok(a.sent.some((m) => m.t === "go" && m.rid === 4));
+  assert.deepEqual(b.sent.find((m) => m.t === "go"), a.sent.find((m) => m.t === "go"));
+});
+
+test("player country and name are sanitized and shared with the peer", async () => {
+  const { room, ctx } = await makeRoom();
+  const a = join(ctx, { slot: 0, pid: "a", room: "TEST" });
+  const b = join(ctx, { slot: 1, pid: "b", room: "TEST" });
+  a.sent = [];
+  b.sent = [];
+
+  await send(room, a, { t: "me", c: "de", n: "Nope" });
+  assert.equal(room.att(a).c, undefined, "country codes must be uppercase");
+
+  const rawName = "  Alice\u0000\n" + "x".repeat(30);
+  const expectedName = ("Alice" + "x".repeat(30)).slice(0, 20);
+  await send(room, a, { t: "me", c: "DE", n: rawName });
+  assert.equal(room.att(a).c, "DE");
+  assert.equal(room.att(a).n, expectedName);
+  assert.deepEqual(b.sent.at(-1), { t: "me", c: "DE", n: expectedName });
+  assert.equal(a.sent.length, 0);
+
+  await send(room, b, { t: "me", c: "FR", n: "Bob" });
+  assert.deepEqual(a.sent.at(-1), { t: "me", c: "FR", n: "Bob" });
+});
+
+test("closing one connection makes the remaining player wait again", async () => {
+  const { room, ctx } = await makeRoom();
+  room.st.live = true;
+  const a = join(ctx, { slot: 0, pid: "a", room: "TEST", ready: true });
+  const b = join(ctx, { slot: 1, pid: "b", room: "TEST", ready: true });
+  b.sent = [];
+
+  room.webSocketClose(a, 1000);
+  assert.equal(room.att(a).gone, 1);
+  assert.equal(room.att(b).ready, false);
+  assert.equal(room.st.live, false);
+  assert.deepEqual(b.sent.at(-1), { t: "peer", n: 1, me: false, them: false });
+});
+
+test("Telegram launch data must have a fresh valid signature", async () => {
+  const token = "123456:test-token";
+  const enc = new TextEncoder();
+  const hmac = async (key, data) => {
+    const k = await crypto.subtle.importKey(
+      "raw", typeof key === "string" ? enc.encode(key) : key,
+      { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+    );
+    return new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(data)));
+  };
+  const hex = (bytes) => [...bytes].map((x) => x.toString(16).padStart(2, "0")).join("");
+  async function initData(user, token, authDate = Math.floor(Date.now() / 1000)) {
+    const params = new URLSearchParams({
+      auth_date: String(authDate),
+      query_id: "AA",
+      user: JSON.stringify(user),
+    });
+    const secret = await hmac("WebAppData", token);
+    const check = [...params].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${k}=${v}`).join("\n");
+    params.set("hash", hex(await hmac(secret, check)));
+    return params.toString();
+  }
+
+  const { room, ctx } = await makeRoom({ TG_BOT_TOKEN: token });
+  const ws = join(ctx, { slot: 0, pid: "a", room: "TEST" });
+
+  const good = await initData({ id: 42, first_name: "Ann" }, token);
+  await send(room, ws, { t: "tg", d: good });
+  assert.ok(ws.sent.some((m) => m.t === "tgok"));
+  assert.equal(room.att(ws).tg, 42);
+
+  const other = join(ctx, { slot: 1, pid: "b", room: "TEST" });
+  const bad = good.replace(/hash=[0-9a-f]+/, "hash=" + "0".repeat(64));
+  await send(room, other, { t: "tg", d: bad });
+  assert.equal(room.att(other).tg, undefined);
+  assert.ok(!other.sent.some((m) => m.t === "tgok"));
+
+  const stale = await initData({ id: 43 }, token, Math.floor(Date.now() / 1000) - 90000);
+  await send(room, other, { t: "tg", d: stale });
+  assert.equal(room.att(other).tg, undefined);
+  assert.ok(!other.sent.some((m) => m.t === "tgok"));
+});
+
+test("worker routing rejects missing rooms, missing upgrades, and unknown paths", async () => {
+  const env = {};
+  const noUpgrade = await worker.fetch(new Request("https://example.test/ws?room=ABC"), env);
+  assert.equal(noUpgrade.status, 426);
+  const noRoom = await worker.fetch(
+    new Request("https://example.test/ws", { headers: { Upgrade: "websocket" } }), env,
+  );
+  assert.equal(noRoom.status, 400);
+  const notFound = await worker.fetch(new Request("https://example.test/nope"), env);
+  assert.equal(notFound.status, 404);
+});
