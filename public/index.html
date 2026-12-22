@@ -53,7 +53,7 @@ const MAPS=[],NAMES=[],addMap=(name,m)=>{NAMES.push(name);MAPS.push(m)};
 <script src="maps/breath.js"></script>
 <script src="maps/alhambra.js"></script>
 <script src="maps/gustavs-lair.js"></script>
-<script src="maps/antigravity.js"></script>
+<script src="maps/antigravity.js?v=7"></script>
 <script>
 let W=800,H=600,S=1,mini=null,selKey='',tg=null,tgName='',tgWrite=null;
 const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d'),padEl=document.getElementById('pad'),cs=document.getElementById('cs');
@@ -244,16 +244,17 @@ function newRound(n){
  if(fx.mirror){const t=document.createElement('canvas');t.width=WW;t.height=HH;t.getContext('2d').drawImage(mc,0,0);q.save();q.translate(2000,0);q.scale(-1,1);q.drawImage(t,0,0,1000,HH,0,0,1000,HH);q.restore()}
  let dt=q.getImageData(0,0,WW,HH).data;mask=new Uint8Array(WW*HH);for(let i=0;i<mask.length;i++)mask[i]=dt[i*4]<128?1:0;
  const sd=seeds.filter(s=>!mask[(s[1]|0)*WW+(s[0]|0)]);pads=[];
- const roomy=(x,f)=>{const a=GD>0?f-110:f,b=GD>0?f:f+110;for(let py=a;py<b;py++)for(let px=x-42;px<x+42;px++)if(py<0||py>=HH||mask[py*WW+px])return 0;return 1};
+ const roomy=(x,f)=>{const a=GD>0?f-110:f+1,b=GD>0?f:f+111;for(let py=a;py<b;py++)for(let px=x-42;px<x+42;px++)if(py<0||py>=HH||mask[py*WW+px])return 0;return 1};
  // Extra pads only where there's open room above them, so a pad never juts into a tunnel and blocks it.
   const add=(x,y,strict)=>{x|=0;y|=0;let f=y;if(GD>0){while(f<y+400&&f<HH-60&&!mask[f*WW+x])f++;if(f>=y+400||f>=HH-60||x<60||x>WW-60||pads.some(p=>Math.hypot(p.mx-x,p.my-f)<350)||strict&&!roomy(x,f))return 0;}else{while(f>y-400&&f>60&&!mask[f*WW+x])f--;if(f<=y-400||f<=60||x<60||x>WW-60||pads.some(p=>Math.hypot(p.mx-x,p.my-f)<350)||strict&&!roomy(x,f))return 0;}
   let hw=fx.padw||35;if(!pads.length&&fx.wide){let l=x,rr=x;while(l>0&&!mask[(f-40)*WW+l])l--;while(rr<WW-1&&!mask[(f-40)*WW+rr])rr++;x=(l+rr+1)>>1;hw=(rr-l-1)>>1}
   for(let py=f-40;py<f+40;py++)for(let px=x-hw;px<x+hw;px++)if(GD>0){if(py>=f)mask[py*WW+px]=1;else if(Math.abs(px-x)<Math.max(fx.padw||35,hw))mask[py*WW+px]=0;}else{if(py<=f)mask[py*WW+px]=1;else if(Math.abs(px-x)<Math.max(fx.padw||35,hw))mask[py*WW+px]=0;}
+  if(GD<0)f++;// upside down, the pad's surface is the underside of the rock
   pads.push({mx:x,my:f,hw,x:x*2,py:f*2,x0:(x-hw)*2,x1:(x+hw)*2});return 1};
  // On a mirrored map, pads come in mirrored pairs (or sit on the middle line).
  const addM=(x,y,st)=>{x|=0;y|=0;if(!fx.mirror)return add(x,y,st);if(Math.abs(x-1000)<(fx.duo?20:175))return add(1000,y,st);x=Math.min(x,2000-x);if(pads.some(p=>Math.hypot(p.mx-(2000-x),p.my-y)<350)||!add(x,y,st))return 0;
   const L=pads[pads.length-1],X=2000-L.mx;// the twin: same height, columns mirrored about x=1000
-  for(let py=L.my-40;py<L.my+20;py++)for(let px=L.mx-L.hw;px<L.mx+L.hw;px++)mask[py*WW+1999-px]=mask[py*WW+px];
+  for(let py=L.my-40;py<L.my+40;py++)for(let px=L.mx-L.hw;px<L.mx+L.hw;px++)mask[py*WW+1999-px]=mask[py*WW+px];
   pads.push({mx:X,my:L.my,hw:L.hw,x:X*2,py:L.py,x0:(X-L.hw)*2,x1:(X+L.hw)*2});return 1};
  if(!addM(m[2][0],m[2][1]))for(const s of sd)if(addM(s[0],s[1]))break;
  for(const[x,y]of fx.stops||[])addM(x,y);// fx.stops: landing pads at these spots (and their mirror twins)
@@ -329,8 +330,8 @@ function crash(s){boom(s);s.dead=100;s.fix=0;s.care=(s.care||0)+1;if(s===P1)shak
   s.x+=s.vx;s.y+=s.vy;
   if(WRAP){if(s.y<0){s.y=-s.y;s.vy=-s.vy;s.x+=WD/2;s.a=-s.a}s.x=(s.x%WD+WD)%WD}
   if(hit(s.x,s.y,s.a)){const lo=GD>0?low(s.a):-hi(s.a),p=pads.find(p=>s.x>p.x0&&s.x<p.x1&&Math.abs(s.y+lo-p.py)<16),d=Math.atan2(Math.sin((GD>0?-Math.PI/2:Math.PI/2)-s.a),Math.cos((GD>0?-Math.PI/2:Math.PI/2)-s.a));
-   if(p&&Math.abs(s.vy)<1.5&&Math.abs(s.vx)<1.5&&(s.land||s.vy<0||Math.abs(d)<.35)&&!hit(s.x,p.py-lo-1,s.a)){
-    s.y=p.py-lo-1;
+   if(p&&Math.abs(s.vy)<1.5&&Math.abs(s.vx)<1.5&&(s.land||s.vy*GD<0||Math.abs(d)<.35)&&!hit(s.x,p.py-lo-GD,s.a)){
+    s.y=p.py-lo-GD;
     if(GD>0?s.vy>=0:s.vy<=0){if(!s.land){s.fix=12;s.home=p}s.pad=p;s.vy=0;s.vx*=.7;s.land=1}}else return crash(s)}
  if(state=='play')for(const c of circ)if(!c.t&&Math.hypot(c.x-s.x,c.y-s.y)<26){if(!mp){c.t=1;s.n++;pop(c,s.col)}else if(s===P1&&!c.pend){c.pend=1;send({t:'take',i:circ.indexOf(c)})}}
 }
@@ -422,7 +423,7 @@ function draw(){
  g.save();g.translate(-camx,-camy);g.fillStyle=RK;g.fillRect(camx,camy,W,H);g.scale(2,2);
  for(const k of WRAP?[-1,0,1].filter(k=>camx<(k+1)*WD&&camx+W>k*WD):[0]){if(k){g.save();g.translate(k*WW,0)}// a wraparound map is drawn again beside itself
  g.fillStyle='#000';g.fill(WP,'evenodd');g.strokeStyle=ED;g.lineWidth=.75;g.lineJoin='miter';g.miterLimit=4;g.stroke(WE);
- g.strokeStyle='#ffdc3c';g.lineWidth=1.25;g.beginPath();for(const p of pads){g.moveTo(p.mx-p.hw,p.my-.6);g.lineTo(p.mx+p.hw,p.my-.6)}g.stroke();if(k)g.restore()}g.restore();
+ g.strokeStyle='#ffdc3c';g.lineWidth=1.25;g.beginPath();for(const p of pads){g.moveTo(p.mx-p.hw,p.my-.6*GD);g.lineTo(p.mx+p.hw,p.my-.6*GD)}g.stroke();if(k)g.restore()}g.restore();
  g.strokeStyle='#fff';g.lineWidth=1.5;
  for(const c of circ)if(!c.t){g.beginPath();g.arc(sx(c.x),c.y-camy,7,0,6.283);g.stroke()}
  for(const p of parts){const a=p.l/p.L;g.globalAlpha=a;
