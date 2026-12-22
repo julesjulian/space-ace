@@ -138,17 +138,19 @@ addEventListener('keydown',e=>{const k=KM[e.code];if(k){K[k]=1;e.preventDefault(
  if(e.code=='KeyF'&&e.target!==cs)toggleFS();
  if(e.code=='Enter')click()});
 addEventListener('keyup',e=>{const k=KM[e.code];if(k)K[k]=0});
-// Mobile aim stick: touch anywhere to place it, drag toward where the nose should point, and drag past the ring to thrust.
-// It floats over the canvas, so it costs no screen space. One pointer drives the stick; the corner menu icon still works.
+// Mobile aim stick: a fixed ring at bottom center. Touching anywhere aims from the ring toward the thumb;
+// touching outside the ring adds thrust, and dragging updates it. One pointer drives it; the corner menu icon still works.
 const cpos=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*W,(e.clientY-r.top)/r.height*H]};
-function aimUpdate(e){if(!aim||e.pointerId!==aim.id)return;const[x,y]=cpos(e);aim.x=x;aim.y=y;const d=Math.hypot(x-aim.ax,y-aim.ay);aim.thrust=aim.thrust?d>AIM_R*.85:d>AIM_R}
+const aimBase=()=>[W/2,H-AIM_R-AIM_BOTTOM];
+function aimDist(x,y){const[ax,ay]=aimBase();return Math.hypot(x-ax,y-ay)}
+function aimUpdate(e){if(!aim||e.pointerId!==aim.id)return;const[x,y]=cpos(e);aim.x=x;aim.y=y;const d=aimDist(x,y);aim.thrust=aim.thrust?d>AIM_R*.85:d>AIM_R}
 function aimEnd(id){if(!aim||id!==aim.id)return;aim=null;aimSilence=performance.now()+300}
 cv.addEventListener('pointerdown',e=>{
  if(onFSButton(e))return;
  if(state=='play'&&TOUCH&&!onMenuButton(e)){
   e.preventDefault();
   if(aim)return;
-  const[x,y]=cpos(e);aim={id:e.pointerId,ax:x,ay:y,x,y,thrust:false};
+  const[x,y]=cpos(e);aim={id:e.pointerId,x,y,thrust:aimDist(x,y)>AIM_R};
   try{cv.setPointerCapture(e.pointerId)}catch(x){}
   return;
  }
@@ -381,7 +383,7 @@ function update(){
  // Once a round is over, ships fly on as if nobody touched the controls (they may well crash).
  const live=state=='play',turn=live||state=='over';
  let sl=0,sr=0,st=0;
- if(live&&aim){const dx=aim.x-aim.ax,dy=aim.y-aim.ay,d=Math.hypot(dx,dy);
+ if(live&&aim){const[ax,ay]=aimBase(),dx=aim.x-ax,dy=aim.y-ay,d=Math.hypot(dx,dy);
   if(d>AIM_DEAD){const want=Math.atan2(dy,dx),e=Math.atan2(Math.sin(want-P1.a),Math.cos(want-P1.a));sl=e<-.05?1:0;sr=e>.05?1:0}
   st=aim.thrust?1:0}
  const tl=turn?K.l|sl:0,tr=turn?K.r|sr:0,tt=live?K.t|st:0;// after the race: still turning, no thrust
@@ -408,9 +410,9 @@ function shipDraw(s){if(s.dead)return;g.save();g.translate(sx(s.x),s.y-camy);g.r
 function txt(t,x,y,sz,col,al){g.font=sz>=24?`${Math.round(sz*.82)}px Audiowide,Georgia,serif`:`italic ${sz}px Georgia,serif`;g.fillStyle=col;g.textAlign=al||'center';g.fillText(t,x,y)}
 function drawAim(){
  if(!TOUCH||(state!='play'&&state!='over'))return;
- const ax=W/2,ay=H-AIM_R-AIM_BOTTOM,active=!!aim;
+ const[ax,ay]=aimBase(),active=!!aim;
  let dx=0,dy=0,d=0,thrust=false;
- if(active){dx=aim.x-aim.ax;dy=aim.y-aim.ay;d=Math.hypot(dx,dy);thrust=aim.thrust}
+ if(active){dx=aim.x-ax;dy=aim.y-ay;d=Math.hypot(dx,dy);thrust=aim.thrust}
  const ux=d?dx/d:0,uy=d?dy/d:0,shown=active&&d>AIM_DEAD?Math.min(d,AIM_R*1.35):0,col=thrust?'#ffdc3c':'#cfd2ff';
  g.save();g.strokeStyle=col;g.fillStyle=col;g.lineWidth=2.5;
  g.globalAlpha=active?.6:.32;g.beginPath();g.arc(ax,ay,AIM_R,0,6.283);g.stroke();
@@ -439,7 +441,7 @@ function draw(){
   // with a keyboard, a box shows which mode Enter starts (↑ ↓ move it)
   if(!TOUCH){g.strokeStyle=['#7dff9a','#ffb347','#b79bff'][msel];g.globalAlpha=.7;g.lineWidth=2;g.beginPath();g.roundRect(W/2-240,o+322+msel*65,480,52,12);g.stroke();g.globalAlpha=1}
   txt('▶ Race the bot',W/2,o+358,26,'#7dff9a');txt('⏱ Time trial: catch every circle',W/2,o+423,26,'#ffb347');txt('◆ Play a friend online',W/2,o+488,26,'#b79bff');
-  txt(TOUCH?'Drag to aim · past the ring to thrust · land gently, thumb up':'Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · Esc menu · F fullscreen',W/2,o+548,16,'#8f93c8');txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,o+575,16,'#ffdc3c');fsIcon();return}
+  txt(TOUCH?'Touch to aim · outside the ring thrusts · land gently, thumb up':'Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · Esc menu · F fullscreen',W/2,o+548,16,'#8f93c8');txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,o+575,16,'#ffdc3c');fsIcon();return}
  const sj=shake*.7;
  camx=(P1.dead&&P1.gx!=null?P1.gx+P1.cox:camX(P1.x))+(Math.random()-.5)*sj;camy=(P1.dead&&P1.gy!=null?P1.gy+P1.coy:camY(P1.y))+(Math.random()-.5)*sj;
  g.save();g.translate(-camx,-camy);g.fillStyle=RK;g.fillRect(camx,camy,W,H);g.scale(2,2);
