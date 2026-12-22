@@ -11,17 +11,10 @@
 html,body{margin:0;background:var(--bg);color:var(--fg);font-family:Georgia,serif;height:100%;overflow:hidden}
 body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;touch-action:none;user-select:none;-webkit-user-select:none}
 canvas{background:#000;display:block;max-width:100vw}
-#pad{display:none;grid-template-columns:1fr .6fr 1.3fr .6fr 1fr;width:min(100vw,820px);padding:0 10px;box-sizing:border-box;-webkit-touch-callout:none}
-@media(any-pointer:coarse){#pad{display:grid}}
-#pad div{display:flex;align-items:center;justify-content:center;height:56px;border:1px solid #556;border-radius:10px;background:#161628;font-size:18px}
-#pad div.mix{height:42px;margin:7px 0;border:0;border-radius:0;color:#778;font-size:15px;background:repeating-linear-gradient(135deg,#1b1b33 0 5px,#111122 5px 10px)}
-#pad div.on{background:#3a3a78;border-color:#99a;color:#cfd2ff}
-@media(orientation:landscape){#pad div{height:38px;font-size:15px}#pad div.mix{height:28px;margin:5px 0}}
 #cs{position:fixed;display:none;opacity:0;font-size:16px;margin:0;padding:0;border:0;cursor:pointer;z-index:2}
 </style></head><body>
 <canvas id="c"></canvas>
 <select id="cs" aria-label="Your country"></select>
-<div id="pad"><div data-k="l">◀</div><div class="mix" data-k="lt">+</div><div data-k="t">THRUST</div><div class="mix" data-k="rt">+</div><div data-k="r">▶</div></div>
 <script>
 // Each file in maps/ calls addMap(name, [hue, coloured?, start seed, draw, options]). The order of the tags below is the map
 // order (online rooms pick maps by position, so both players need the same list). draw gets P=tunnel, C=open disc, K=solid disc,
@@ -56,7 +49,8 @@ const MAPS=[],NAMES=[],addMap=(name,m)=>{NAMES.push(name);MAPS.push(m)};
 <script src="maps/antigravity.js?v=7"></script>
 <script>
 let W=800,H=600,S=1,mini=null,selKey='',tg=null,tgName='',tgWrite=null;
-const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d'),padEl=document.getElementById('pad'),cs=document.getElementById('cs');
+const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d'),cs=document.getElementById('cs'),TOUCH=matchMedia('(any-pointer: coarse)').matches,AIM_R=64,AIM_DEAD=10;
+let aim=null,aimSilence=0;
 // Fill the window. W x H is the visible world in game pixels: the short side shows 600-900 of them, so phones see
 // what they always did, bigger screens see more of the cave, and beyond that everything just gets larger.
 // The canvas gets as many pixels as the screen really has (devicePixelRatio, capped), so lines stay crisp.
@@ -65,7 +59,7 @@ function fit(){
   const a=tg.safeAreaInset||{},b=tg.contentSafeAreaInset||{},st=document.documentElement.style;
   st.paddingTop=`max(env(safe-area-inset-top,0px),${(a.top||0)+(b.top||0)}px)`;st.paddingBottom=`max(env(safe-area-inset-bottom,0px),${(a.bottom||0)+(b.bottom||0)}px)`}
  const rs=getComputedStyle(document.documentElement),inset=parseFloat(rs.paddingTop)+parseFloat(rs.paddingBottom)||0,
- bh=padEl.offsetHeight?padEl.offsetHeight+20:0,vv=window.visualViewport,cw=Math.round(vv?vv.width:innerWidth),ch=Math.max(240,Math.round((vv?vv.height:innerHeight)-inset-bh)),sh=Math.min(cw,ch),Z=sh/Math.min(900,Math.max(600,sh));
+ vv=window.visualViewport,cw=Math.round(vv?vv.width:innerWidth),ch=Math.max(240,Math.round((vv?vv.height:innerHeight)-inset)),sh=Math.min(cw,ch),Z=sh/Math.min(900,Math.max(600,sh));
  W=Math.round(cw/Z);H=Math.round(ch/Z);S=Z*Math.min(3,devicePixelRatio||1,Math.sqrt(6e6/(cw*ch)));
  cv.width=Math.round(W*S);cv.height=Math.round(H*S);cv.style.width=cw+'px';cv.style.height=ch+'px';mini=null;selKey=''}
 // Phones report the new size late when going fullscreen or rotating, so measure again a few times after.
@@ -78,7 +72,7 @@ const DE=document.documentElement,isFS=()=>tgV('8.0')?tg.isFullscreen:!!(documen
 let fsOK=!!(DE.requestFullscreen||DE.webkitRequestFullscreen);
 function toggleFS(){const d=document;try{if(tgV('8.0'))tg.isFullscreen?tg.exitFullscreen():tg.requestFullscreen();else if(isFS())(d.exitFullscreen||d.webkitExitFullscreen).call(d);else{const r=(DE.requestFullscreen||DE.webkitRequestFullscreen).call(DE,{navigationUI:'hide'});if(r&&r.catch)r.catch(()=>{})}}catch(e){}}
 const onFSButton=e=>{if(!fsOK||!e||e.clientX==null)return false;const r=cv.getBoundingClientRect();return(e.clientX-r.left)/r.width*W>W-64&&(e.clientY-r.top)/r.height*H>H-64};
-cv.addEventListener('click',e=>{if(onFSButton(e))toggleFS()});
+cv.addEventListener('click',e=>{if(performance.now()<aimSilence)return;if(onFSButton(e))toggleFS()});
 function fsIcon(){if(!fsOK)return;const x=W-44,y=H-44,s=28,k=9,f=isFS();g.globalAlpha=.6;g.strokeStyle='#cfd2ff';g.lineWidth=2.5;g.beginPath();
  for(const[cx,cy,dx,dy]of[[x,y,1,1],[x+s,y,-1,1],[x,y+s,1,-1],[x+s,y+s,-1,-1]])// four corner brackets: pointing out = enter, in = exit
   if(!f){g.moveTo(cx+dx*k,cy);g.lineTo(cx,cy);g.lineTo(cx,cy+dy*k)}else{g.moveTo(cx,cy+dy*k);g.lineTo(cx+dx*k,cy+dy*k);g.lineTo(cx+dx*k,cy)}
@@ -97,7 +91,7 @@ function tgInit(){const t=window.Telegram&&Telegram.WebApp;if(!t||!t.platform||t
  try{t.ready();t.expand();
   if(tgV('6.1')){t.setHeaderColor('#000000');t.setBackgroundColor('#0b0b14');t.BackButton.onClick(back)}
   if(tgV('7.10'))t.setBottomBarColor('#0b0b14');
-  if(tgV('7.7'))t.disableVerticalSwipes();// a swipe on the touch buttons must steer, not close the game
+  if(tgV('7.7'))t.disableVerticalSwipes();// a swipe on the aim stick must steer, not close the game
   const d=t.initDataUnsafe||{};tgName=clean(d.user&&d.user.first_name);if(mp){sendMe();sendTg()}
   if(d.start_param&&state=='menu'&&!room)openInvite(d.start_param);
   t.onEvent('viewportChanged',refit);t.onEvent('fullscreenChanged',refit);t.onEvent('safeAreaChanged',refit);t.onEvent('contentSafeAreaChanged',refit);fsOK=tgV('8.0');
@@ -109,7 +103,7 @@ function tgInit(){const t=window.Telegram&&Telegram.WebApp;if(!t||!t.platform||t
 // Menu button for touch screens during a race (bottom left). It takes two taps, so a stray thumb can't end a race.
 // Not inside Telegram, which has its own back button.
 let menuArm=0;
-const menuOK=()=>padEl.offsetHeight>0&&!tgV('6.1')&&(state=='play'||state=='over'),
+const menuOK=()=>TOUCH&&!tgV('6.1')&&(state=='play'||state=='over'),
  onMenuButton=e=>{if(!menuOK()||!e||e.clientX==null)return false;const r=cv.getBoundingClientRect();return(e.clientX-r.left)/r.width*W<64&&(e.clientY-r.top)/r.height*H>H-64};
 function menuIcon(){if(!menuOK())return;const x=16,y=H-44,armed=menuArm>performance.now();
  g.globalAlpha=armed?1:.6;g.strokeStyle=armed?'#ffdc3c':'#cfd2ff';g.lineWidth=2.5;g.beginPath();for(const d of[5,14,23]){g.moveTo(x+1,y+d);g.lineTo(x+27,y+d)}g.stroke();g.globalAlpha=1;
@@ -144,19 +138,25 @@ addEventListener('keydown',e=>{const k=KM[e.code];if(k){K[k]=1;e.preventDefault(
  if(e.code=='KeyF'&&e.target!==cs)toggleFS();
  if(e.code=='Enter')click()});
 addEventListener('keyup',e=>{const k=KM[e.code];if(k)K[k]=0});
-// Touch buttons, one row: ◀ · both · THRUST · both · ▶. The striped bands between the buttons turn and thrust at once.
-// A finger can stay down and slide along the row; whatever is under each finger is active. The row (not a button)
-// captures the finger, so sliding keeps working; more than 30 px off the row means no input.
-const TK={l:0,r:0,t:0},fingers=new Map(),cells=[...padEl.children];
-function cellAt(x,y){const r=padEl.getBoundingClientRect();if(x<r.left-30||x>r.right+30||y<r.top-30||y>r.bottom+30)return null;
- let best=null,bd=1e9;for(const c of cells){const b=c.getBoundingClientRect(),d=Math.max(b.left-x,0,x-b.right)+Math.max(b.top-y,0,y-b.bottom);if(d<bd){bd=d;best=c}}return best}
-function padSync(){TK.l=TK.r=TK.t=0;for(const c of cells)c.classList.remove('on');
- for(const c of fingers.values())if(c){const k=c.dataset.k;if(k.includes('l'))TK.l=1;if(k.includes('r'))TK.r=1;if(k.includes('t'))TK.t=1;c.classList.add('on')}}
-padEl.addEventListener('pointerdown',e=>{e.preventDefault();try{padEl.setPointerCapture(e.pointerId)}catch(x){}fingers.set(e.pointerId,cellAt(e.clientX,e.clientY));padSync()});
-padEl.addEventListener('pointermove',e=>{if(!fingers.has(e.pointerId))return;const c=cellAt(e.clientX,e.clientY);
- if(c!==fingers.get(e.pointerId)){fingers.set(e.pointerId,c);padSync()}});
-for(const t of['pointerup','pointercancel','lostpointercapture'])padEl.addEventListener(t,e=>{if(fingers.delete(e.pointerId))padSync()});
-cv.addEventListener('pointerdown',click);
+// Mobile aim stick: touch anywhere to place it, drag toward where the nose should point, and drag past the ring to thrust.
+// It floats over the canvas, so it costs no screen space. One pointer drives the stick; the corner menu icon still works.
+const cpos=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*W,(e.clientY-r.top)/r.height*H]};
+function aimUpdate(e){if(!aim||e.pointerId!==aim.id)return;const[x,y]=cpos(e);aim.x=x;aim.y=y;const d=Math.hypot(x-aim.ax,y-aim.ay);aim.thrust=aim.thrust?d>AIM_R*.85:d>AIM_R}
+function aimEnd(id){if(!aim||id!==aim.id)return;aim=null;aimSilence=performance.now()+300}
+cv.addEventListener('pointerdown',e=>{
+ if(onFSButton(e))return;
+ if(state=='play'&&TOUCH&&!onMenuButton(e)){
+  e.preventDefault();
+  if(aim)return;
+  const[x,y]=cpos(e);aim={id:e.pointerId,ax:x,ay:y,x,y,thrust:false};
+  try{cv.setPointerCapture(e.pointerId)}catch(x){}
+  return;
+ }
+ click(e);
+});
+cv.addEventListener('pointermove',e=>{if(aim&&e.pointerId===aim.id){e.preventDefault();aimUpdate(e)}});
+for(const t of['pointerup','pointercancel','lostpointercapture'])cv.addEventListener(t,e=>aimEnd(e.pointerId));
+addEventListener('blur',()=>{aim=null});
 addEventListener('contextmenu',e=>e.preventDefault());
 function click(e){
  if(onFSButton(e))return;// handled by the click listener
@@ -222,7 +222,7 @@ function edgePath(loops){const P=new Path2D();for(const l of loops){const n=l.le
   if(x1==x2&&(x1==0||x1==WW)||y1==y2&&y1==0)continue;P.moveTo(x1,y1);P.lineTo(x2,y2)}}return P}
 function wallPath(loops){const P=new Path2D();for(const l of loops){P.moveTo(l[0],l[1]);for(let i=2;i<l.length;i+=2)P.lineTo(l[i],l[i+1]);P.closePath()}return P}
 function newRound(n){
- map=n;parts=[];shake=0;tm=0;const m=MAPS[n],h=m[0],sat=m[1],r=rng(m[4].seed),seeds=[];// each map's own fixed seed, so its random details never depend on where it sits in MAPS
+ map=n;parts=[];shake=0;tm=0;aim=null;const m=MAPS[n],h=m[0],sat=m[1],r=rng(m[4].seed),seeds=[];// each map's own fixed seed, so its random details never depend on where it sits in MAPS
  const mc=document.createElement('canvas');mc.width=WW;mc.height=HH;const q=mc.getContext('2d',{willReadFrequently:true});
  q.fillStyle='#000';q.fillRect(0,0,WW,HH);q.strokeStyle='#fff';q.lineCap='square';q.lineJoin='miter';q.miterLimit=2;
  const fl=c=>{q.fillStyle=c?'#fff':'#000'},
@@ -375,10 +375,16 @@ if(!store.get('sa_best_byname')){NAMES.forEach((n,i)=>{const v=store.get('sa_bes
 function update(){
  if(shake>0)shake--;
  for(const p of parts){p.x+=p.vx;p.y+=p.vy;if(p.dr){p.vx*=p.dr;p.vy*=p.dr}if(p.mx!=null){p.my+=GD*G;p.x+=p.mx;p.y+=p.my;p.mx*=.997;p.my*=.997}p.l--}parts=parts.filter(p=>p.l>0);
+ if(state!='play')aim=null;
  if(state!='play'&&state!='over')return;
  if(cd>0){cd--;return}
  // Once a round is over, ships fly on as if nobody touched the controls (they may well crash).
- const live=state=='play',turn=live||state=='over',tl=turn?K.l|TK.l:0,tr=turn?K.r|TK.r:0,tt=live?K.t|TK.t:0;// after the race: still turning, no thrust
+ const live=state=='play',turn=live||state=='over';
+ let sl=0,sr=0,st=0;
+ if(live&&aim){const dx=aim.x-aim.ax,dy=aim.y-aim.ay,d=Math.hypot(dx,dy);
+  if(d>AIM_DEAD){const want=Math.atan2(dy,dx),e=Math.atan2(Math.sin(want-P1.a),Math.cos(want-P1.a));sl=e<-.05?1:0;sr=e>.05?1:0}
+  st=aim.thrust?1:0}
+ const tl=turn?K.l|sl:0,tr=turn?K.r|sr:0,tt=live?K.t|st:0;// after the race: still turning, no thrust
  step(P1,tl,tr,tt);
  if(mode=='online'){P2.tx+=P2.vx;P2.ty+=P2.vy;
   // wraparound map: the guess follows the same edge rules as a real ship, and the glide takes the short way across the seam
@@ -400,6 +406,18 @@ function shipDraw(s){if(s.dead)return;g.save();g.translate(sx(s.x),s.y-camy);g.r
  g.beginPath();g.moveTo(22,0);g.lineTo(-16,13);g.lineTo(-8,0);g.lineTo(-16,-13);g.closePath();g.stroke();g.restore()}
 // Big text (24px and up) in the arcade face, a little smaller since it runs wide; small text stays in Georgia.
 function txt(t,x,y,sz,col,al){g.font=sz>=24?`${Math.round(sz*.82)}px Audiowide,Georgia,serif`:`italic ${sz}px Georgia,serif`;g.fillStyle=col;g.textAlign=al||'center';g.fillText(t,x,y)}
+function drawAim(){
+ if(!aim)return;
+ const dx=aim.x-aim.ax,dy=aim.y-aim.ay,d=Math.hypot(dx,dy),ux=d?dx/d:0,uy=d?dy/d:0,shown=Math.min(d,AIM_R*1.35);
+ g.save();g.strokeStyle=aim.thrust?'#ffdc3c':'#cfd2ff';g.fillStyle=g.strokeStyle;g.lineWidth=2.5;
+ g.globalAlpha=.55;g.beginPath();g.arc(aim.ax,aim.ay,AIM_R,0,6.283);g.stroke();
+ g.globalAlpha=.35;g.beginPath();g.arc(aim.ax,aim.ay,4,0,6.283);g.fill();
+ if(d>AIM_DEAD){
+  g.globalAlpha=.75;g.lineWidth=2;g.beginPath();g.moveTo(aim.ax,aim.ay);g.lineTo(aim.ax+ux*shown,aim.ay+uy*shown);g.stroke();
+  g.globalAlpha=1;g.beginPath();g.arc(aim.ax+ux*shown,aim.ay+uy*shown,aim.thrust?9:7,0,6.283);g.fill();
+ }
+ g.restore();
+}
 function draw(){
  syncSel();if(tg)tgSync();g.setTransform(S,0,0,S,0,0);g.globalAlpha=1;g.fillStyle='#000';g.fillRect(0,0,W,H);const o=oy();
  if(state=='lobby'){txt('Play a friend',W/2,o+200,40,'#b79bff');
@@ -415,9 +433,9 @@ function draw(){
   if(state=='join'){txt('You\u2019re invited to room '+room,W/2,o+200,22,'#cfd2ff');txt('▶ Join the race',W/2,o+378,32,'#7dff9a');txt('or go to the menu',W/2,o+560,16,'#8f93c8');fsIcon();return}
   txt('fly the caves · catch the circles',W/2,o+192,17,'#8f93c8');
   // with a keyboard, a box shows which mode Enter starts (↑ ↓ move it)
-  if(!padEl.offsetHeight){g.strokeStyle=['#7dff9a','#ffb347','#b79bff'][msel];g.globalAlpha=.7;g.lineWidth=2;g.beginPath();g.roundRect(W/2-240,o+322+msel*65,480,52,12);g.stroke();g.globalAlpha=1}
+  if(!TOUCH){g.strokeStyle=['#7dff9a','#ffb347','#b79bff'][msel];g.globalAlpha=.7;g.lineWidth=2;g.beginPath();g.roundRect(W/2-240,o+322+msel*65,480,52,12);g.stroke();g.globalAlpha=1}
   txt('▶ Race the bot',W/2,o+358,26,'#7dff9a');txt('⏱ Time trial: catch every circle',W/2,o+423,26,'#ffb347');txt('◆ Play a friend online',W/2,o+488,26,'#b79bff');
-  txt(padEl.offsetHeight?'Slide along the buttons · the striped bands turn and thrust at once':'Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · Esc menu · F fullscreen',W/2,o+548,16,'#8f93c8');txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,o+575,16,'#ffdc3c');fsIcon();return}
+  txt(TOUCH?'Drag to aim · past the ring to thrust · land gently, thumb up':'Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · Esc menu · F fullscreen',W/2,o+548,16,'#8f93c8');txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,o+575,16,'#ffdc3c');fsIcon();return}
  const sj=shake*.7;
  camx=(P1.dead&&P1.gx!=null?P1.gx+P1.cox:camX(P1.x))+(Math.random()-.5)*sj;camy=(P1.dead&&P1.gy!=null?P1.gy+P1.coy:camY(P1.y))+(Math.random()-.5)*sj;
  g.save();g.translate(-camx,-camy);g.fillStyle=RK;g.fillRect(camx,camy,W,H);g.scale(2,2);
@@ -445,12 +463,12 @@ function draw(){
  if(state=='over'){txt(msg,W/2,H/2-14,mode=='time'?44:56,'#7dff9a');if(msg2)txt(msg2,W/2,H/2+24,22,'#ffdc3c');txt('Tap or press Enter for the next map',W/2,H/2+(msg2?60:34),20,'#cfd2ff')}
  else if(P1.dead)txt('Crashed!',W/2,H/2+90,44,'#ff8a8a');
  if(cd>0){txt(Math.ceil(cd/60),W/2,H/2-40,96,'#ffdc3c');txt(NAMES[map],W/2,H/2-150,30,'#cfd2ff')}
- menuIcon();fsIcon()}
+ drawAim();menuIcon();fsIcon()}
 let mp=null,tick=0,cd=0,oppC=null,oppN='',room='',lmsg='';
 const send=o=>{if(mp&&mp.open)mp.ws.send(JSON.stringify(o))},sendMe=()=>send({t:'me',c:myC,n:tgName}),// country, and first name in Telegram
  sendTg=()=>{if(tg&&tg.initData)send({t:'tg',d:tg.initData})},// Telegram's signed launch data, so the bot can message you
  baseTitle=document.title;
-function leave(){if(mp){try{mp.ws.close()}catch(e){}}mp=null;oppC=null;oppN='';cd=0;menuArm=0;state='menu';document.title=baseTitle}
+function leave(){if(mp){try{mp.ws.close()}catch(e){}}mp=null;oppC=null;oppN='';cd=0;menuArm=0;aim=null;state='menu';document.title=baseTitle}
 function share(){const u=location.origin+location.pathname+'?r='+room;
  if(tg){try{const l=TG_BOT?`https://t.me/${TG_BOT}?startapp=${room}`:u;// Telegram's chat picker
   tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(l)+'&text='+encodeURIComponent('Race me in Space Ace! Room '+room))}catch(e){}}
