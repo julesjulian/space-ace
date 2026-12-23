@@ -60,6 +60,7 @@ const MAPS=[],NAMES=[],addMap=(name,m)=>{NAMES.push(name);MAPS.push(m)};
 <script src="maps/alhambra.js"></script>
 <script src="maps/gustavs-lair.js"></script>
 <script src="maps/antigravity.js?v=7"></script>
+<script src="maps/galaxy.js"></script>
 <script>
 let W=800,H=600,S=1,mini=null,selKey='',tg=null,tgName='',tgWrite=null;
 const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d'),cs=document.getElementById('cs'),padEl=document.getElementById('pad'),multiEl=document.getElementById('multi'),TOUCH=matchMedia('(any-pointer: coarse)').matches,AIM_R=64,AIM_DEAD=10,AIM_BOTTOM_FRAC=0.2,AIM_FIRE=60*Math.PI/180,AIM_LIFT=20;
@@ -152,7 +153,12 @@ function syncSel(){const on=state=='settings',r=cv.getBoundingClientRect(),k=on+
  if(k===selKey)return;selKey=k;cs.style.display=on?'block':'none';if(!on)return;
  const sc=r.width/W;Object.assign(cs.style,{left:r.left+(W/2-220)*sc+'px',top:r.top+(oy()+247)*sc+'px',width:440*sc+'px',height:52*sc+'px'})}
 const K={l:0,r:0,t:0},KM={ArrowLeft:'l',KeyA:'l',ArrowRight:'r',KeyD:'r',ControlLeft:'t',ControlRight:'t',Space:'t',ArrowUp:'t',KeyW:'t'};
-const G=.03,WW=2016,HH=2016,WD=4032,MW=150;let GD=1;
+const G=.03,WW=2016,HH=2016,WD=4032,MW=150;let GD=1,GM=0,GCX=0,GCY=0,GR=0;
+function gravAt(x,y){
+ if(!GM)return[0,GD*G];
+ const dx=GCX-x,dy=GCY-y,r2=dx*dx+dy*dy||1,r=Math.sqrt(r2),a=GM/r2;
+ return[a*dx/r,a*dy/r];
+}
 let msel=0,WRAP=false,WE=null,dSg=null,state='menu',overlay=null,omSel=0,mode='bot',map=0,mask,Mt,WP,RK,ED,RKm,pads=[],need=7,circ,fields,P1,P2,parts=[],wins=[0,0],msg='',msg2='',camx=0,camy=0,tm=0,shake=0;
 addEventListener('keydown',e=>{
  if(overlay){
@@ -314,7 +320,12 @@ for(let i=0;i<4;i++){const a=HULL[i],b=HULL[(i+1)%4],n=Math.ceil(Math.hypot(b[0]
 const hit=(x,y,a)=>{const c=Math.cos(a),s=Math.sin(a);return OUT.some(p=>solid(x+p[0]*c-p[1]*s,y+p[0]*s+p[1]*c))};
 // How far the ship reaches below its centre at angle a (where it touches a pad).
 const low=a=>{const c=Math.cos(a),s=Math.sin(a);return Math.max(...HULL.map(p=>p[0]*s+p[1]*c))};const hi=a=>{const c=Math.cos(a),s=Math.sin(a);return Math.max(...HULL.map(p=>-p[0]*s-p[1]*c))};
-const nbr=(p,o)=>{if(!WRAP)return p+o;const c=p%GW+o-Math.round(o/GW)*GW;return p+o+(c<0?GW:c>=GW?-GW:0)};// grid neighbour, wrapping east-west
+const nbr=(p,o)=>{
+ if(WRAP){const c=p%GW+o-Math.round(o/GW)*GW;return p+o+(c<0?GW:c>=GW?-GW:0)}
+ const x=p%GW,dx=((o%GW)+GW+1)%GW-1;// no row wrap across the left/right edges
+ if(x===0&&dx<0||x===GW-1&&dx>0)return p;
+ return p+o;
+};
 const N4=[-1,1,-GW,GW],N8=[-1,1,-GW,GW,-GW-1,-GW+1,GW-1,GW+1];
 function bfs(src,nb=N4){const d=new Int16Array(GW*GH).fill(-1);d[src]=0;const q=[src];
  for(let h=0;h<q.length;h++){const p=q[h];for(const o of nb){const n=nbr(p,o);if(d[n]<0&&!Mt[n]){d[n]=d[p]+1;q.push(n)}}}return d}
@@ -361,7 +372,7 @@ function newRound(n){
  Q=(c,...a)=>{fl(c);q.beginPath();q.moveTo(a[0],a[1]);for(let i=2;i<a.length;i+=2)q.lineTo(a[i],a[i+1]);q.fill()},
  O=(c,rr,x,y)=>Q(c,...[...Array(8)].flatMap((_,i)=>[x+rr*Math.cos(i*.7854+.3927),y+rr*Math.sin(i*.7854+.3927)])),
  D=(x,y)=>seeds.push([x,y]);
- m[3](P,C,K,S,Z,R,Q,O,D);const fx=m[4]||{};WRAP=!!fx.wrap;GD=fx.inv?-1:1;
+ m[3](P,C,K,S,Z,R,Q,O,D);const fx=m[4]||{};WRAP=!!fx.wrap;GD=fx.inv?-1:1;const rg=fx.radial;GM=rg?rg[2]:0;GCX=rg?rg[0]*2:0;GCY=rg?rg[1]*2:0;GR=rg&&rg.length>3?rg[3]*2:0;
  // fx.rag: roughen every wall by stamping small open and solid blobs along the edges
  if(fx.rag){const d=q.getImageData(0,0,WW,HH).data,v=(x,y)=>d[(y*WW+x)*4]>128;
   const[bx,by,bX,bY]=fx.rag.length?fx.rag:[20,20,WW-20,HH-20],nk=6000*(bX-bx)*(bY-by)/(WW*HH)|0;// fx.rag:[x0,y0,x1,y1] roughens just that box
@@ -391,8 +402,8 @@ function newRound(n){
  q.fillStyle='#000';q.fillRect(0,0,WW,HH);q.fillStyle='#fff';q.fill(WP,'evenodd');
  dt=q.getImageData(0,0,WW,HH).data;for(let i=0;i<mask.length;i++)mask[i]=dt[i*4]<128?1:0;
  if(fx.mirror)for(let y=0;y<HH;y++)for(let x=0;x<1000;x++)mask[y*WW+1999-x]=mask[y*WW+x];
- Mt=new Uint8Array(GW*GH);
- for(let i=0;i<Mt.length;i++){const x=(i%GW+.5)*T,y=(Math.floor(i/GW)+.5)*T;Mt[i]=[[0,0],[26,0],[-26,0],[0,26],[0,-26]].some(d=>solid(x+d[0],y+d[1]))?1:0}
+ Mt=new Uint8Array(GW*GH);const GS=[];for(let oy=-26;oy<=26;oy+=13)for(let ox=-26;ox<=26;ox+=13)GS.push([ox,oy]);
+ for(let i=0;i<Mt.length;i++){const x=(i%GW+.5)*T,y=(Math.floor(i/GW)+.5)*T;Mt[i]=GS.some(d=>solid(x+d[0],y+d[1]))?1:0}
  RK=rgb(hs(h,sat?40:0,20));ED=rgb(hs(h,sat?85:0,sat?62:72));RKm=rgb(hs(h,sat?45:0,30));mini=null;
    const p0=pads[0];let r0=GD>0?(p0.py-30)/T|0:(p0.py+30)/T|0;while((GD>0?r0>0:r0<GH-1)&&Mt[r0*GW+(p0.x/T|0)])r0+=GD>0?-1:1;// first open cell above the start pad
  const dS=bfs(r0*GW+(p0.x/T|0));dSg=dS;
@@ -452,13 +463,13 @@ const camX=x=>WRAP?x-W/2:Math.max(0,Math.min(WD-W,x-W/2)),camY=y=>Math.max(0,Mat
 function crash(s){boom(s);s.dead=100;s.fix=0;s.care=(s.care||0)+1;if(s===P1)shake=16;
  s.gx=s.x;s.gy=s.y;s.gvx=s.vx;s.gvy=s.vy;s.cox=camX(s.x)-s.x;s.coy=camY(s.y)-s.y}
  function step(s,l,r,t){
-  if(s.dead){if(state=='over')return;s.gvy+=GD*G;s.gvx*=.9995;s.gvy*=.9995;s.gx+=s.gvx;s.gy+=s.gvy;if(WRAP&&(s.gx<0||s.gx>=WD)){const k=s.gx<0?WD:-WD;s.gx+=k}if(--s.dead==0){parts=parts.filter(p=>p.owner!==s);const p=s.home;s.a=GD>0?-Math.PI/2:Math.PI/2;s.x=p.x;s.y=GD>0?p.py-low(s.a)-1:p.py+hi(s.a)+1;s.pad=p;s.vx=s.vy=0;s.land=1}return}
+  if(s.dead){if(state=='over')return;const[gx,gy]=gravAt(s.gx,s.gy);s.gvx+=gx;s.gvy+=gy;s.gvx*=.9995;s.gvy*=.9995;s.gx+=s.gvx;s.gy+=s.gvy;if(WRAP&&(s.gx<0||s.gx>=WD)){const k=s.gx<0?WD:-WD;s.gx+=k}if(--s.dead==0){parts=parts.filter(p=>p.owner!==s);const p=s.home;s.a=GD>0?-Math.PI/2:Math.PI/2;s.x=p.x;s.y=GD>0?p.py-low(s.a)-1:p.py+hi(s.a)+1;s.pad=p;s.vx=s.vy=0;s.land=1}return}
   if(s.land)l=r=0;
   s.a+=(r-l)*.06;
   if(s.fix>0){if(l||r||t)s.fix=0;else{const e=Math.atan2(Math.sin((GD>0?-Math.PI/2:Math.PI/2)-s.a),Math.cos((GD>0?-Math.PI/2:Math.PI/2)-s.a));s.a+=--s.fix?e*.3:e}}
   if(s.land&&s.pad)s.y=GD>0?s.pad.py-low(s.a)-1:s.pad.py+hi(s.a)+1;
   if(t){s.vx+=Math.cos(s.a)*.13;s.vy+=Math.sin(s.a)*.13;thrustFx(s,l,r);s.land=0}
-  s.vy+=GD*G;s.vx*=.9995;s.vy*=.9995;
+  if(!(GM&&s.land)){const[gx,gy]=gravAt(s.x,s.y);s.vx+=gx;s.vy+=gy}s.vx*=.9995;s.vy*=.9995;
   s.x+=s.vx;s.y+=s.vy;
   if(WRAP){if(s.y<0){s.y=-s.y;s.vy=-s.vy;s.x+=WD/2;s.a=-s.a}s.x=(s.x%WD+WD)%WD}
   if(hit(s.x,s.y,s.a)){const lo=GD>0?low(s.a):-hi(s.a),p=pads.find(p=>s.x>p.x0&&s.x<p.x1&&Math.abs(s.y+lo-p.py)<16),d=Math.atan2(Math.sin((GD>0?-Math.PI/2:Math.PI/2)-s.a),Math.cos((GD>0?-Math.PI/2:Math.PI/2)-s.a));
@@ -499,7 +510,9 @@ function bot(b){
  const rp=tg2?30:60,rs=b.free>0?0:tg2?.02:.04;// in a tight tunnel, only shy away from walls that are really close
  for(let k=0;k<8;k++){const a=k*Math.PI/4,u=Math.cos(a),v=Math.sin(a);if(solid(b.x+u*rp,b.y+v*rp)){ax-=u*rs;ay-=v*rs}}
  if(b.land)b.up=circ[ti].tight?35:12;const lift=b.up>0;if(lift)b.up--;
-  const ty=lift?(GD>0?-.2:.2):ay-GD*G,m=lift?.2:Math.hypot(ax,ty);if(lift)ax=0;let e=Math.atan2(ty,ax)-b.a;e=Math.atan2(Math.sin(e),Math.cos(e));
+ const[gx,gy]=gravAt(b.x,b.y);let tx=ax-gx,ty=ay-gy;
+ if(lift){const la=GD>0?-Math.PI/2:Math.PI/2;tx=Math.cos(la)*.2;ty=Math.sin(la)*.2}
+ const m=lift?.2:Math.hypot(tx,ty);let e=Math.atan2(ty,tx)-b.a;e=Math.atan2(Math.sin(e),Math.cos(e));
  return[e<-.08?1:0,e>.08?1:0,m>.06&&Math.abs(e)<(b.land||lift?.2:.6)?1:0]}
 const fmt=f=>{const s=f/60;return Math.floor(s/60)+':'+(s%60).toFixed(1).padStart(4,'0')},best=()=>+store.get('sa_best_'+NAMES[map])||0;
 // Best times are saved under the map's name. Older versions saved them under its position in the list: move those over once.
@@ -507,7 +520,9 @@ if(!store.get('sa_best_byname')){NAMES.forEach((n,i)=>{const v=store.get('sa_bes
 function update(){
  if(overlay&&mode!='online')return;
  if(shake>0)shake--;
- for(const p of parts){p.x+=p.vx;p.y+=p.vy;if(p.dr&&!p.hold){p.vx*=p.dr;p.vy*=p.dr}if(p.mx!=null){p.my+=GD*G;p.x+=p.mx;p.y+=p.my;if(!p.hold){p.mx*=.997;p.my*=.997}}if(!p.hold)p.l--}parts=parts.filter(p=>p.hold||p.l>0);
+ for(const p of parts){const ox=p.x,oy=p.y;p.x+=p.vx;p.y+=p.vy;if(p.dr&&!p.hold){p.vx*=p.dr;p.vy*=p.dr}if(p.mx!=null){const[gx,gy]=gravAt(p.x,p.y);p.mx+=gx;p.my+=gy;p.x+=p.mx;p.y+=p.my;if(!p.hold){p.mx*=.997;p.my*=.997}}
+  if(GR){const dx=p.x-ox,dy=p.y-oy,L2=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1,((GCX-ox)*dx+(GCY-oy)*dy)/L2)),sx=ox+dx*t,sy=oy+dy*t;if((sx-GCX)**2+(sy-GCY)**2<GR*GR){p.gone=1;continue}}
+  if(!p.hold)p.l--}parts=parts.filter(p=>!p.gone&&(p.hold||p.l>0));
  if(state!='play'||overlay||ctrl!=='stick')aim=null;
  if(state!='play'&&state!='over')return;
  if(cd>0){cd--;return}

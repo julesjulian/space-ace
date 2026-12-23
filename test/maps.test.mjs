@@ -39,7 +39,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
   const names = new Set();
   const seeds = new Set();
   const allowedOptions = new Set([
-    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv",
+    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial",
   ]);
 
   for (const { name, map, file } of maps) {
@@ -85,6 +85,10 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
       assert.ok(Array.isArray(options.rag) && options.rag.length === 4, `${file}: rag box`);
       assert.ok(options.rag.every(Number.isFinite), `${file}: rag box should be numeric`);
     }
+    if ("radial" in options) {
+      assert.ok(Array.isArray(options.radial) && (options.radial.length === 3 || options.radial.length === 4), `${file}: radial gravity`);
+      assert.ok(options.radial.every(Number.isFinite), `${file}: radial gravity should be numeric`);
+    }
     if ("circ" in options) {
       assert.ok(Array.isArray(options.circ) && options.circ.length >= 3, `${file}: circ list`);
       assert.equal(options.circ.length % 2, 1, `${file}: fixed circle count should be odd`);
@@ -123,4 +127,13 @@ test("Seven Seas uses the wraparound map options", () => {
   assert.ok(seas, "Seven Seas map should exist");
   assert.ok(seas.map[4].wrap);
   assert.equal(seas.map[4].circ.length, 9);
+});
+
+test("NGC 3982 pulls toward its central black hole with radial gravity", () => {
+  const galaxy = maps.find((m) => m.name === "NGC 3982");
+  assert.ok(galaxy, "NGC 3982 map should exist");
+  const [cx, cy, strength, horizon] = galaxy.map[4].radial;
+  assert.deepEqual([cx, cy], [1000, 1000]);
+  assert.ok(strength > 0);
+  assert.ok(horizon > 0);
 });
