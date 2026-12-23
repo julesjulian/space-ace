@@ -51,6 +51,7 @@ const MAPS=[],NAMES=[],addMap=(name,m)=>{NAMES.push(name);MAPS.push(m)};
 let W=800,H=600,S=1,mini=null,selKey='',tg=null,tgName='',tgWrite=null;
 const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d'),cs=document.getElementById('cs'),TOUCH=matchMedia('(any-pointer: coarse)').matches,AIM_R=64,AIM_DEAD=10,AIM_BOTTOM=22;
 let aim=null,aimSilence=0;
+const EXP={count:300,carry:1,minSpeed:0,maxSpeed:4,curve:1.6,trail:2,thin:1.5,thick:2.5,flashSize:46,flashFrames:10};
 // Fill the window. W x H is the visible world in game pixels: the short side shows 600-900 of them, so phones see
 // what they always did, bigger screens see more of the cave, and beyond that everything just gets larger.
 // The canvas gets as many pixels as the screen really has (devicePixelRatio, capped), so lines stay crisp.
@@ -308,21 +309,26 @@ function thrustFx(s,l,r){const c=Math.cos(s.a),n=Math.sin(s.a),H=HULL[1],sides=l
  for(const sd of sides){const ox=H[0]*c-sd*H[1]*n,oy=H[0]*n+sd*H[1]*c;
   for(let i=0;i<k;i++){const vx=-c*2.5+(Math.random()-.5)+s.vx*.3,vy=-n*2.5+(Math.random()-.5)+s.vy*.3,f=Math.random();
    parts.push({x:s.x+ox+vx*f,y:s.y+oy+vy*f,vx,vy,l:22,L:22,c:s.col})}}}
-// Crash: sparks in the ship's colour. Each carries the ship's momentum (mx/my, with gravity, slowly fading) on top
-// of its own burst (vx/vy, braking hard). Every burst points forward, within about 75° of the way the ship
-// was going (most near the middle), all of it at once. Each piece gets a speed factor f (8% to 100%) on both its burst and its share of the
-// ship's momentum, so some crawl and some fly far ahead. So the debris flies on ahead along its course.
-function boom(s){const dir=Math.hypot(s.vx,s.vy)>.3?Math.atan2(s.vy,s.vx):s.a;
- for(let i=0;i<400;i++){const f=.08+.92*Math.random(),a=dir+(Math.random()+Math.random()-1)*1.35,v=(.6+Math.random()**.7*8.5)*f,l=50+Math.random()*60|0;
-  parts.push({x:s.x,y:s.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,mx:s.vx*f,my:s.vy*f,l,L:l,c:s.col,dr:.955,w:i%3?1.5:2.5})}
- parts.push({x:s.x,y:s.y,vx:0,vy:0,mx:s.vx,my:s.vy,l:10,L:10,c:s.col,flash:46})}
+// Crash: sparks in the ship's colour, starting from points all along the hull. Each piece keeps the ship's impact
+// velocity as a directed drift, with an isotropic explosion burst superimposed, and gravity acts on it.
+// The debris does not fade; it stays until the ship respawns.
+function boom(s){
+ const c=Math.cos(s.a),n=Math.sin(s.a);
+ const edges=HULL.map((p,i)=>{const q=HULL[(i+1)%HULL.length],dx=q[0]-p[0],dy=q[1]-p[1];return{p,dx,dy,len:Math.hypot(dx,dy)}});
+ const perim=edges.reduce((sum,e)=>sum+e.len,0),count=Math.max(0,Math.round(EXP.count)),minV=EXP.minSpeed,maxV=Math.max(minV,EXP.maxSpeed);
+ for(let i=0;i<count;i++){
+  let r=Math.random()*perim,e=edges[edges.length-1];for(const q of edges){if(r<=q.len){e=q;break}r-=q.len}
+  const t=Math.random(),lx=e.p[0]+e.dx*t,ly=e.p[1]+e.dy*t;
+  const th=Math.random()*Math.PI*2,v=minV+Math.random()**EXP.curve*(maxV-minV);
+  parts.push({x:s.x+lx*c-ly*n,y:s.y+lx*n+ly*c,vx:Math.cos(th)*v,vy:Math.sin(th)*v,mx:s.vx*EXP.carry,my:s.vy*EXP.carry,l:1,L:1,c:s.col,w:i%3?EXP.thin:EXP.thick,hold:1,owner:s})}
+ if(EXP.flashFrames>0)parts.push({x:s.x,y:s.y,vx:0,vy:0,mx:s.vx,my:s.vy,l:EXP.flashFrames,L:EXP.flashFrames,c:s.col,flash:EXP.flashSize})}
 const camX=x=>WRAP?x-W/2:Math.max(0,Math.min(WD-W,x-W/2)),camY=y=>Math.max(0,Math.min(WD-H,y-H/2));
 // On a crash a "ghost" keeps flying the ship's course (gravity included) until the respawn; the camera rides along,
 // keeping its offset from the moment of the crash, off the map if that's where the course goes.
 function crash(s){boom(s);s.dead=100;s.fix=0;s.care=(s.care||0)+1;if(s===P1)shake=16;
  s.gx=s.x;s.gy=s.y;s.gvx=s.vx;s.gvy=s.vy;s.cox=camX(s.x)-s.x;s.coy=camY(s.y)-s.y}
  function step(s,l,r,t){
-  if(s.dead){s.gvy+=GD*G;s.gvx*=.9995;s.gvy*=.9995;s.gx+=s.gvx;s.gy+=s.gvy;if(WRAP&&(s.gx<0||s.gx>=WD)){const k=s.gx<0?WD:-WD;s.gx+=k}if(--s.dead==0){const p=s.home;s.a=GD>0?-Math.PI/2:Math.PI/2;s.x=p.x;s.y=GD>0?p.py-low(s.a)-1:p.py+hi(s.a)+1;s.pad=p;s.vx=s.vy=0;s.land=1}return}
+  if(s.dead){s.gvy+=GD*G;s.gvx*=.9995;s.gvy*=.9995;s.gx+=s.gvx;s.gy+=s.gvy;if(WRAP&&(s.gx<0||s.gx>=WD)){const k=s.gx<0?WD:-WD;s.gx+=k}if(--s.dead==0){parts=parts.filter(p=>p.owner!==s);const p=s.home;s.a=GD>0?-Math.PI/2:Math.PI/2;s.x=p.x;s.y=GD>0?p.py-low(s.a)-1:p.py+hi(s.a)+1;s.pad=p;s.vx=s.vy=0;s.land=1}return}
   if(s.land)l=r=0;
   s.a+=(r-l)*.06;
   if(s.fix>0){if(l||r||t)s.fix=0;else{const e=Math.atan2(Math.sin((GD>0?-Math.PI/2:Math.PI/2)-s.a),Math.cos((GD>0?-Math.PI/2:Math.PI/2)-s.a));s.a+=--s.fix?e*.3:e}}
@@ -376,7 +382,7 @@ const fmt=f=>{const s=f/60;return Math.floor(s/60)+':'+(s%60).toFixed(1).padStar
 if(!store.get('sa_best_byname')){NAMES.forEach((n,i)=>{const v=store.get('sa_best_'+i);if(v&&!store.get('sa_best_'+n))store.set('sa_best_'+n,v);try{localStorage.removeItem('sa_best_'+i)}catch(e){}});store.set('sa_best_byname','1')}
 function update(){
  if(shake>0)shake--;
- for(const p of parts){p.x+=p.vx;p.y+=p.vy;if(p.dr){p.vx*=p.dr;p.vy*=p.dr}if(p.mx!=null){p.my+=GD*G;p.x+=p.mx;p.y+=p.my;p.mx*=.997;p.my*=.997}p.l--}parts=parts.filter(p=>p.l>0);
+ for(const p of parts){p.x+=p.vx;p.y+=p.vy;if(p.dr&&!p.hold){p.vx*=p.dr;p.vy*=p.dr}if(p.mx!=null){p.my+=GD*G;p.x+=p.mx;p.y+=p.my;if(!p.hold){p.mx*=.997;p.my*=.997}}if(!p.hold)p.l--}parts=parts.filter(p=>p.hold||p.l>0);
  if(state!='play')aim=null;
  if(state!='play'&&state!='over')return;
  if(cd>0){cd--;return}
@@ -450,10 +456,10 @@ function draw(){
  g.strokeStyle='#ffdc3c';g.lineWidth=1.25;g.beginPath();for(const p of pads){g.moveTo(p.mx-p.hw,p.my-.6*GD);g.lineTo(p.mx+p.hw,p.my-.6*GD)}g.stroke();if(k)g.restore()}g.restore();
  g.strokeStyle='#fff';g.lineWidth=1.5;
  for(const c of circ)if(!c.t){g.beginPath();g.arc(sx(c.x),c.y-camy,7,0,6.283);g.stroke()}
- for(const p of parts){const a=p.l/p.L;g.globalAlpha=a;
+ for(const p of parts){const a=p.hold?1:p.l/p.L;g.globalAlpha=a;
   if(p.ring){g.strokeStyle=p.c;g.lineWidth=2*a+.5;g.beginPath();g.arc(sx(p.x),p.y-camy,p.ring+(1-a)*26,0,6.283);g.stroke()}
   else if(p.flash){g.fillStyle=p.c;g.globalAlpha=a*.7;g.beginPath();g.arc(sx(p.x),p.y-camy,p.flash*(1.2-a*.6),0,6.283);g.fill()}
-  else{g.strokeStyle=p.c;g.lineWidth=p.w||1.5;g.beginPath();g.moveTo(sx(p.x),p.y-camy);g.lineTo(sx(p.x)-p.vx*3,p.y-camy-p.vy*3);g.stroke()}}
+  else{g.strokeStyle=p.c;g.lineWidth=p.w||1.5;const pvx=p.vx+(p.mx||0),pvy=p.vy+(p.my||0);g.beginPath();g.moveTo(sx(p.x),p.y-camy);g.lineTo(sx(p.x)-pvx*EXP.trail,p.y-camy-pvy*EXP.trail);g.stroke()}}
  g.globalAlpha=1;if(mode!='time')shipDraw(P2);shipDraw(P1);
  const mx=W-MW-8,my=8,k=MW/WD;if(!mini)mini=buildMini();
  g.globalAlpha=.85;g.drawImage(mini,mx,my,MW,MW);g.globalAlpha=1;g.lineWidth=1;g.strokeStyle='#556';g.strokeRect(mx,my,MW,MW);
@@ -502,7 +508,7 @@ function net(m){
  else if(m.t=='go'){mp.rid=m.rid;document.title=baseTitle;newRound((m.map>>>0)%MAPS.length);P2.tx=P2.x;P2.ty=P2.y;P2.th=0;cd=180;state='play'}
  else if(m.t=='took'){const c=circ&&circ[m.i];if(c&&!c.t){c.t=1;const w=m.p==mp.slot?P1:P2;w.n++;pop(c,w.col)}}
  else if(m.t=='s'&&(state=='play'||state=='over')){P2.tx=f(m.x);P2.ty=f(m.y);P2.vx=f(m.vx);P2.vy=f(m.vy);P2.a=f(m.a);P2.th=m.th?1:0;
-  if(m.d&&!P2.dead)boom(P2);P2.dead=m.d?1:0}}
+  if(m.d&&!P2.dead)boom(P2);else if(!m.d&&P2.dead)parts=parts.filter(p=>p.owner!==P2);P2.dead=m.d?1:0}}
 let last=0,acc=0;
 function loop(t){acc+=Math.min(100,t-last);last=t;while(acc>16.67){update();acc-=16.67}draw();requestAnimationFrame(loop)}
 requestAnimationFrame(loop);
