@@ -49,7 +49,7 @@ const MAPS=[],NAMES=[],addMap=(name,m)=>{NAMES.push(name);MAPS.push(m)};
 <script src="maps/antigravity.js?v=7"></script>
 <script>
 let W=800,H=600,S=1,mini=null,selKey='',tg=null,tgName='',tgWrite=null;
-const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d'),cs=document.getElementById('cs'),TOUCH=matchMedia('(any-pointer: coarse)').matches,AIM_R=64,AIM_DEAD=10,AIM_BOTTOM_FRAC=0.2,AIM_FIRE=25*Math.PI/180;
+const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d'),cs=document.getElementById('cs'),TOUCH=matchMedia('(any-pointer: coarse)').matches,AIM_R=64,AIM_DEAD=10,AIM_BOTTOM_FRAC=0.2,AIM_FIRE=25*Math.PI/180,AIM_LIFT=20;
 let aim=null,aimSilence=0;
 const EXP={count:300,carry:1,minSpeed:0,maxSpeed:4,curve:1.6,trail:2,thin:1.5,thick:2.5,flashSize:46,flashFrames:10};
 // Fill the window. W x H is the visible world in game pixels: the short side shows 600-900 of them, so phones see
@@ -152,7 +152,7 @@ cv.addEventListener('pointerdown',e=>{
  if(state=='play'&&TOUCH&&!onMenuButton(e)){
   e.preventDefault();
   if(aim)return;
-  const[x,y]=cpos(e);aim={id:e.pointerId,x,y,thrust:aimDist(x,y)>AIM_R};
+  const[x,y]=cpos(e);aim={id:e.pointerId,x,y,thrust:aimDist(x,y)>AIM_R,lift:0};
   try{cv.setPointerCapture(e.pointerId)}catch(x){}
   return;
  }
@@ -392,7 +392,7 @@ function update(){
  let sl=0,sr=0,st=0;
  if(live&&aim){const{d,e,aligned}=aimDir(P1.a);
   if(d>AIM_DEAD){sl=e<-.05?1:0;sr=e>.05?1:0}
-  st=aim.thrust&&aligned?1:0}
+  if(aim.thrust){if(P1.land)aim.lift=AIM_LIFT;if(aim.lift>0){st=1;aim.lift--}else st=aligned?1:0}else aim.lift=0}
  const tl=turn?K.l|sl:0,tr=turn?K.r|sr:0,tt=live?K.t|st:0;// after the race: still turning, no thrust
  step(P1,tl,tr,tt);
  if(mode=='online'){P2.tx+=P2.vx;P2.ty+=P2.vy;
@@ -419,7 +419,7 @@ function drawAim(){
  if(!TOUCH||(state!='play'&&state!='over'))return;
  const[ax,ay]=aimBase(),active=!!aim;
  let dx=0,dy=0,d=0,thrust=false;
- if(active){dx=aim.x-ax;dy=aim.y-ay;d=Math.hypot(dx,dy);thrust=aim.thrust&&aimDir(P1.a).aligned}
+ if(active){dx=aim.x-ax;dy=aim.y-ay;d=Math.hypot(dx,dy);thrust=aim.thrust&&(aim.lift>0||aimDir(P1.a).aligned)}
  const ux=d?dx/d:0,uy=d?dy/d:0,shown=active&&d>AIM_DEAD?Math.min(d,AIM_R*1.35):0,col=thrust?'#ffdc3c':'#cfd2ff';
  g.save();g.strokeStyle=col;g.fillStyle=col;g.lineWidth=2.5;
  g.globalAlpha=active?.6:.32;g.beginPath();g.arc(ax,ay,AIM_R,0,6.283);g.stroke();
