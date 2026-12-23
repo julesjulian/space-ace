@@ -156,6 +156,31 @@ test("next round requires the current round id and resets claimed circles", asyn
   assert.deepEqual(b.sent.find((m) => m.t === "go"), a.sent.find((m) => m.t === "go"));
 });
 
+test("a live room can jump to a chosen map, but invalid map indices are ignored", async () => {
+  const { room, ctx } = await makeRoom();
+  room.st = { ...room.st, maps: 5, live: true, rid: 2, map: 1 };
+  const a = join(ctx, { slot: 0, pid: "a", room: "TEST" });
+  const b = join(ctx, { slot: 1, pid: "b", room: "TEST" });
+  a.sent = [];
+  b.sent = [];
+
+  await send(room, a, { t: "map", i: 4 });
+  assert.equal(room.st.map, 4);
+  assert.equal(room.st.rid, 3);
+  assert.ok(a.sent.some((m) => m.t === "go" && m.map === 4 && m.rid === 3));
+  assert.ok(b.sent.some((m) => m.t === "go" && m.map === 4 && m.rid === 3));
+
+  await send(room, a, { t: "map", i: 5 });
+  await send(room, a, { t: "map", i: -1 });
+  await send(room, a, { t: "map", i: "2" });
+  assert.equal(room.st.map, 4);
+  assert.equal(room.st.rid, 3);
+
+  room.st.live = false;
+  await send(room, a, { t: "map", i: 2 });
+  assert.equal(room.st.map, 4);
+});
+
 test("player country and name are sanitized and shared with the peer", async () => {
   const { room, ctx } = await makeRoom();
   const a = join(ctx, { slot: 0, pid: "a", room: "TEST" });

@@ -139,6 +139,8 @@ export class Room extends DurableObject {
       st.taken[m.i] = a.slot; this.save(); this.all({ t: "took", i: m.i, p: a.slot });
     } else if (m.t === "next" && st.live && m.rid === st.rid) {
       this.go(this.nextMap());
+    } else if (m.t === "map" && st.live && Number.isInteger(m.i) && m.i >= 0 && m.i < Math.min(st.maps || 13, 64)) {
+      this.go(m.i);
     } else if (m.t === "start") {
       this.set(ws, { ready: true }); this.peers(); this.maybeGo();
     } else if (m.t === "me" && typeof m.c === "string" && /^[A-Z]{2}$/.test(m.c)) {

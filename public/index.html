@@ -11,10 +11,23 @@
 html,body{margin:0;background:var(--bg);color:var(--fg);font-family:Georgia,serif;height:100%;overflow:hidden}
 body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;touch-action:none;user-select:none;-webkit-user-select:none}
 canvas{background:#000;display:block;max-width:100vw}
+#pad{display:none;grid-template-columns:1fr .6fr 1.3fr .6fr 1fr;width:min(100vw,820px);padding:0 10px;box-sizing:border-box;-webkit-touch-callout:none}
+#pad div{display:flex;align-items:center;justify-content:center;height:56px;border:1px solid #556;border-radius:10px;background:#161628;font-size:18px}
+#pad div.mix{height:42px;margin:7px 0;border:0;border-radius:0;color:#778;font-size:15px;background:repeating-linear-gradient(135deg,#1b1b33 0 5px,#111122 5px 10px)}
+#pad div.on{background:#3a3a78;border-color:#99a;color:#cfd2ff}
+@media(orientation:landscape){#pad div{height:38px;font-size:15px}#pad div.mix{height:28px;margin:5px 0}}
+#multi{position:fixed;inset:0;display:none;pointer-events:none;z-index:2}
+#multi div{position:absolute;display:flex;align-items:center;justify-content:center;pointer-events:auto;border:1px solid #556;border-radius:50%;background:rgba(22,22,40,.72);color:#cfd2ff;font:18px Georgia,serif;box-sizing:border-box;-webkit-touch-callout:none;touch-action:none}
+#mthrust{left:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);width:clamp(88px,24vmin,130px);height:clamp(88px,24vmin,130px);font-size:15px;background:rgba(38,38,82,.78)}
+#mleft{right:calc(18px + clamp(62px,15vmin,76px) + 12px);bottom:calc(env(safe-area-inset-bottom,0px) + 64px);width:clamp(62px,15vmin,76px);height:clamp(62px,15vmin,76px)}
+#mright{right:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 64px);width:clamp(62px,15vmin,76px);height:clamp(62px,15vmin,76px)}
+#multi div.on{background:#3a3a78;border-color:#99a;color:#cfd2ff}
 #cs{position:fixed;display:none;opacity:0;font-size:16px;margin:0;padding:0;border:0;cursor:pointer;z-index:2}
 </style></head><body>
 <canvas id="c"></canvas>
 <select id="cs" aria-label="Your country"></select>
+<div id="pad"><div data-k="l">◀</div><div class="mix" data-k="lt">+</div><div data-k="t">THRUST</div><div class="mix" data-k="rt">+</div><div data-k="r">▶</div></div>
+<div id="multi"><div id="mthrust">THRUST</div><div id="mleft">◀</div><div id="mright">▶</div></div>
 <script>
 // Each file in maps/ calls addMap(name, [hue, coloured?, start seed, draw, options]). The order of the tags below is the map
 // order (online rooms pick maps by position, so both players need the same list). draw gets P=tunnel, C=open disc, K=solid disc,
@@ -49,9 +62,10 @@ const MAPS=[],NAMES=[],addMap=(name,m)=>{NAMES.push(name);MAPS.push(m)};
 <script src="maps/antigravity.js?v=7"></script>
 <script>
 let W=800,H=600,S=1,mini=null,selKey='',tg=null,tgName='',tgWrite=null;
-const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d'),cs=document.getElementById('cs'),TOUCH=matchMedia('(any-pointer: coarse)').matches,AIM_R=64,AIM_DEAD=10,AIM_BOTTOM_FRAC=0.2,AIM_FIRE=60*Math.PI/180,AIM_LIFT=20;
+const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d'),cs=document.getElementById('cs'),padEl=document.getElementById('pad'),multiEl=document.getElementById('multi'),TOUCH=matchMedia('(any-pointer: coarse)').matches,AIM_R=64,AIM_DEAD=10,AIM_BOTTOM_FRAC=0.2,AIM_FIRE=60*Math.PI/180,AIM_LIFT=20;
 let aim=null,aimSilence=0;
 const EXP={count:300,carry:1,minSpeed:0,maxSpeed:4,curve:1.6,trail:2,thin:1.5,thick:2.5,flashSize:46,flashFrames:10};
+const MAP_ORDER=NAMES.map((_,i)=>i).sort((a,b)=>NAMES[a].localeCompare(NAMES[b]));
 // Fill the window. W x H is the visible world in game pixels: the short side shows 600-900 of them, so phones see
 // what they always did, bigger screens see more of the cave, and beyond that everything just gets larger.
 // The canvas gets as many pixels as the screen really has (devicePixelRatio, capped), so lines stay crisp.
@@ -60,7 +74,7 @@ function fit(){
   const a=tg.safeAreaInset||{},b=tg.contentSafeAreaInset||{},st=document.documentElement.style;
   st.paddingTop=`max(env(safe-area-inset-top,0px),${(a.top||0)+(b.top||0)}px)`;st.paddingBottom=`max(env(safe-area-inset-bottom,0px),${(a.bottom||0)+(b.bottom||0)}px)`}
  const rs=getComputedStyle(document.documentElement),inset=parseFloat(rs.paddingTop)+parseFloat(rs.paddingBottom)||0,
- vv=window.visualViewport,cw=Math.round(vv?vv.width:innerWidth),ch=Math.max(240,Math.round((vv?vv.height:innerHeight)-inset)),sh=Math.min(cw,ch),Z=sh/Math.min(900,Math.max(600,sh));
+ bh=padEl.offsetHeight?padEl.offsetHeight+20:0,vv=window.visualViewport,cw=Math.round(vv?vv.width:innerWidth),ch=Math.max(240,Math.round((vv?vv.height:innerHeight)-inset-bh)),sh=Math.min(cw,ch),Z=sh/Math.min(900,Math.max(600,sh));
  W=Math.round(cw/Z);H=Math.round(ch/Z);S=Z*Math.min(3,devicePixelRatio||1,Math.sqrt(6e6/(cw*ch)));
  cv.width=Math.round(W*S);cv.height=Math.round(H*S);cv.style.width=cw+'px';cv.style.height=ch+'px';mini=null;selKey=''}
 // Phones report the new size late when going fullscreen or rotating, so measure again a few times after.
@@ -104,13 +118,19 @@ function tgInit(){const t=window.Telegram&&Telegram.WebApp;if(!t||!t.platform||t
 // Menu button for touch screens during a race (bottom left). It takes two taps, so a stray thumb can't end a race.
 // Not inside Telegram, which has its own back button.
 let menuArm=0;
-const menuOK=()=>TOUCH&&!tgV('6.1')&&(state=='play'||state=='over'),
- onMenuButton=e=>{if(!menuOK()||!e||e.clientX==null)return false;const r=cv.getBoundingClientRect();return(e.clientX-r.left)/r.width*W<64&&(e.clientY-r.top)/r.height*H>H-64};
-function menuIcon(){if(!menuOK())return;const x=16,y=H-44,armed=menuArm>performance.now();
+const menuIconPos=()=>ctrl==='multi'?[W/2-14,H-44]:[16,H-44];
+const menuOK=()=>TOUCH&&!tgV('6.1')&&!overlay&&(state=='play'||state=='over'),
+ onMenuButton=e=>{if(!menuOK()||!e||e.clientX==null)return false;const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W,y=(e.clientY-r.top)/r.height*H,[mx,my]=menuIconPos();return x>=mx-12&&x<=mx+42&&y>=my-12&&y<=my+42};
+function menuIcon(){if(!menuOK())return;const[x,y]=menuIconPos(),armed=menuArm>performance.now();
  g.globalAlpha=armed?1:.6;g.strokeStyle=armed?'#ffdc3c':'#cfd2ff';g.lineWidth=2.5;g.beginPath();for(const d of[5,14,23]){g.moveTo(x+1,y+d);g.lineTo(x+27,y+d)}g.stroke();g.globalAlpha=1;
  if(armed)txt('tap again for the menu',x+40,y+21,18,'#ffdc3c','left')}
 function tgSync(){const b=tg.BackButton;if(!b||!tgV('6.1'))return;const on=state!='menu';if(on!==b.isVisible)on?b.show():b.hide()}
-function back(){if(state=='join'){history.replaceState(null,'',location.pathname+location.hash);state='menu'}else leave()}
+function back(){
+ if(overlay){if(overlay=='main')closeOverlay();else{overlay='main';omSel=0}}
+ else if(state=='join'){history.replaceState(null,'',location.pathname+location.hash);state='menu'}
+ else if(state=='settings')state='menu';
+ else if(state=='play'||state=='over')openOverlay();
+ else leave()}
 const oy=()=>(H-600)/2;
 // Countries: ISO codes; names come from the browser, flags are emoji built from the code.
 const CC='AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW'.split(' ');
@@ -125,17 +145,43 @@ if(!CC.includes(myC)){myC='US';for(const l of navigator.languages||[navigator.la
 for(const[n,c]of CC.map(c=>[cname(c),c]).sort((a,b)=>a[0].localeCompare(b[0]))){const o=document.createElement('option');o.value=c;o.textContent=flag(c)+' '+n;cs.appendChild(o)}
 cs.value=myC;
 cs.addEventListener('change',()=>{myC=cs.value;store.set('sa_country',myC);sendMe();cs.blur()});
+const CTRLS=['stick','slider','multi'],CTRL_NAMES={stick:'Aim stick',slider:'Slider',multi:'Multi-touch'};
+let ctrl=store.get('sa_controls');if(!CTRLS.includes(ctrl))ctrl='stick';
 // The picker is a real <select> laid invisibly over the country line, so phones open their native list.
-function syncSel(){const on=state=='menu'||state=='join',r=cv.getBoundingClientRect(),k=on+','+r.left+','+r.top+','+r.width+','+H;
+function syncSel(){const on=state=='settings',r=cv.getBoundingClientRect(),k=on+','+r.left+','+r.top+','+r.width+','+H;
  if(k===selKey)return;selKey=k;cs.style.display=on?'block':'none';if(!on)return;
- const sc=r.width/W;Object.assign(cs.style,{left:r.left+(W/2-220)*sc+'px',top:r.top+(oy()+246)*sc+'px',width:440*sc+'px',height:52*sc+'px'})}
+ const sc=r.width/W;Object.assign(cs.style,{left:r.left+(W/2-220)*sc+'px',top:r.top+(oy()+247)*sc+'px',width:440*sc+'px',height:52*sc+'px'})}
 const K={l:0,r:0,t:0},KM={ArrowLeft:'l',KeyA:'l',ArrowRight:'r',KeyD:'r',ControlLeft:'t',ControlRight:'t',Space:'t',ArrowUp:'t',KeyW:'t'};
 const G=.03,WW=2016,HH=2016,WD=4032,MW=150;let GD=1;
-let msel=0,WRAP=false,WE=null,dSg=null,state='menu',mode='bot',map=0,mask,Mt,WP,RK,ED,RKm,pads=[],need=7,circ,fields,P1,P2,parts=[],wins=[0,0],msg='',msg2='',camx=0,camy=0,tm=0,shake=0;
-addEventListener('keydown',e=>{const k=KM[e.code];if(k){K[k]=1;e.preventDefault()}
+let msel=0,WRAP=false,WE=null,dSg=null,state='menu',overlay=null,omSel=0,mode='bot',map=0,mask,Mt,WP,RK,ED,RKm,pads=[],need=7,circ,fields,P1,P2,parts=[],wins=[0,0],msg='',msg2='',camx=0,camy=0,tm=0,shake=0;
+addEventListener('keydown',e=>{
+ if(overlay){
+  if(e.code=='Escape'){e.preventDefault();if(overlay=='main')closeOverlay();else{overlay='main';omSel=0}return}
+  const n=overlay=='main'?overlayMainOpts().length:overlay=='controls'?4:NAMES.length;
+  if(e.code=='ArrowUp'||e.code=='ArrowDown'||e.code=='ArrowLeft'||e.code=='ArrowRight'){
+   e.preventDefault();
+   if(overlay=='maps'){
+    const cols=overlayBox().cols,last=MAP_ORDER.length;
+    if(e.code=='ArrowLeft'){if(omSel<last)omSel=(omSel-1+last)%last}
+    else if(e.code=='ArrowRight'){if(omSel<last)omSel=(omSel+1)%last}
+    else if(e.code=='ArrowUp'){if(omSel===last)omSel=last-1;else if(omSel-cols>=0)omSel-=cols}
+    else if(omSel<last)omSel=omSel+cols<last?omSel+cols:last;
+   }else omSel=(omSel+(e.code=='ArrowUp'||e.code=='ArrowLeft'?n-1:1))%n;
+   return;
+  }
+  if(e.code=='Enter'){e.preventDefault();activateOverlay();return}
+  return;
+ }
+ if(e.code=='Escape'){
+  if(state=='settings'){state='menu';msel=3}
+  else if(state=='play'||state=='over')openOverlay();
+  else if(state=='join')back();
+  else leave();
+  return;
+ }
+ const k=KM[e.code];if(k&&(state=='play'||state=='over')){K[k]=1;e.preventDefault()}
  if(e.code=='F2'&&(state=='play'||state=='over')&&!mp){e.preventDefault();newRound(map);state='play';cd=180}
- if(state=='menu'&&(e.code=='ArrowUp'||e.code=='ArrowDown')){e.preventDefault();msel=(msel+(e.code=='ArrowUp'?2:1))%3}// pick a game mode, Enter starts it
- if(e.code=='Escape')leave();
+ if(state=='menu'&&(e.code=='ArrowUp'||e.code=='ArrowDown')){e.preventDefault();msel=(msel+(e.code=='ArrowUp'?3:1))%4}// pick a mode, Enter starts it
  if(e.code=='KeyF'&&e.target!==cs)toggleFS();
  if(e.code=='Enter')click()});
 addEventListener('keyup',e=>{const k=KM[e.code];if(k)K[k]=0});
@@ -147,9 +193,80 @@ function aimDist(x,y){const[ax,ay]=aimBase();return Math.hypot(x-ax,y-ay)}
 function aimDir(a){const[ax,ay]=aimBase(),dx=aim.x-ax,dy=aim.y-ay,d=Math.hypot(dx,dy);if(d<=AIM_DEAD)return{d,e:0,aligned:false};const want=Math.atan2(dy,dx),e=Math.atan2(Math.sin(want-a),Math.cos(want-a));return{d,e,aligned:Math.abs(e)<=AIM_FIRE}}
 function aimUpdate(e){if(!aim||e.pointerId!==aim.id)return;const[x,y]=cpos(e);aim.x=x;aim.y=y;const d=aimDist(x,y);aim.thrust=aim.thrust?d>AIM_R*.85:d>AIM_R}
 function aimEnd(id){if(!aim||id!==aim.id)return;aim=null;aimSilence=performance.now()+300}
+// Slider controls: the original row of buttons below the canvas.
+const TK={l:0,r:0,t:0},fingers=new Map(),cells=[...padEl.children];
+function cellAt(x,y){const r=padEl.getBoundingClientRect();if(x<r.left-30||x>r.right+30||y<r.top-30||y>r.bottom+30)return null;
+ let best=null,bd=1e9;for(const c of cells){const b=c.getBoundingClientRect(),d=Math.max(b.left-x,0,x-b.right)+Math.max(b.top-y,0,y-b.bottom);if(d<bd){bd=d;best=c}}return best}
+function padSync(){TK.l=TK.r=TK.t=0;for(const c of cells)c.classList.remove('on');
+ for(const c of fingers.values())if(c){const k=c.dataset.k;if(k.includes('l'))TK.l=1;if(k.includes('r'))TK.r=1;if(k.includes('t'))TK.t=1;c.classList.add('on')}}
+padEl.addEventListener('pointerdown',e=>{if(!(TOUCH&&ctrl==='slider'&&!overlay&&(state=='play'||state=='over')))return;
+ e.preventDefault();try{padEl.setPointerCapture(e.pointerId)}catch(x){}fingers.set(e.pointerId,cellAt(e.clientX,e.clientY));padSync()});
+padEl.addEventListener('pointermove',e=>{if(!fingers.has(e.pointerId))return;const c=cellAt(e.clientX,e.clientY);
+ if(c!==fingers.get(e.pointerId)){fingers.set(e.pointerId,c);padSync()}});
+for(const t of['pointerup','pointercancel','lostpointercapture'])padEl.addEventListener(t,e=>{if(fingers.delete(e.pointerId))padSync()});
+// Multi-touch controls: big thrust button for the left thumb, two turn buttons for the right thumb.
+const MT={l:0,r:0,t:0},mFingers=new Map(),mBtn={t:document.getElementById('mthrust'),l:document.getElementById('mleft'),r:document.getElementById('mright')};
+function mSync(){MT.l=MT.r=MT.t=0;for(const key of mFingers.values())MT[key]++;for(const key of['t','l','r'])mBtn[key].classList.toggle('on',MT[key]>0)}
+for(const key of['t','l','r']){const el=mBtn[key];
+ el.addEventListener('pointerdown',e=>{if(!(TOUCH&&ctrl==='multi'&&!overlay&&(state=='play'||state=='over')))return;
+  e.preventDefault();try{el.setPointerCapture(e.pointerId)}catch(x){}mFingers.set(e.pointerId,key);mSync()});
+ for(const t of['pointerup','pointercancel','lostpointercapture'])el.addEventListener(t,e=>{if(mFingers.delete(e.pointerId))mSync()})}
+function clearInputs(){
+ aim=null;aimSilence=0;for(const k in K)K[k]=0;
+ TK.l=TK.r=TK.t=0;fingers.clear();cells.forEach(c=>c.classList.remove('on'));
+ MT.l=MT.r=MT.t=0;mFingers.clear();for(const k in mBtn)mBtn[k].classList.remove('on');
+}
+function syncControlDOM(){
+ padEl.style.display=TOUCH&&ctrl==='slider'?'grid':'none';
+ padEl.style.visibility=overlay?'hidden':'visible';
+}
+function setCtrl(c){if(!CTRLS.includes(c))return;ctrl=c;store.set('sa_controls',ctrl);clearInputs();syncControlDOM();refit()}
+syncControlDOM();if(ctrl==='slider')refit();
+function openOverlay(){if(state!='play'&&state!='over')return;overlay='main';omSel=0;menuArm=0;clearInputs();multiEl.style.display='none';syncControlDOM()}
+function closeOverlay(){if(!overlay)return;overlay=null;omSel=0;menuArm=0;clearInputs();syncControlDOM()}
+function overlayBox(){
+ if(overlay=='maps'){
+  const bw=Math.min(W-40,720),cols=Math.max(2,Math.min(4,Math.floor((bw-40)/170))),rows=Math.ceil(NAMES.length/cols),bh=Math.min(H-24,104+rows*34+34);
+  return{x:(W-bw)/2,y:Math.max(12,(H-bh)/2),w:bw,h:bh,cols,rows};
+ }
+ const bw=Math.min(W-40,440),bh=overlay=='controls'?330:310;
+ return{x:(W-bw)/2,y:(H-bh)/2,w:bw,h:bh};
+}
+const overlayMainOpts=()=>TOUCH?['Change Map','Change Controls','Exit to Main Menu']:['Change Map','Exit to Main Menu'];
+function ctrlLayout(y){const cw=Math.min(150,(W-80)/3);return{x:W/2-cw*1.5,y,cw,h:48}}
+function ctrlHit(mx,my,L){for(let i=0;i<3;i++){const x=L.x+i*L.cw;if(mx>=x+3&&mx<x+L.cw-3&&my>=L.y&&my<L.y+L.h)return i}return -1}
+function changeMap(i){
+ if(!Number.isInteger(i)||i<0||i>=MAPS.length)return;
+ if(mp){send({t:'map',i});closeOverlay();return}
+ newRound(i);state='play';cd=180;closeOverlay();
+}
+function activateOverlay(){
+ if(overlay=='main'){
+  const act=overlayMainOpts()[omSel];
+  if(act=='Change Map'){overlay='maps';omSel=0}else if(act=='Change Controls'){overlay='controls';omSel=0}else leave();
+ }else if(overlay=='controls'){if(omSel<3){setCtrl(CTRLS[omSel]);closeOverlay()}else{overlay='main';omSel=0}}
+ else if(overlay=='maps'){if(omSel===MAP_ORDER.length){overlay='main';omSel=0}else changeMap(MAP_ORDER[omSel])}
+}
+function overlayClick(mx,my){
+ const b=overlayBox();
+ if(mx<b.x||mx>b.x+b.w||my<b.y||my>b.y+b.h){if(overlay=='main')closeOverlay();else{overlay='main';omSel=0}return}
+ if(overlay=='main'){
+  const opts=overlayMainOpts();
+  for(let i=0;i<opts.length;i++)if(my>=b.y+140+i*56-34&&my<b.y+140+i*56+12){
+   if(opts[i]=='Change Map'){overlay='maps';omSel=0}else if(opts[i]=='Change Controls'){overlay='controls';omSel=0}else leave();return}
+ }else if(overlay=='controls'){
+  for(let i=0;i<3;i++)if(my>=b.y+130+i*52-30&&my<b.y+130+i*52+12){setCtrl(CTRLS[i]);closeOverlay();return}
+  if(my>=b.y+b.h-56&&my<=b.y+b.h){overlay='main';omSel=0;return}
+ }else if(overlay=='maps'){
+  if(my>=b.y+b.h-46&&my<=b.y+b.h){overlay='main';omSel=0;return}
+  const x0=b.x+16,y0=b.y+80,cw=(b.w-32)/b.cols,rh=34;
+  for(let k=0;k<MAP_ORDER.length;k++){const col=k%b.cols,row=Math.floor(k/b.cols);
+   if(mx>=x0+col*cw&&mx<x0+(col+1)*cw&&my>=y0+row*rh&&my<y0+(row+1)*rh){changeMap(MAP_ORDER[k]);return}}
+ }
+}
 cv.addEventListener('pointerdown',e=>{
  if(onFSButton(e))return;
- if(state=='play'&&TOUCH&&!onMenuButton(e)){
+ if(state=='play'&&TOUCH&&!overlay&&ctrl==='stick'&&!onMenuButton(e)){
   e.preventDefault();
   if(aim)return;
   const[x,y]=cpos(e);aim={id:e.pointerId,x,y,thrust:aimDist(x,y)>AIM_R,lift:0};
@@ -160,20 +277,26 @@ cv.addEventListener('pointerdown',e=>{
 });
 cv.addEventListener('pointermove',e=>{if(aim&&e.pointerId===aim.id){e.preventDefault();aimUpdate(e)}});
 for(const t of['pointerup','pointercancel','lostpointercapture'])cv.addEventListener(t,e=>aimEnd(e.pointerId));
-addEventListener('blur',()=>{aim=null});
+addEventListener('blur',()=>{clearInputs()});
 addEventListener('contextmenu',e=>e.preventDefault());
 function click(e){
  if(onFSButton(e))return;// handled by the click listener
- if(onMenuButton(e)){if(menuArm>performance.now())leave();else menuArm=performance.now()+2500;return}
+ if(onMenuButton(e)){if(menuArm>performance.now())openOverlay();else menuArm=performance.now()+2500;return}
  menuArm=0;// any other tap cancels it
- const r=cv.getBoundingClientRect(),y=(e&&e.clientY!=null?(e.clientY-r.top)/r.height*H:-1)-oy();
- if(state=='menu'){const i=!e?msel:y>=318&&y<383?0:y>=383&&y<448?1:y>=448&&y<513?2:-1;// Enter: the highlighted mode
-  if(i==0)solo('bot');else if(i==1)solo('time');else if(i==2)startMP(Math.random().toString(36).slice(2,7).toUpperCase(),true)}
+ const has=e&&e.clientX!=null,r=cv.getBoundingClientRect(),y=(has?(e.clientY-r.top)/r.height*H:-1)-oy(),[mx,my]=has?cpos(e):[-1,-1];
+ if(overlay){if(has)overlayClick(mx,my);return}
+ if(state=='menu'){const i=!e?msel:y>=294&&y<346?0:y>=354&&y<406?1:y>=414&&y<466?2:y>=474&&y<526?3:-1;
+  if(i==0)solo('bot');else if(i==1)solo('time');else if(i==2)startMP(Math.random().toString(36).slice(2,7).toUpperCase(),true);else if(i==3){state='settings';selKey=''}}
+ else if(state=='settings'){
+  if(TOUCH){const i=ctrlHit(mx,my,ctrlLayout(oy()+360));if(i>=0){setCtrl(CTRLS[i]);return}}
+  if(y>=470&&y<530){state='menu';msel=3}
+ }
  else if(state=='join'){if(!e||y>=330&&y<410)startMP(room);else if(y>=520)back()}
  else if(state=='over'){if(mp)send({t:'next',rid:mp.rid});else{newRound(nextMap());state='play';cd=180}}
  else if(state=='lobby'){if(y+oy()>H-140)leave();else if(!mp)return;
   else if(mp.open&&mp.n>=2){if(!mp.me)send({t:'start'})}// your friend is here: start the race
   else if(mp.open)share();else if(mp.closed&&!mp.full)startMP(room)}}
+
 function solo(m){leave();mode=m;wins=[0,0];newRound(nextMap());state='play';cd=180}
 // Solo maps come in a shuffled order: a random first map, then none again until you've flown them all, and never
 // the same map twice in a row. (Online, the room picks the maps the same way, so both players get the same one.)
@@ -226,7 +349,7 @@ function edgePath(loops){const P=new Path2D();for(const l of loops){const n=l.le
   if(x1==x2&&(x1==0||x1==WW)||y1==y2&&y1==0)continue;P.moveTo(x1,y1);P.lineTo(x2,y2)}}return P}
 function wallPath(loops){const P=new Path2D();for(const l of loops){P.moveTo(l[0],l[1]);for(let i=2;i<l.length;i+=2)P.lineTo(l[i],l[i+1]);P.closePath()}return P}
 function newRound(n){
- map=n;parts=[];shake=0;tm=0;aim=null;const m=MAPS[n],h=m[0],sat=m[1],r=rng(m[4].seed),seeds=[];// each map's own fixed seed, so its random details never depend on where it sits in MAPS
+ map=n;parts=[];shake=0;tm=0;aim=null;overlay=null;omSel=0;const m=MAPS[n],h=m[0],sat=m[1],r=rng(m[4].seed),seeds=[];// each map's own fixed seed, so its random details never depend on where it sits in MAPS
  const mc=document.createElement('canvas');mc.width=WW;mc.height=HH;const q=mc.getContext('2d',{willReadFrequently:true});
  q.fillStyle='#000';q.fillRect(0,0,WW,HH);q.strokeStyle='#fff';q.lineCap='square';q.lineJoin='miter';q.miterLimit=2;
  const fl=c=>{q.fillStyle=c?'#fff':'#000'},
@@ -382,17 +505,22 @@ const fmt=f=>{const s=f/60;return Math.floor(s/60)+':'+(s%60).toFixed(1).padStar
 // Best times are saved under the map's name. Older versions saved them under its position in the list: move those over once.
 if(!store.get('sa_best_byname')){NAMES.forEach((n,i)=>{const v=store.get('sa_best_'+i);if(v&&!store.get('sa_best_'+n))store.set('sa_best_'+n,v);try{localStorage.removeItem('sa_best_'+i)}catch(e){}});store.set('sa_best_byname','1')}
 function update(){
+ if(overlay&&mode!='online')return;
  if(shake>0)shake--;
  for(const p of parts){p.x+=p.vx;p.y+=p.vy;if(p.dr&&!p.hold){p.vx*=p.dr;p.vy*=p.dr}if(p.mx!=null){p.my+=GD*G;p.x+=p.mx;p.y+=p.my;if(!p.hold){p.mx*=.997;p.my*=.997}}if(!p.hold)p.l--}parts=parts.filter(p=>p.hold||p.l>0);
- if(state!='play')aim=null;
+ if(state!='play'||overlay||ctrl!=='stick')aim=null;
  if(state!='play'&&state!='over')return;
  if(cd>0){cd--;return}
  // Once a round is over, ships fly on as if nobody touched the controls (they may well crash).
  const live=state=='play',turn=live||state=='over';
  let sl=0,sr=0,st=0;
- if(live&&aim){const{d,e,aligned}=aimDir(P1.a);
-  if(d>AIM_DEAD){sl=e<-.05?1:0;sr=e>.05?1:0}
-  if(aim.thrust){if(P1.land)aim.lift=AIM_LIFT;if(aim.lift>0){st=1;aim.lift--}else st=aligned?1:0}else aim.lift=0}
+ if(TOUCH&&!overlay){
+  if(live&&ctrl==='stick'&&aim){const{d,e,aligned}=aimDir(P1.a);
+   if(d>AIM_DEAD){sl=e<-.05?1:0;sr=e>.05?1:0}
+   if(aim.thrust){if(P1.land)aim.lift=AIM_LIFT;if(aim.lift>0){st=1;aim.lift--}else st=aligned?1:0}else aim.lift=0}
+  else if(ctrl==='slider'){sl=TK.l;sr=TK.r;st=TK.t}
+  else if(ctrl==='multi'){sl=MT.l?1:0;sr=MT.r?1:0;st=MT.t?1:0}
+ }
  const tl=turn?K.l|sl:0,tr=turn?K.r|sr:0,tt=live?K.t|st:0;// after the race: still turning, no thrust
  step(P1,tl,tr,tt);
  if(mode=='online'){P2.tx+=P2.vx;P2.ty+=P2.vy;
@@ -416,7 +544,7 @@ function shipDraw(s){if(s.dead)return;g.save();g.translate(sx(s.x),s.y-camy);g.r
 // Big text (24px and up) in the arcade face, a little smaller since it runs wide; small text stays in Georgia.
 function txt(t,x,y,sz,col,al){g.font=sz>=24?`${Math.round(sz*.82)}px Audiowide,Georgia,serif`:`italic ${sz}px Georgia,serif`;g.fillStyle=col;g.textAlign=al||'center';g.fillText(t,x,y)}
 function drawAim(){
- if(!TOUCH||(state!='play'&&state!='over'))return;
+ if(!TOUCH||ctrl!=='stick'||overlay||(state!='play'&&state!='over'))return;
  const[ax,ay]=aimBase(),active=!!aim;
  let dx=0,dy=0,d=0,thrust=false;
  if(active){dx=aim.x-ax;dy=aim.y-ay;d=Math.hypot(dx,dy);thrust=aim.thrust&&(aim.lift>0||aimDir(P1.a).aligned)}
@@ -431,8 +559,47 @@ function drawAim(){
  g.globalAlpha=active?.95:.5;g.beginPath();g.arc(ax+ux*shown,ay+uy*shown,thrust?9:7,0,6.283);g.fill();
  g.restore();
 }
+function controlHint(){
+ return !TOUCH?'Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · Esc menu · F fullscreen':
+  ctrl==='slider'?'Slide along the buttons · the striped bands turn and thrust at once':
+  ctrl==='multi'?'Left thumb thrusts · right thumb turns · land gently, upright':
+  'Touch to aim · outside the ring thrusts · land gently, thumb up';
+}
+function drawOverlay(){
+ const b=overlayBox();
+ g.save();g.fillStyle='rgba(0,0,0,.62)';g.fillRect(0,0,W,H);
+ g.fillStyle='#0b0b14';g.strokeStyle='#556';g.lineWidth=2;g.beginPath();g.roundRect(b.x,b.y,b.w,b.h,16);g.fill();g.stroke();
+ const frame=(y,h,col)=>{const fw=Math.min(480,b.w-28);g.save();g.strokeStyle=col;g.globalAlpha=.7;g.lineWidth=2;g.beginPath();g.roundRect(W/2-fw/2,y,fw,h,12);g.stroke();g.restore()};
+ if(overlay=='main'){
+  txt(state=='play'&&mode!='online'?'Paused':'Menu',W/2,b.y+56,34,'#b9bdff');
+  const opts=overlayMainOpts();
+  opts.forEach((s,i)=>{const y=b.y+140+i*56,exit=s=='Exit to Main Menu',col=exit?'#ff8a8a':omSel===i?'#7dff9a':'#cfd2ff';
+   if(omSel===i)frame(y-36,52,exit?'#ff8a8a':'#7dff9a');
+   txt(s,W/2,y,26,col)});
+  txt('Tap outside or press Esc to resume',W/2,b.y+b.h-22,14,'#8f93c8');
+ }else if(overlay=='controls'){
+  txt('Change Controls',W/2,b.y+56,30,'#b9bdff');
+  CTRLS.forEach((id,i)=>{const y=b.y+130+i*52,cur=ctrl===id;
+   if(omSel===i)frame(y-31,44,'#7dff9a');
+   txt((cur?'● ':'○ ')+CTRL_NAMES[id],W/2,y,24,omSel===i||cur?'#7dff9a':'#cfd2ff')});
+  if(omSel===3)frame(b.y+b.h-65,44,'#7dff9a');
+  txt('Back',W/2,b.y+b.h-34,22,omSel===3?'#7dff9a':'#cfd2ff');
+ }else if(overlay=='maps'){
+  txt('Change Map',W/2,b.y+48,30,'#b9bdff');
+  const x0=b.x+16,y0=b.y+80,cw=(b.w-32)/b.cols,rh=34;
+  MAP_ORDER.forEach((mi,k)=>{const col=k%b.cols,row=Math.floor(k/b.cols),x=x0+col*cw,y=y0+row*rh+24;
+   if(omSel===k||map===mi){g.fillStyle=omSel===k?'rgba(255,220,60,.15)':'rgba(125,255,154,.12)';g.fillRect(x+2,y-20,cw-4,28)}
+   if(omSel===k){g.save();g.strokeStyle='#ffdc3c';g.globalAlpha=.7;g.lineWidth=2;g.beginPath();g.roundRect(x+2,y-21,cw-6,30,8);g.stroke();g.restore()}
+   txt(NAMES[mi],x+6,y,15,omSel===k?'#ffdc3c':map===mi?'#7dff9a':'#cfd2ff','left')});
+  if(omSel===MAP_ORDER.length)frame(b.y+b.h-47,44,'#7dff9a');
+  txt('Back',W/2,b.y+b.h-16,20,omSel===MAP_ORDER.length?'#7dff9a':'#cfd2ff');
+ }
+ g.restore();
+}
 function draw(){
- syncSel();if(tg)tgSync();g.setTransform(S,0,0,S,0,0);g.globalAlpha=1;g.fillStyle='#000';g.fillRect(0,0,W,H);const o=oy();
+ syncSel();if(tg)tgSync();if(TOUCH&&ctrl==='slider')padEl.style.visibility=overlay?'hidden':'visible';
+ multiEl.style.display=TOUCH&&ctrl==='multi'&&!overlay&&(state=='play'||state=='over')?'block':'none';
+ g.setTransform(S,0,0,S,0,0);g.globalAlpha=1;g.fillStyle='#000';g.fillRect(0,0,W,H);const o=oy();
  if(state=='lobby'){txt('Play a friend',W/2,o+200,40,'#b79bff');
   if(mp&&mp.open&&mp.n>=2){if(!mp.me){txt((oppN||'Your friend')+' is here!',W/2,o+300,36,'#7dff9a');txt('Tap to start the race',W/2,o+370,26,'#ffdc3c')}
    else txt('Waiting for '+(oppN||'your friend')+' to start the race…',W/2,o+300,20,'#cfd2ff')}
@@ -440,15 +607,30 @@ function draw(){
    if(mp&&mp.open)txt('Tap to share the invite link',W/2,o+405,22,'#ffdc3c');else if(mp&&mp.closed&&!mp.full)txt('Tap to reconnect',W/2,o+405,22,'#ffdc3c');
    if(mp&&mp.open&&mp.tgok&&tgWrite!==false)txt('We\u2019ll message you in Telegram when your friend joins',W/2,o+445,16,'#8f93c8')}
   txt('Tap down here to leave',W/2,H-60,16,'#8f93c8');fsIcon();return}
- if(state=='menu'||state=='join'){
+ if(state=='join'){
   txt('Space Ace',W/2,o+150,64,'#b9bdff');
-  txt('your country · tap to change',W/2,o+248,15,'#8f93c8');txt(flag(myC)+' '+cname(myC)+' ▾',W/2,o+284,26,'#ffdc3c');
-  if(state=='join'){txt('You\u2019re invited to room '+room,W/2,o+200,22,'#cfd2ff');txt('▶ Join the race',W/2,o+378,32,'#7dff9a');txt('or go to the menu',W/2,o+560,16,'#8f93c8');fsIcon();return}
-  txt('fly the caves · catch the circles',W/2,o+192,17,'#8f93c8');
-  // with a keyboard, a box shows which mode Enter starts (↑ ↓ move it)
-  if(!TOUCH){g.strokeStyle=['#7dff9a','#ffb347','#b79bff'][msel];g.globalAlpha=.7;g.lineWidth=2;g.beginPath();g.roundRect(W/2-240,o+322+msel*65,480,52,12);g.stroke();g.globalAlpha=1}
-  txt('▶ Race the bot',W/2,o+358,26,'#7dff9a');txt('⏱ Time trial: catch every circle',W/2,o+423,26,'#ffb347');txt('◆ Play a friend online',W/2,o+488,26,'#b79bff');
-  txt(TOUCH?'Touch to aim · outside the ring thrusts · land gently, thumb up':'Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · Esc menu · F fullscreen',W/2,o+548,16,'#8f93c8');txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,o+575,16,'#ffdc3c');fsIcon();return}
+  txt('You\u2019re invited to room '+room,W/2,o+230,22,'#cfd2ff');
+  txt('▶ Join the race',W/2,o+378,32,'#7dff9a');txt('or go to the menu',W/2,o+560,16,'#8f93c8');fsIcon();return}
+ if(state=='settings'){
+  txt('Settings',W/2,o+150,56,'#b9bdff');
+  txt('Country',W/2,o+232,15,'#8f93c8');txt(flag(myC)+' '+cname(myC)+' ▾',W/2,o+282,26,'#ffdc3c');
+  if(TOUCH){
+   txt('Controls',W/2,o+342,15,'#8f93c8');
+   const L=ctrlLayout(o+360);
+   CTRLS.forEach((id,i)=>{const x=L.x+i*L.cw,sel=ctrl===id;
+    g.strokeStyle=sel?'#7dff9a':'#556';g.fillStyle=sel?'rgba(125,255,154,.12)':'rgba(22,22,40,.6)';g.lineWidth=sel?2.5:1.5;
+    g.beginPath();g.roundRect(x+3,L.y,L.cw-6,L.h,12);g.fill();g.stroke();
+    txt(CTRL_NAMES[id],x+L.cw/2,L.y+31,18,sel?'#7dff9a':'#cfd2ff')});
+  }
+  txt('Back',W/2,o+500,26,'#cfd2ff');
+  txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,o+560,16,'#ffdc3c');fsIcon();return}
+ if(state=='menu'){
+  txt('Space Ace',W/2,o+150,64,'#b9bdff');
+  txt('fly the caves · catch the circles',W/2,o+198,17,'#8f93c8');
+  const cols=['#7dff9a','#ffb347','#b79bff','#cfd2ff'],opts=['▶ Race the bot','⏱ Time trial: catch every circle','◆ Play a friend online','⚙ Settings'];
+  if(!TOUCH){g.strokeStyle=cols[msel];g.globalAlpha=.7;g.lineWidth=2;g.beginPath();g.roundRect(W/2-240,o+330+msel*60-36,480,52,12);g.stroke();g.globalAlpha=1}
+  opts.forEach((s,i)=>txt(s,W/2,o+330+i*60,26,cols[i]));
+  txt(controlHint(),W/2,o+552,16,'#8f93c8');txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,o+576,16,'#ffdc3c');fsIcon();return}
  const sj=shake*.7;
  camx=(P1.dead&&P1.gx!=null?P1.gx+P1.cox:camX(P1.x))+(Math.random()-.5)*sj;camy=(P1.dead&&P1.gy!=null?P1.gy+P1.coy:camY(P1.y))+(Math.random()-.5)*sj;
  g.save();g.translate(-camx,-camy);g.fillStyle=RK;g.fillRect(camx,camy,W,H);g.scale(2,2);
@@ -476,12 +658,12 @@ function draw(){
  if(state=='over'){txt(msg,W/2,H/2-14,mode=='time'?44:56,'#7dff9a');if(msg2)txt(msg2,W/2,H/2+24,22,'#ffdc3c');txt('Tap or press Enter for the next map',W/2,H/2+(msg2?60:34),20,'#cfd2ff')}
  else if(P1.dead)txt('Crashed!',W/2,H/2+90,44,'#ff8a8a');
  if(cd>0){txt(Math.ceil(cd/60),W/2,H/2-40,96,'#ffdc3c');txt(NAMES[map],W/2,H/2-150,30,'#cfd2ff')}
- drawAim();menuIcon();fsIcon()}
+ drawAim();menuIcon();fsIcon();if(overlay)drawOverlay()}
 let mp=null,tick=0,cd=0,oppC=null,oppN='',room='',lmsg='';
 const send=o=>{if(mp&&mp.open)mp.ws.send(JSON.stringify(o))},sendMe=()=>send({t:'me',c:myC,n:tgName}),// country, and first name in Telegram
  sendTg=()=>{if(tg&&tg.initData)send({t:'tg',d:tg.initData})},// Telegram's signed launch data, so the bot can message you
  baseTitle=document.title;
-function leave(){if(mp){try{mp.ws.close()}catch(e){}}mp=null;oppC=null;oppN='';cd=0;menuArm=0;aim=null;state='menu';document.title=baseTitle}
+function leave(){if(mp){try{mp.ws.close()}catch(e){}}mp=null;oppC=null;oppN='';cd=0;menuArm=0;overlay=null;omSel=0;clearInputs();syncControlDOM();state='menu';document.title=baseTitle}
 function share(){const u=location.origin+location.pathname+'?r='+room;
  if(tg){try{const l=TG_BOT?`https://t.me/${TG_BOT}?startapp=${room}`:u;// Telegram's chat picker
   tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(l)+'&text='+encodeURIComponent('Race me in Space Ace! Room '+room))}catch(e){}}
@@ -495,7 +677,7 @@ function startMP(code,host){leave();room=code;mode='online';wins=[0,0];state='lo
  ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}if(mp&&mp.ws==ws)net(m)};
  ws.onclose=e=>{if(!mp||mp.ws!=ws)return;mp.open=0;mp.closed=1;document.title=baseTitle;
   if(e.code==4000){mp.full=1;lmsg='You opened this race somewhere else.'}// the same player connected again elsewhere
-  if(state!='menu'){state='lobby';if(!mp.full)lmsg='Connection lost.'}}}
+  if(state!='menu'){state='lobby';overlay=null;omSel=0;clearInputs();if(!mp.full)lmsg='Connection lost.'}}}
 // Back in the app with the connection gone (the phone slept, or Telegram was in the background): reconnect.
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible'&&state=='lobby'&&mp&&mp.closed&&!mp.full)startMP(room)});
 function net(m){
@@ -505,7 +687,7 @@ function net(m){
  else if(m.t=='me'){if(/^[A-Z]{2}$/.test(m.c))oppC=m.c;oppN=clean(m.n)}
  else if(m.t=='tgok')mp.tgok=1;// the server checked your Telegram identity and can message you
  else if(m.t=='peer'){mp.n=m.n;mp.me=!!m.me;document.title=m.n>=2&&!m.me?'▶ Your friend is here · '+baseTitle:baseTitle;
-  if(m.n<2){oppC=null;oppN='';if(state!='menu'){state='lobby';lmsg='Waiting for your friend…'}}}
+  if(m.n<2){oppC=null;oppN='';if(state!='menu'){state='lobby';overlay=null;omSel=0;clearInputs();lmsg='Waiting for your friend…'}}}
  else if(m.t=='go'){mp.rid=m.rid;document.title=baseTitle;newRound((m.map>>>0)%MAPS.length);P2.tx=P2.x;P2.ty=P2.y;P2.th=0;cd=180;state='play'}
  else if(m.t=='took'){const c=circ&&circ[m.i];if(c&&!c.t){c.t=1;const w=m.p==mp.slot?P1:P2;w.n++;pop(c,w.col)}}
  else if(m.t=='s'&&(state=='play'||state=='over')){P2.tx=f(m.x);P2.ty=f(m.y);P2.vx=f(m.vx);P2.vy=f(m.vy);P2.a=f(m.a);P2.th=m.th?1:0;
