@@ -568,7 +568,7 @@ function mSync() {
 for (const key of ["t", "l", "r"]) {
   const el = mZone[key];
   el.addEventListener("pointerdown", (e) => {
-    if (!(TOUCH && ctrl === "multi" && !overlay && state == "play")) return;
+    if (!(TOUCH && ctrl === "multi" && !overlay && (state == "play" || state == "over"))) return;
     if (onFSButton(e)) {
       e.preventDefault();
       toggleFS();
@@ -1580,11 +1580,11 @@ function update() {
     } else if (ctrl === "slider") {
       sl = TK.l;
       sr = TK.r;
-      st = TK.t;
+      st = live ? TK.t : 0;
     } else if (ctrl === "multi") {
       sl = MT.l ? 1 : 0;
       sr = MT.r ? 1 : 0;
-      st = MT.t ? 1 : 0;
+      st = live ? (MT.t ? 1 : 0) : 0;
     }
   }
   const tl = turn ? K.l | sl : 0,
