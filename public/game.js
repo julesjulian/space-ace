@@ -412,8 +412,23 @@ const menuSceneInit = () => {
       }
     }
   }
-  menuPhysics = createPhysics({ mask, pads: [], options: { wrap: true, inv: false }, onThrust: thrustFx });
-  menuShip = menuPhysics.spawn({ x: 1000, py: 600, hw: 0, air: true }, "#7dff9a");
+  // The menu uses the real physics engine, but its x position is kept in the visible
+  // camera window so the independent pan can never lose the ship.
+  menuPhysics = createPhysics({
+    mask,
+    pads: [],
+    options: { wrap: true, inv: false },
+    onThrust: (s, l, r) => {
+      const x = s.x, y = s.y;
+      s.x = menuShip.sx;
+      s.y = s.y / 2;
+      thrustFx(s, l, r);
+      s.x = x;
+      s.y = y;
+    },
+  });
+  menuShip = menuPhysics.spawn({ x: 200, py: 600, hw: 0, air: true }, "#7dff9a");
+  menuShip.sx = 120;
   menuShip.target = 0;
 };
 function menuMod(x, m) { return ((x % m) + m) % m; }
@@ -422,62 +437,107 @@ function menuCopyNear(x, cam, m) {
   d = menuMod(d + m / 2, m) - m / 2;
   return cam + d;
 }
+function menuScreenX(x) {
+  return W / 2 + (menuMod(x - menuCam + 1008, 2016) - 1008);
+}
+function menuBoomAtScreen(ship) {
+  const x = ship.x, y = ship.y;
+  ship.x = ship.sx;
+  ship.y = ship.y / 2;
+  boom(ship);
+  ship.x = x;
+  ship.y = y;
+}
 function updateMenuScene() {
   menuSceneInit();
   menuCam = menuMod(menuCam + 0.72, 2016);
   const ship = menuShip;
+  if (ship.sx == null) ship.sx = 120;
 
-  if (ship.target == null) ship.target = 0;
-  let c = menuCircles[ship.target];
-  let tx = menuCopyNear(c.x * 2, ship.x, WD) - ship.x,
-    ty = c.y * 2 - ship.y;
-
-  // Physics coordinates are doubled; convert rocks into that same space.
+  let targetX = W / 2,
+    targetY = H / 2,
+    bd = Infinity;
+  for (let i = 0; i < menuCircles.length; i++) {
+    const circle = menuCircles[i];
+    if (circle.caught > 0) continue;
+    for (const k of [-1, 0, 1]) {
+      const x = menuScreenX(circle.x + k * 2016);
+      if (x < -20 || x > W + 20) continue;
+      const d = Math.hypot(x - ship.sx, circle.y - ship.y / 2);
+      if (d < bd) {
+        bd = d;
+        targetX = x;
+        targetY = circle.y;
+        ship.target = i;
+      }
+    }
+  }
   for (const [rx, ry, rr] of menuRocks) {
-    const x = menuCopyNear(rx * 2, ship.x, WD),
-      dx = ship.x - x,
-      dy = ship.y - ry * 2,
+    const bx = menuScreenX(rx);
+    const dx = ship.sx - bx,
+      dy = ship.y / 2 - ry,
       d = Math.hypot(dx, dy);
-    if (d < rr * 2 + 110) {
-      const k = (rr * 2 + 110 - d) / (rr * 2 + 110);
-      tx += (dx / (d || 1)) * k * 360;
-      ty += (dy / (d || 1)) * k * 360;
+    if (d < rr + 75) {
+      const k = (rr + 75 - d) / (rr + 75);
+      targetX += (dx / (d || 1)) * k * 180;
+      targetY += (dy / (d || 1)) * k * 180;
     }
   }
 
-  const want = Math.atan2(ty, tx),
+  const dx = targetX - ship.sx,
+    dy = targetY - ship.y / 2,
+    dist = Math.hypot(dx, dy) || 1,
+    wantSpeed = Math.min(2.2, Math.max(0.4, dist * 0.035));
+  let dvx = (dx / dist) * wantSpeed,
+    dvy = (dy / dist) * wantSpeed;
+  if (ship.sx < 70) dvx += (70 - ship.sx) * 0.04;
+  else if (ship.sx > W - 70) dvx -= (ship.sx - (W - 70)) * 0.04;
+
+  const vx = ship.vx / 2,
+    vy = ship.vy / 2,
+    ax = (dvx - vx) * 0.22,
+    ay = (dvy - vy) * 0.22,
+    want = Math.atan2(ay, ax),
     err = Math.atan2(Math.sin(want - ship.a), Math.cos(want - ship.a));
   const l = err < -0.08 ? 1 : 0,
     r = err > 0.08 ? 1 : 0,
-    thrust = Math.abs(err) < 0.75 ? 1 : 0;
+    thrust = Math.abs(err) < 0.6 && Math.hypot(vx, vy) < 2.7 ? 1 : 0;
+
+  // Keep the physics instance centered on the current camera before moving.
+  const camPhys = menuCam * 2;
+  ship.x = camPhys + (ship.sx - W / 2) * 2;
+  ship.y = Math.max(80, Math.min(H * 2 - 80, ship.y));
   const event = menuPhysics.step(ship, l, r, thrust, true);
-  if (event === "crash") {
-    // No respawn teleport: push the ship out of the rock and continue from there.
-    ship.dead = 0;
-    let rx = null, ry = null, rr = 0;
-    for (const rock of menuRocks) {
-      const x = menuCopyNear(rock[0] * 2, ship.x, WD);
-      if (rx == null || Math.hypot(ship.x - x, ship.y - rock[1] * 2) < Math.hypot(ship.x - rx, ship.y - ry)) {
-        rx = x; ry = rock[1] * 2; rr = rock[2] * 2;
-      }
-    }
-    if (rx != null) {
-      const dx = ship.x - rx || 1, dy = ship.y - ry || -1,
-        d = Math.hypot(dx, dy) || 1;
-      ship.x = rx + (dx / d) * (rr + 34);
-      ship.y = ry + (dy / d) * (rr + 34);
-      ship.vx = (dx / d) * 1.1;
-      ship.vy = (dy / d) * 1.1;
-    }
+  const sp = Math.hypot(ship.vx, ship.vy);
+  if (sp > 4.5) {
+    ship.vx *= 4.5 / sp;
+    ship.vy *= 4.5 / sp;
   }
+
+  if (event === "crash") {
+    menuBoomAtScreen(ship);
+    ship.dead = 0;
+    ship.land = 0;
+    ship.vx *= -0.15;
+    ship.vy *= -0.15;
+  }
+
+  ship.sx = Math.max(35, Math.min(W - 35, menuScreenX(ship.x / 2)));
+  ship.y = Math.max(80, Math.min(H * 2 - 80, ship.y));
+  if (ship.sx === 35 || ship.sx === W - 35) ship.vx *= 0.5;
 
   for (let i = 0; i < menuCircles.length; i++) {
     const circle = menuCircles[i];
     if (circle.caught > 0) continue;
-    const cx = menuCopyNear(circle.x * 2, ship.x, WD);
-    if (Math.hypot(cx - ship.x, circle.y * 2 - ship.y) < 52) {
+    let best = null;
+    for (const k of [-1, 0, 1]) {
+      const x = menuScreenX(circle.x + k * 2016);
+      if (x < -20 || x > W + 20) continue;
+      if (!best || Math.abs(x - ship.sx) < Math.abs(best.x - ship.sx)) best = { x, y: circle.y, i };
+    }
+    if (best && Math.hypot(best.x - ship.sx, best.y - ship.y / 2) < 24) {
       circle.caught = 2800;
-      pop({ x: cx, y: circle.y * 2 }, ship.col);
+      pop({ x: best.x, y: best.y }, ship.col);
       ship.target = (i + 1) % menuCircles.length;
     }
   }
@@ -1657,7 +1717,7 @@ function update() {
       }
     }
     if (state == "menu") {
-      p.x = menuMod(p.x, 2016);
+      // Menu effects already live in screen coordinates.
     } else {
       if (TORUS) {
         p.x = ((p.x % WD) + WD) % WD;
@@ -1978,7 +2038,7 @@ function drawMenuScene() {
     }
   }
   const ship = menuShip;
-  const shipX = sx0(ship.x / 2);
+  const shipX = ship.sx;
   g.globalAlpha = 0.9;
   g.save();
   g.translate(shipX, ship.y / 2);
@@ -1991,8 +2051,8 @@ function drawMenuScene() {
   g.stroke();
   g.restore();
   for (const p of parts) {
-    const px = sx0(p.x / 2),
-      py = p.y / 2;
+    const px = p.x,
+      py = p.y;
     g.globalAlpha = p.hold ? 1 : p.l / p.L;
     if (p.ring) {
       g.strokeStyle = p.c;
