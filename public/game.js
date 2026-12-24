@@ -203,8 +203,17 @@ const menuOK = () => TOUCH && !tgV("6.1") && !overlay && (state == "play" || sta
     const r = cv.getBoundingClientRect(),
       x = ((e.clientX - r.left) / r.width) * W,
       y = ((e.clientY - r.top) / r.height) * H,
-      [mx, my] = menuIconPos();
-    return x >= mx - 12 && x <= mx + 42 && y >= my - 12 && y <= my + 42;
+      [mx, my] = menuIconPos(),
+      armed = menuArm > performance.now();
+    if (x >= mx - 12 && x <= mx + 42 && y >= my - 12 && y <= my + 42) return true;
+    if (armed) {
+      g.save();
+      g.font = "18px Georgia,serif";
+      const tw = g.measureText("tap again for the menu").width;
+      g.restore();
+      if (x >= mx + 40 && x <= mx + 40 + tw && y >= my - 1 && y <= my + 26) return true;
+    }
+    return false;
   };
 function menuIcon() {
   if (!menuOK()) return;
