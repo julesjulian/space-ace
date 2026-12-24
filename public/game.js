@@ -392,6 +392,9 @@ let msel = 0,
   menuShip = null,
   menuCircles = null,
   menuRocks = null,
+  menuPhysics = null,
+  menuBot = null,
+  menuNavCirc = null,
   shake = 0;
 const menuSceneInit = () => {
   if (menuShip) return;
@@ -402,7 +405,29 @@ const menuSceneInit = () => {
   menuCircles = [
     [300, 260], [680, 390], [1040, 180], [1450, 350], [1840, 230],
   ].map(([x, y]) => ({ x, y, caught: 0 }));
-  menuShip = { x: 500, y: 300, vx: 0.9, vy: -0.15, a: -0.15, col: "#7dff9a", stuck: 0, lastX: 500, lastY: 300, skip: -1 };
+
+  const mask = new Uint8Array(WW * HH);
+  for (const [rx, ry, rr] of menuRocks) {
+    for (let py = Math.max(0, ry - rr); py < Math.min(HH, ry + rr); py++) {
+      for (let px = Math.max(0, rx - rr); px < Math.min(WW, rx + rr); px++) {
+        if ((px - rx) ** 2 + (py - ry) ** 2 < rr * rr) mask[py * WW + px] = 1;
+      }
+    }
+  }
+  // Reuse the real physics and navigation. The menu instance is completely isolated.
+  menuPhysics = createPhysics({ mask, pads: [], options: { wrap: true }, onThrust: thrustFx });
+  const p0 = { x: 500, py: 300, hw: 0, air: true };
+  menuShip = menuPhysics.spawn(p0, "#7dff9a");
+  const fx = {
+    wrap: true,
+    air: true,
+    circ: menuCircles.map(({ x, y }) => [x / 2, y / 2]),
+  };
+  const rng = (() => { let seed = 73129; return () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296); })();
+  ({ bot: menuBot, circ: menuNavCirc } = createNavigation(menuPhysics, fx, p0, rng));
+  for (let i = 0; i < menuNavCirc.length; i++) {
+    menuNavCirc[i].menuIndex = i;
+  }
 };
 function menuMod(x, m) { return ((x % m) + m) % m; }
 function menuCopyNear(x, cam, m) {
@@ -414,71 +439,27 @@ function updateMenuScene() {
   menuSceneInit();
   menuCam = menuMod(menuCam + 0.72, 2016);
   const ship = menuShip;
-  if (ship.target == null) ship.target = 0;
-  let c = menuCircles[ship.target];
-  let tx = menuCopyNear(c.x, ship.x, 2016),
-    ty = c.y;
+  const [l, r, thrust] = menuBot(ship);
+  menuPhysics.step(ship, l, r, thrust, true);
 
-  // A fixed circle patrol avoids the orbiting behavior of nearest-circle steering.
-  for (const [rx, ry, rr] of menuRocks) {
-    const x = menuCopyNear(rx, ship.x, 2016),
-      dx = ship.x - x,
-      dy = ship.y - ry,
-      d = Math.hypot(dx, dy);
-    if (d < rr + 75) {
-      const k = (rr + 75 - d) / (rr + 75);
-      tx += (dx / (d || 1)) * k * 220;
-      ty += (dy / (d || 1)) * k * 220;
+  for (let i = 0; i < menuNavCirc.length; i++) {
+    const c = menuNavCirc[i];
+    if (c.menuHidden > 0) continue;
+    const cx = menuCopyNear(c.x, ship.x, 2016);
+    if (Math.hypot(cx - ship.x, c.y - ship.y) < 26) {
+      c.t = 1;
+      c.menuHidden = 2800;
+      pop({ x: cx, y: c.y }, ship.col);
+    }
+  }
+  for (const c of menuNavCirc) {
+    if (c.menuHidden > 0) {
+      c.menuHidden--;
+      if (c.menuHidden === 0) c.t = 0;
     }
   }
 
-  const want = Math.atan2(ty - ship.y, tx - ship.x),
-    err = Math.atan2(Math.sin(want - ship.a), Math.cos(want - ship.a));
-  ship.a += Math.max(-0.07, Math.min(0.07, err * 0.22));
-
-  // Keep momentum forward; if aligned, add thrust, making interception smooth rather than orbital.
-  if (Math.abs(err) < 1.35) {
-    ship.vx += Math.cos(ship.a) * 0.105;
-    ship.vy += Math.sin(ship.a) * 0.105;
-    for (let i = 0; i < 2; i++) {
-      const a = ship.a + Math.PI + (i ? 0.18 : -0.18),
-        v = 1.2 + Math.random() * 1.4;
-      parts.push({
-        x: ship.x - Math.cos(ship.a) * 18 - Math.sin(ship.a) * (i ? 8 : -8),
-        y: ship.y - Math.sin(ship.a) * 18 + Math.cos(ship.a) * (i ? 8 : -8),
-        vx: Math.cos(a) * v + ship.vx * 0.3,
-        vy: Math.sin(a) * v + ship.vy * 0.3,
-        l: 18,
-        L: 18,
-        c: ship.col,
-        w: 1.5,
-        hold: 0,
-      });
-    }
-  }
-  ship.vx *= 0.988;
-  ship.vy *= 0.988;
-
-  const speed = Math.hypot(ship.vx, ship.vy);
-  if (speed > 2.2) {
-    ship.vx *= 2.2 / speed;
-    ship.vy *= 2.2 / speed;
-  }
-  ship.x = menuMod(ship.x + ship.vx, 2016);
-  ship.y += ship.vy;
-  if (ship.y < 60) { ship.y = 60; ship.vy = Math.abs(ship.vy) + 0.3; }
-  if (ship.y > H - 60) { ship.y = H - 60; ship.vy = -Math.abs(ship.vy) - 0.3; }
-
-  const cx = menuCopyNear(c.x, ship.x, 2016);
-  if (Math.hypot(cx - ship.x, c.y - ship.y) < 20) {
-    c.caught = 2800;
-    pop({ x: cx, y: c.y }, ship.col);
-    ship.target = (ship.target + 1) % menuCircles.length;
-  }
-  for (const circle of menuCircles) {
-    if (circle.caught > 0) circle.caught--;
-  }
-
+  // Keep the real ship on screen by wrapping it to the nearest copy of the 2016-wide menu pattern.
   let sd = ship.x - menuCam;
   sd = menuMod(sd + W / 2, 2016) - W / 2;
   if (sd < 40) ship.x = menuMod(ship.x + 2016, 2016);
@@ -1968,8 +1949,8 @@ function drawMenuScene() {
   });
   g.strokeStyle = "#dfe6ff";
   g.lineWidth = 1.5;
-  for (const c of menuCircles) {
-    if (c.caught > 0) continue;
+  for (const c of menuNavCirc || []) {
+    if (c.menuHidden > 0) continue;
     for (const k of [-1, 0, 1]) {
       const cx = sx0(c.x + k * period);
       if (cx < -10 || cx > W + 10) continue;
@@ -1987,7 +1968,8 @@ function drawMenuScene() {
   g.strokeStyle = ship.col;
   g.lineWidth = 2.5;
   g.beginPath();
-  g.moveTo(22, 0); g.lineTo(-16, 13); g.lineTo(-8, 0); g.lineTo(-16, -13); g.closePath();
+  HULL.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]));
+  g.closePath();
   g.stroke();
   g.restore();
   for (const p of parts) {
