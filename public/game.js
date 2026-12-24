@@ -375,6 +375,7 @@ let msel = 0,
   wins = [0, 0],
   msg = "",
   msg2 = "",
+  overAt = 0,
   camx = 0,
   camy = 0,
   tm = 0,
@@ -420,6 +421,7 @@ addEventListener("keydown", (e) => {
     }
     return;
   }
+  if (e.repeat && (e.code == "KeyR" || e.code == "Enter")) return;
   if (e.code == "KeyR" && state == "over") {
     e.preventDefault();
     rematchMap();
@@ -683,7 +685,7 @@ function activateOverlay() {
       omSel = 0;
     } else if (act == "Change Controls") {
       overlay = "controls";
-      omSel = 0;
+      omSel = TOUCH ? Math.max(0, CTRLS.indexOf(ctrl)) : 0;
     } else leave();
   } else if (overlay == "controls") {
     if (TOUCH) {
@@ -724,7 +726,7 @@ function overlayClick(mx, my) {
           omSel = 0;
         } else if (opts[i] == "Change Controls") {
           overlay = "controls";
-          omSel = 0;
+          omSel = TOUCH ? Math.max(0, CTRLS.indexOf(ctrl)) : 0;
         } else leave();
         return;
       }
@@ -763,7 +765,16 @@ function overlayClick(mx, my) {
 }
 const SWIPE_MIN = 60,
   TAP_SLOP = 18;
+function endRound(text, extra = "") {
+  state = "over";
+  msg = text;
+  msg2 = extra;
+  overAt = performance.now();
+  clearInputs();
+}
+const resultReady = () => state == "over" && performance.now() >= overAt + 250;
 function advanceMap() {
+  if (!resultReady()) return;
   if (mp) send({ t: "next" });
   else {
     newRound(nextMap());
@@ -772,6 +783,7 @@ function advanceMap() {
   }
 }
 function rematchMap() {
+  if (!resultReady()) return;
   if (mp) send({ t: "map", i: map });
   else {
     newRound(map);
@@ -788,6 +800,7 @@ function swipeEnd(e) {
     dx = x - sw.x0,
     dy = y - sw.y0;
   if (dx <= -SWIPE_MIN && Math.abs(dx) > Math.abs(dy) * 1.15) rematchMap();
+  else if (dx >= SWIPE_MIN && Math.abs(dx) > Math.abs(dy) * 1.15) advanceMap();
   else if (Math.hypot(dx, dy) <= TAP_SLOP) advanceMap();
 }
 cv.addEventListener("pointerdown", (e) => {
@@ -1600,24 +1613,22 @@ function update() {
   if (!live) return;
   if (mode == "time") {
     if (P1.n >= circ.length) {
-      state = "over";
       const b = best();
-      msg = `All ${circ.length} in ${fmt(tm)}`;
+      let extra;
       if (!b || tm < b) {
         store.set("sa_best_" + NAMES[map], tm);
-        msg2 = b ? "New best time!" : "Best time saved";
-      } else msg2 = "Your best: " + fmt(b);
+        extra = b ? "New best time!" : "Best time saved";
+      } else extra = "Your best: " + fmt(b);
+      endRound(`All ${circ.length} in ${fmt(tm)}`, extra);
     }
   } else if (mode == "bot" && (P1.n >= need || P2.n >= need)) {
-    state = "over";
-    msg2 = "";
     if (P1.n > P2.n) {
       wins[0]++;
-      msg = "You Win!";
+      endRound("You Win!");
     } else if (P1.n < P2.n) {
       wins[1]++;
-      msg = "You Lose";
-    } else msg = "Draw";
+      endRound("You Lose");
+    } else endRound("Draw");
   }
 }
 // Where world x lands on screen; on a wraparound map, the copy nearest the view.
@@ -2133,9 +2144,7 @@ function net(m) {
     }
   } else if (m.t == "result") {
     wins = m.wins;
-    state = "over";
-    msg = m.winner === mp.slot ? "You Win!" : "You Lose";
-    msg2 = "";
+    endRound(m.winner === mp.slot ? "You Win!" : "You Lose");
   } else if (m.t == "go") {
     joinAlerts?.clear();
     wins = m.wins;
