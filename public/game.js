@@ -389,6 +389,7 @@ let msel = 0,
   camy = 0,
   tm = 0,
   menuCam = 0,
+  menuCamTotal = 0,
   menuShip = null,
   menuCircles = null,
   menuRocks = null,
@@ -450,7 +451,8 @@ function menuBoomAtScreen(ship) {
 }
 function updateMenuScene() {
   menuSceneInit();
-  menuCam = menuMod(menuCam + 0.72, 2016);
+  menuCamTotal += 0.72;
+  menuCam = menuMod(menuCamTotal, 2016);
   const ship = menuShip;
   if (ship.sx == null) ship.sx = 120;
 
@@ -533,15 +535,25 @@ function updateMenuScene() {
     for (const k of [-1, 0, 1]) {
       const x = menuScreenX(circle.x + k * 2016);
       if (x < -20 || x > W + 20) continue;
-      if (!best || Math.abs(x - ship.sx) < Math.abs(best.x - ship.sx)) best = { x, y: circle.y, i };
+      if (!best || Math.abs(x - ship.sx) < Math.abs(best.x - ship.sx)) best = { x, y: circle.y, i, copy: k };
     }
     if (best && Math.hypot(best.x - ship.sx, best.y - ship.y / 2) < 24) {
-      circle.caught = 2800;
+      circle.caught = 1;
+      circle.caughtCopy = best.copy;
       pop({ x: best.x, y: best.y }, ship.col);
       ship.target = (i + 1) % menuCircles.length;
     }
   }
-  for (const circle of menuCircles) if (circle.caught > 0) circle.caught--;
+  for (const circle of menuCircles) {
+    if (circle.caught <= 0) continue;
+    // Follow the exact copy that was collected; once it leaves the screen, it is
+    // ready to be drawn again on the next pass.
+    const x = W / 2 + circle.x + (circle.caughtCopy || 0) * 2016 - menuCamTotal;
+    if (x < -80 || x > W + 80) {
+      circle.caught = 0;
+      circle.caughtCopy = 0;
+    }
+  }
 }
 addEventListener("keydown", (e) => {
   if (overlay) {
