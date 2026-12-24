@@ -1,6 +1,14 @@
 {
   "name": "space-ace-online",
   "private": true,
-  "scripts": { "dev": "wrangler dev", "deploy": "wrangler deploy", "test": "node --test" },
-  "devDependencies": { "wrangler": "^4.0.0" }
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test",
+    "test:game": "node checks/game.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.62.1",
+    "wrangler": "^4.0.0"
+  }
 }

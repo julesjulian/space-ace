@@ -63,7 +63,7 @@ const MAPS=[],NAMES=[],addMap=(name,m)=>{NAMES.push(name);MAPS.push(m)};
 <script src="maps/galaxy.js"></script>
 <script>
 let W=800,H=600,S=1,mini=null,selKey='',tg=null,tgName='',tgWrite=null;
-const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d'),cs=document.getElementById('cs'),padEl=document.getElementById('pad'),multiEl=document.getElementById('multi'),TOUCH=matchMedia('(any-pointer: coarse)').matches,AIM_R=64,AIM_DEAD=10,AIM_BOTTOM_FRAC=0.2,AIM_FIRE=60*Math.PI/180,AIM_LIFT=20;
+const cv=document.getElementById('c'),g=cv.getContext('2d'),cs=document.getElementById('cs'),padEl=document.getElementById('pad'),multiEl=document.getElementById('multi'),TOUCH=matchMedia('(any-pointer: coarse)').matches,AIM_R=64,AIM_DEAD=10,AIM_BOTTOM_FRAC=0.2,AIM_FIRE=60*Math.PI/180,AIM_LIFT=20;
 let aim=null,aimSilence=0,swipe=null;
 const EXP={count:300,carry:1,minSpeed:0,maxSpeed:4,curve:1.6,trail:2,thin:1.5,thick:2.5,flashSize:46,flashFrames:10};
 const catalog='1.'+MAPS.map(m=>m[4].seed).join('.');
@@ -366,7 +366,13 @@ const nbr=(p,o)=>{
  if(x===0&&dx<0||x===GW-1&&dx>0)return p;
  return p+o;
 };
-const N4=[-1,1,-GW,GW],N8=[-1,1,-GW,GW,-GW-1,-GW+1,GW-1,GW+1];
+let T,GW,GH,N4,N8;
+function navigationGrid(step){
+ T=step;
+ GW=GH=WD/T;
+ N4=[-1,1,-GW,GW];
+ N8=[...N4,-GW-1,-GW+1,GW-1,GW+1];
+}
 function bfs(src,nb=N4){const d=new Int16Array(GW*GH).fill(-1);d[src]=0;const q=[src];
  for(let h=0;h<q.length;h++){const p=q[h];for(const o of nb){const n=nbr(p,o);if(d[n]<0&&!Mt[n]){d[n]=d[p]+1;q.push(n)}}}return d}
 document.fonts&&document.fonts.load('20px Audiowide');// canvas text alone doesn't make the browser fetch a web font
@@ -446,6 +452,8 @@ function newRound(n){
  q.fillStyle='#000';q.fillRect(0,0,WW,HH);q.fillStyle='#fff';q.fill(WP,'evenodd');
  dt=q.getImageData(0,0,WW,HH).data;for(let i=0;i<mask.length;i++)mask[i]=dt[i*4]<128?1:0;
  if(fx.mirror)for(let y=0;y<HH;y++)for(let x=0;x<1000;x++)mask[y*WW+1999-x]=mask[y*WW+x];
+ // A finer grid resolves narrow bends. Keep the original grid for generated circle positions.
+ navigationGrid(fx.fineGrid&&fx.circ?32:64);
  Mt=new Uint8Array(GW*GH);const GS=[];for(let oy=-26;oy<=26;oy+=13)for(let ox=-26;ox<=26;ox+=13)GS.push([ox,oy]);
  for(let i=0;i<Mt.length;i++){const x=(i%GW+.5)*T,y=(Math.floor(i/GW)+.5)*T;Mt[i]=GS.some(d=>solid(x+d[0],y+d[1]))?1:0}
  RK=rgb(hs(h,sat?40:0,20));ED=rgb(hs(h,sat?85:0,sat?62:72));RKm=rgb(hs(h,sat?45:0,30));mini=null;
@@ -565,7 +573,13 @@ function bot(b){
  b.st=Math.hypot(b.vx,b.vy)<.35?(b.st||0)+1:Math.max(0,(b.st||0)-2);if(b.st>60)b.free=50;if(b.free>0)b.free--;
  const rp=tg2?30:60,rs=b.free>0?0:tg2?.02:.04;// in a tight tunnel, only shy away from walls that are really close
  for(let k=0;k<8;k++){const a=k*Math.PI/4,u=Math.cos(a),v=Math.sin(a);if(solid(b.x+u*rp,b.y+v*rp)){ax-=u*rs;ay-=v*rs}}
- if(b.land)b.up=circ[ti].tight?35:12;const lift=b.up>0;if(lift)b.up--;
+ if(b.land){
+  // Leave room to rotate and brake before hitting a low ceiling.
+  const headroom=clearLine(b.x,b.y,b.x,b.y-GD*260,20);
+  const boost=headroom?35:20;
+  b.up=circ[ti].tight?Math.max(12,boost-4*(b.care||0)):12;
+ }
+ const lift=b.up>0;if(lift)b.up--;
  const[gx,gy]=gravAt(b.x,b.y);let tx=ax-gx,ty=ay-gy;
  if(lift){const la=GD>0?-Math.PI/2:Math.PI/2;tx=Math.cos(la)*.2;ty=Math.sin(la)*.2}
  const m=lift?.2:Math.hypot(tx,ty);let e=Math.atan2(ty,tx)-b.a;e=Math.atan2(Math.sin(e),Math.cos(e));
