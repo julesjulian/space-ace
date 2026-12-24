@@ -836,6 +836,10 @@ cv.addEventListener("pointerdown", (e) => {
     if (swipe) return;
     const [x, y] = cpos(e);
     swipe = { id: e.pointerId, x0: x, y0: y };
+    if (ctrl == "stick") {
+      aim = { id: e.pointerId, x, y, thrust: false, lift: 0 };
+      swipe = { id: e.pointerId, x0: x, y0: y };
+    }
     try {
       cv.setPointerCapture(e.pointerId);
     } catch (x) {}
@@ -1567,7 +1571,7 @@ function update() {
     if (!p.hold) p.l--;
   }
   parts = parts.filter((p) => !p.gone && (p.hold || p.l > 0));
-  if (state != "play" || overlay || ctrl !== "stick") aim = null;
+  if (overlay || ctrl !== "stick") aim = null;
   if (state != "play" && state != "over") return;
   if (cd > 0) {
     cd--;
