@@ -444,8 +444,8 @@ function updateMenuScene() {
       const a = ship.a + Math.PI + (i ? 0.18 : -0.18),
         v = 1.2 + Math.random() * 1.4;
       parts.push({
-        x: ship.x - Math.cos(ship.a) * 18,
-        y: ship.y - Math.sin(ship.a) * 18,
+        x: ship.x - Math.cos(ship.a) * 18 - Math.sin(ship.a) * (i ? 8 : -8),
+        y: ship.y - Math.sin(ship.a) * 18 + Math.cos(ship.a) * (i ? 8 : -8),
         vx: Math.cos(a) * v + ship.vx * 0.3,
         vy: Math.sin(a) * v + ship.vy * 0.3,
         l: 18,
@@ -471,17 +471,12 @@ function updateMenuScene() {
 
   const cx = menuCopyNear(c.x, ship.x, 2016);
   if (Math.hypot(cx - ship.x, c.y - ship.y) < 20) {
-    c.caught = 24;
+    c.caught = 2800;
     pop({ x: cx, y: c.y }, ship.col);
     ship.target = (ship.target + 1) % menuCircles.length;
   }
   for (const circle of menuCircles) {
-    if (circle.caught > 0) {
-      circle.caught--;
-      if (circle.caught === 0) circle.caught = -120;
-    } else if (circle.caught < 0) {
-      circle.caught++;
-    }
+    if (circle.caught > 0) circle.caught--;
   }
 
   let sd = ship.x - menuCam;
@@ -1945,7 +1940,6 @@ function drawMenuScene() {
     d = menuMod(d + period / 2, period) - period / 2;
     return W / 2 + d;
   };
-  g.translate(0, (H - 600) / 2);
   g.globalAlpha = 0.42;
   g.fillStyle = "#526069";
   g.strokeStyle = "#9aa8ad";
@@ -1975,7 +1969,7 @@ function drawMenuScene() {
   g.strokeStyle = "#dfe6ff";
   g.lineWidth = 1.5;
   for (const c of menuCircles) {
-    if (c.caught === 24) continue;
+    if (c.caught > 0) continue;
     for (const k of [-1, 0, 1]) {
       const cx = sx0(c.x + k * period);
       if (cx < -10 || cx > W + 10) continue;
@@ -1998,7 +1992,7 @@ function drawMenuScene() {
   g.restore();
   for (const p of parts) {
     const px = sx0(p.x),
-      py = p.y + (H - 600) / 2;
+      py = p.y;
     g.globalAlpha = p.hold ? 1 : p.l / p.L;
     if (p.ring) {
       g.strokeStyle = p.c;
