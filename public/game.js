@@ -402,7 +402,7 @@ const menuSceneInit = () => {
   menuCircles = [
     [300, 260], [680, 390], [1040, 180], [1450, 350], [1840, 230],
   ].map(([x, y]) => ({ x, y, caught: 0 }));
-  menuShip = { x: 500, y: 300, vx: 0.6, vy: -0.15, a: -0.15, col: "#7dff9a" };
+  menuShip = { x: 500, y: 300, vx: 0.9, vy: -0.15, a: -0.15, col: "#7dff9a", stuck: 0, lastX: 500, lastY: 300, skip: -1 };
 };
 function menuMod(x, m) { return ((x % m) + m) % m; }
 function menuCopyNear(x, cam, m) {
@@ -414,13 +414,14 @@ function updateMenuScene() {
   menuSceneInit();
   menuCam = menuMod(menuCam + 0.72, 2016);
   const ship = menuShip;
-  let target = menuCircles[0];
-  let td = Infinity;
-  for (const c of menuCircles) {
-    if (c.caught) continue;
+  let target = null,
+    td = Infinity;
+  for (let i = 0; i < menuCircles.length; i++) {
+    const c = menuCircles[i];
+    if (c.caught || i === ship.skip) continue;
     const x = menuCopyNear(c.x, ship.x, 2016),
       d = Math.hypot(x - ship.x, c.y - ship.y);
-    if (d < td) { td = d; target = { x, y: c.y }; }
+    if (d < td) { td = d; target = { x, y: c.y, i }; }
   }
   if (!target) {
     for (const c of menuCircles) c.caught = 0;
@@ -441,10 +442,10 @@ function updateMenuScene() {
   }
   const want = Math.atan2(ty, tx),
     err = Math.atan2(Math.sin(want - ship.a), Math.cos(want - ship.a));
-  ship.a += Math.max(-0.045, Math.min(0.045, err * 0.12));
-  if (Math.abs(err) < 1.05) {
-    ship.vx += Math.cos(ship.a) * 0.045;
-    ship.vy += Math.sin(ship.a) * 0.045;
+  ship.a += Math.max(-0.055, Math.min(0.055, err * 0.16));
+  if (Math.abs(err) < 1.25) {
+    ship.vx += Math.cos(ship.a) * 0.075;
+    ship.vy += Math.sin(ship.a) * 0.075;
   }
   ship.vx *= 0.992;
   ship.vy *= 0.992;
@@ -465,6 +466,20 @@ function updateMenuScene() {
       c.caught++;
       if (c.caught === 0) c.caught = 0;
     }
+  }
+  const moved = Math.hypot(ship.x - ship.lastX, ship.y - ship.lastY);
+  ship.stuck = moved < 0.15 ? (ship.stuck || 0) + 1 : 0;
+  ship.lastX = ship.x;
+  ship.lastY = ship.y;
+  if (ship.stuck > 180 && target && target.i != null) {
+    ship.skip = target.i;
+    ship.stuck = 0;
+  } else if (ship.skip >= 0 && ship.stuck === 0 && (ship.skipFrames || 0) <= 0) {
+    ship.skipFrames = 120;
+  }
+  if ((ship.skipFrames || 0) > 0) {
+    ship.skipFrames--;
+    if (ship.skipFrames === 0) ship.skip = -1;
   }
   let sd = ship.x - menuCam;
   sd = menuMod(sd + W / 2, 2016) - W / 2;
@@ -1925,7 +1940,8 @@ function drawMenuScene() {
   };
   g.translate(0, (H - 600) / 2);
   g.globalAlpha = 0.42;
-  g.strokeStyle = "#8b9a9f";
+  g.fillStyle = "#526069";
+  g.strokeStyle = "#9aa8ad";
   g.lineWidth = 2;
   for (const [rx, ry, rr] of menuRocks) {
     for (const k of [-1, 0, 1]) {
@@ -1941,6 +1957,7 @@ function drawMenuScene() {
       g.lineTo(cx + rr * 0.12, ry + rr * 0.62);
       g.lineTo(cx - rr * 0.48, ry + rr * 0.42);
       g.closePath();
+      g.fill();
       g.stroke();
     }
   }
