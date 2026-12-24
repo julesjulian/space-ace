@@ -415,7 +415,7 @@ const menuSceneInit = () => {
     }
   }
   // Reuse the real physics and navigation. The menu instance is completely isolated.
-  menuPhysics = createPhysics({ mask, pads: [], options: { wrap: true }, onThrust: thrustFx });
+  menuPhysics = createPhysics({ mask, pads: [], options: { wrap: true, inv: false }, onThrust: thrustFx });
   const p0 = { x: 500, py: 300, hw: 0, air: true };
   menuShip = menuPhysics.spawn(p0, "#7dff9a");
   const fx = {
@@ -459,11 +459,8 @@ function updateMenuScene() {
     }
   }
 
-  // Keep the real ship on screen by wrapping it to the nearest copy of the 2016-wide menu pattern.
-  let sd = ship.x - menuCam;
-  sd = menuMod(sd + W / 2, 2016) - W / 2;
-  if (sd < 40) ship.x = menuMod(ship.x + 2016, 2016);
-  else if (sd > W - 40) ship.x = menuMod(ship.x - 2016, 2016);
+  // Wrap with the physics world and draw the nearest copy; the camera pan does not teleport the ship.
+  ship.x = menuMod(ship.x, 2016);
 }
 addEventListener("keydown", (e) => {
   if (overlay) {
