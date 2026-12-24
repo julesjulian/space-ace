@@ -1573,13 +1573,13 @@ function update() {
     sr = 0,
     st = 0;
   if (TOUCH && !overlay) {
-    if (live && ctrl === "stick" && aim) {
+    if (ctrl === "stick" && aim) {
       const { d, e, aligned } = aimDir(P1.a);
       if (d > AIM_DEAD) {
         sl = e < -0.05 ? 1 : 0;
         sr = e > 0.05 ? 1 : 0;
       }
-      if (aim.thrust) {
+      if (live && aim.thrust) {
         if (P1.land) aim.lift = AIM_LIFT;
         if (aim.lift > 0) {
           st = 1;
