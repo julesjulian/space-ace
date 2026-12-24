@@ -389,78 +389,23 @@ let msel = 0,
   camy = 0,
   tm = 0,
   menuCam = 0,
-  menuCamTotal = 0,
-  menuShip = null,
   menuCircles = null,
   menuRocks = null,
   shake = 0;
 const menuSceneInit = () => {
-  if (menuShip) return;
+  if (menuCircles) return;
   menuRocks = [
     [190, 430, 48], [570, 150, 38], [910, 410, 55],
     [1320, 210, 42], [1710, 470, 62],
   ];
   menuCircles = [
     [300, 260], [680, 390], [1040, 180], [1450, 350], [1840, 230],
-  ].map(([x, y]) => ({ x, y, caught: 0 }));
-  menuShip = {
-    sx: 120,
-    sy: 300,
-    vx: 0,
-    vy: 0,
-    a: 0,
-    col: "#7dff9a",
-    phase: 0,
-  };
+  ].map(([x, y]) => ({ x, y }));
 };
 function menuMod(x, m) { return ((x % m) + m) % m; }
-function menuScreenX(x) {
-  return W / 2 + (menuMod(x - menuCam + 1008, 2016) - 1008);
-}
 function updateMenuScene() {
   menuSceneInit();
-  menuCamTotal += 0.72;
-  menuCam = menuMod(menuCamTotal, 2016);
-  const ship = menuShip;
-
-  // Smooth, fixed flyover: no steering controller, no edge force, no wall collision.
-  // It remains within the screen and never targets a circle twice in succession.
-  ship.phase = (ship.phase + 0.012) % (Math.PI * 2);
-  ship.sx = 120 + (W - 240) * (0.5 + 0.5 * Math.sin(ship.phase));
-  ship.sy = H * 0.44 + 85 * Math.sin(ship.phase * 2 + 0.7);
-  const prev = ship.phase - 0.012;
-  const px = 120 + (W - 240) * (0.5 + 0.5 * Math.sin(prev));
-  const py = H * 0.44 + 85 * Math.sin(prev * 2 + 0.7);
-  ship.a = Math.atan2(ship.sy - py, ship.sx - px);
-  ship.vx = ship.sx - px;
-  ship.vy = ship.sy - py;
-
-  // Exhaust is drawn by the real thrust-particle function, in two parallel rear streams.
-  const dummy = { x: ship.sx, y: ship.sy, a: ship.a, vx: ship.vx, vy: ship.vy, col: ship.col };
-  if (parts.length < 260) thrustFx(dummy, 0, 0);
-
-  // Intercept visible circles only once; hide for an exact full lap of the camera.
-  for (const circle of menuCircles) {
-    if (circle.caught > 0) {
-      const copyScreen = W / 2 + circle.x + (circle.caughtCopy || 0) * 2016 - menuCamTotal;
-      if (copyScreen < -80 || copyScreen > W + 80) {
-        circle.caught = 0;
-        circle.caughtCopy = 0;
-      }
-      continue;
-    }
-    let best = null;
-    for (const k of [-1, 0, 1]) {
-      const x = menuScreenX(circle.x + k * 2016);
-      if (x < -20 || x > W + 20) continue;
-      if (!best || Math.abs(x - ship.sx) < Math.abs(best.x - ship.sx)) best = { x, y: circle.y, copy: k };
-    }
-    if (best && Math.hypot(best.x - ship.sx, best.y - ship.sy) < 28) {
-      circle.caught = 1;
-      circle.caughtCopy = best.copy;
-      pop({ x: best.x, y: best.y }, ship.col);
-    }
-  }
+  menuCam = menuMod(menuCam + 0.72, 2016);
 }
 addEventListener("keydown", (e) => {
   if (overlay) {
@@ -1947,44 +1892,11 @@ function drawMenuScene() {
   g.strokeStyle = "#dfe6ff";
   g.lineWidth = 1.5;
   for (const c of menuCircles || []) {
-    if (c.caught > 0) continue;
     for (const k of [-1, 0, 1]) {
       const cx = sx0(c.x + k * period);
       if (cx < -10 || cx > W + 10) continue;
       g.beginPath();
       g.arc(cx, c.y, 7, 0, Math.PI * 2);
-      g.stroke();
-    }
-  }
-  const ship = menuShip;
-  const shipX = ship.sx;
-  g.globalAlpha = 0.9;
-  g.save();
-  g.translate(shipX, ship.sy);
-  g.rotate(ship.a);
-  g.strokeStyle = ship.col;
-  g.lineWidth = 2.5;
-  g.beginPath();
-  HULL.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]));
-  g.closePath();
-  g.stroke();
-  g.restore();
-  for (const p of parts) {
-    const px = p.x,
-      py = p.y;
-    g.globalAlpha = p.hold ? 1 : p.l / p.L;
-    if (p.ring) {
-      g.strokeStyle = p.c;
-      g.lineWidth = 2;
-      g.beginPath();
-      g.arc(px, py, p.ring + (1 - g.globalAlpha) * 26, 0, Math.PI * 2);
-      g.stroke();
-    } else {
-      g.strokeStyle = p.c;
-      g.lineWidth = p.w || 1.5;
-      g.beginPath();
-      g.moveTo(px, py);
-      g.lineTo(px - p.vx * 1.25, py - p.vy * 1.25);
       g.stroke();
     }
   }
