@@ -1,3 +1,4 @@
+import { createJoinAlerts } from "./join-alerts.js";
 import { createNavigation } from "./navigation.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
 import { connectRoom, roomUrl, interpolateShip } from "./multiplayer.js";
@@ -151,7 +152,8 @@ const clean = (s) =>
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, "")
       .slice(0, 12);
-if (/[#&]tgWebApp(Data|Version|Platform)=/.test(location.hash) || window.TelegramWebviewProxy) {
+const telegramLaunch = /[#&]tgWebApp(Data|Version|Platform)=/.test(location.hash) || window.TelegramWebviewProxy;
+if (telegramLaunch) {
   const s = document.createElement("script");
   s.src = "https://telegram.org/js/telegram-web-app.js?65";
   s.onload = tgInit;
@@ -273,6 +275,8 @@ const flag = (c) =>
       } catch (e) {}
     },
   };
+const alertButton = document.getElementById("join-alerts");
+const joinAlerts = telegramLaunch ? null : createJoinAlerts(alertButton, store);
 // This device's player id: coming back to a room (a reload, or from the bot's message) takes over the old seat.
 let myPid = store.get("sa_pid");
 if (!/^[a-z0-9]{8,16}$/.test(myPid || "")) {
@@ -307,16 +311,25 @@ const CTRLS = ["stick", "slider", "multi"],
   CTRL_NAMES = { stick: "Aim stick", slider: "Slider", multi: "Multi-touch" };
 let ctrl = store.get("sa_controls");
 if (!CTRLS.includes(ctrl)) ctrl = "stick";
-// The picker is a real <select> laid invisibly over the country line, so phones open their native list.
-function syncSel() {
+// Keep the native notification button and country picker aligned with the canvas.
+function syncLobbyAndSettings() {
   const on = state == "settings",
     r = cv.getBoundingClientRect(),
-    k = on + "," + r.left + "," + r.top + "," + r.width + "," + H;
+    waiting = !!(joinAlerts && state === "lobby" && mp?.open && mp.n === 1),
+    k = [on, waiting, r.left, r.top, r.width, H].join(",");
   if (k === selKey) return;
   selKey = k;
   cs.style.display = on ? "block" : "none";
-  if (!on) return;
   const sc = r.width / W;
+  alertButton.hidden = !waiting;
+  if (waiting) {
+    Object.assign(alertButton.style, {
+      left: r.left + r.width / 2 + "px",
+      top: r.top + (oy() + 451) * sc + "px",
+      fontSize: Math.max(13, 19 * sc) + "px",
+    });
+  }
+  if (!on) return;
   Object.assign(cs.style, {
     left: r.left + (W / 2 - 220) * sc + "px",
     top: r.top + (oy() + 247) * sc + "px",
@@ -444,7 +457,7 @@ addEventListener("keydown", (e) => {
     msel = (msel + (e.code == "ArrowUp" ? 3 : 1)) % 4;
   } // pick a mode, Enter starts it
   if (e.code == "KeyF" && e.target !== cs) toggleFS();
-  if (e.code == "Enter") click();
+  if (e.code == "Enter" && e.target !== alertButton) click();
 });
 addEventListener("keyup", (e) => {
   const k = KM[e.code];
@@ -1769,7 +1782,7 @@ function drawOverlay() {
   g.restore();
 }
 function draw() {
-  syncSel();
+  syncLobbyAndSettings();
   if (tg) tgSync();
   if (TOUCH && ctrl === "slider") padEl.style.visibility = overlay ? "hidden" : "visible";
   multiEl.style.display =
@@ -1789,7 +1802,7 @@ function draw() {
     } else {
       txt(lmsg, W / 2, o + 270, 19, "#cfd2ff");
       txt("Room " + room, W / 2, o + 335, 38, "#7dff9a");
-      if (mp && mp.open) txt("Tap to share the invite link", W / 2, o + 405, 22, "#ffdc3c");
+      if (mp && mp.open) txt("Tap to share the invite link", W / 2, o + 390, 22, "#ffdc3c");
       else if (mp && mp.closed && !mp.full) txt("Tap to reconnect", W / 2, o + 405, 22, "#ffdc3c");
       if (mp && mp.open && mp.tgok && tgWrite !== false)
         txt("We\u2019ll message you in Telegram when your friend joins", W / 2, o + 445, 16, "#8f93c8");
@@ -1999,6 +2012,7 @@ const send = (o) => mp?.send(o),
   }, // Telegram's signed launch data, so the bot can message you
   baseTitle = document.title;
 function leave() {
+  joinAlerts?.clear();
   mp?.leave();
   mp = null;
   oppC = null;
@@ -2058,6 +2072,7 @@ function startMP(code, host) {
     },
     onMessage: net,
     onClose(reason) {
+      joinAlerts?.clear();
       document.title = baseTitle;
       state = "lobby";
       overlay = null;
@@ -2078,6 +2093,8 @@ function net(m) {
     oppN = clean(m.n);
   } else if (m.t == "peer") {
     document.title = m.n >= 2 && !m.me ? "▶ Your friend is here · " + baseTitle : baseTitle;
+    if (m.friendJoined && state === "lobby") joinAlerts?.joined(room);
+    if (m.n < 2 || m.me) joinAlerts?.clear();
     if (m.n < 2) {
       oppC = null;
       oppN = "";
@@ -2095,6 +2112,7 @@ function net(m) {
     msg = m.winner === mp.slot ? "You Win!" : "You Lose";
     msg2 = "";
   } else if (m.t == "go") {
+    joinAlerts?.clear();
     wins = m.wins;
     document.title = baseTitle;
     newRound(m.map);

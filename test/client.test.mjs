@@ -108,3 +108,18 @@ test("a gentle landing stops drift and relaunches from rest, while a fast impact
   physics.step(ship, 0, 0, 1);
   assert.ok(!ship.land && ship.y < y && ship.vy < 0);
 });
+
+test("only a waiting player's transition to two peers is a join alert", () => {
+  const ws = {};
+  const joins = [];
+  connectRoom(ws, [], { onMessage: m => joins.push(m.friendJoined) });
+  const peers = (n, me, them) => ws.onmessage({ data: JSON.stringify({ t: "peer", n, me, them }) });
+  peers(2, true, false); // Joined someone else's lobby.
+  peers(1, false, false);
+  peers(2, false, true);
+  peers(2, false, true); // Duplicate presence update.
+  peers(2, true, true);
+  peers(1, false, false);
+  peers(2, false, true);
+  assert.deepEqual(joins, [false, false, true, false, false, false, true]);
+});

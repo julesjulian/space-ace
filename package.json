@@ -7,7 +7,7 @@
     "deploy": "wrangler deploy",
     "test": "node --test",
     "test:game": "node checks/game.mjs",
-    "test:online": "node checks/online.mjs"
+    "test:online": "node checks/online.mjs && node checks/notifications.mjs"
   },
   "devDependencies": {
     "playwright-core": "1.62.1",

@@ -8,6 +8,14 @@ Cloudflare Workers Builds is connected to this repo: every push to `main` builds
 
 Open the game's URL on your phone, tap "Play a friend online", then share the invite link.
 
+## Browser notifications
+
+While waiting alone in an online room, choose **Notify me when my friend joins** and allow notifications. Switch tabs or apps and keep the lobby open. When your friend joins, click the alert to return to the game. Choose **Turn off** in a waiting lobby to disable alerts for that browser profile.
+
+The existing WebSocket supplies the join event. The tab must stay connected, so closing it or letting the device suspend the game can prevent delivery. Alerts are limited to one per minute in a browser profile. Telegram launches continue to use the bot.
+
+Use HTTPS or localhost. On supported iPhones and iPads, [add the game to the Home Screen](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) and launch it there. If the browser blocks notifications, the lobby and tab title still show when a friend joins.
+
 ## Telegram
 
 The game also runs as a Telegram Mini App ([@SpaceAceGameBot](https://t.me/SpaceAceGameBot)). Telegram opens the same URL, and the page loads Telegram's script only when Telegram opened it. Inside Telegram it goes fullscreen on phones, stops a swipe from closing it, uses Telegram's back button, and shows your first name to your opponent.
@@ -43,7 +51,7 @@ For the gameplay checks, install Chromium once after `npm ci`, then run the brow
 
 The suite loads the local game files, advances the simulation without waiting for real time, and checks that the bot can finish every map against an idle player.
 
-With `npm run dev` running, use `npm run test:online` in another terminal to exercise joining, scoring, rematching, and disconnecting with two isolated Chromium profiles. Set `WRANGLER_PORT` if you use a port other than 8787.
+With `npm run dev` running, use `npm run test:online` in another terminal to exercise joining, scoring, rematching, disconnecting, and browser notifications with isolated Chromium profiles. The tests mock notification permission and display. Set `WRANGLER_PORT` if you use a port other than 8787.
 
 ## How it works
 

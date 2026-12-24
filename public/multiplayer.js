@@ -68,6 +68,7 @@ export function connectRoom(ws, maps, { onOpen, onMessage, onClose }) {
         room.tgok = true;
         return;
       case "peer":
+        m.friendJoined = room.n === 1 && m.n === 2 && !m.me && m.them;
         room.n = m.n;
         room.me = !!m.me;
         break;
