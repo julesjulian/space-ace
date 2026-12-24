@@ -637,6 +637,16 @@ function clearInputs() {
   mFingers.clear();
   for (const k in mBtn) mBtn[k].classList.remove("on");
 }
+function clearRoundThrustOnly() {
+  swipe = null;
+  K.t = 0;
+  TK.t = 0;
+  MT.t = 0;
+  if (aim) {
+    aim.thrust = false;
+    aim.lift = 0;
+  }
+}
 function syncControlDOM() {
   padEl.style.display = TOUCH && ctrl === "slider" ? "grid" : "none";
   padEl.style.visibility = overlay ? "hidden" : "visible";
@@ -804,7 +814,7 @@ function endRound(text, extra = "") {
   msg = text;
   msg2 = extra;
   overAt = performance.now();
-  clearInputs();
+  clearRoundThrustOnly();
 }
 const resultReady = () => state == "over" && performance.now() >= overAt + 1000;
 function advanceMap() {
