@@ -414,77 +414,64 @@ function updateMenuScene() {
   menuSceneInit();
   menuCam = menuMod(menuCam + 0.72, 2016);
   const ship = menuShip;
-  let target = null,
-    td = Infinity;
-  for (let i = 0; i < menuCircles.length; i++) {
-    const c = menuCircles[i];
-    if (c.caught || i === ship.skip) continue;
-    const x = menuCopyNear(c.x, ship.x, 2016),
-      d = Math.hypot(x - ship.x, c.y - ship.y);
-    if (d < td) { td = d; target = { x, y: c.y, i }; }
-  }
-  if (!target) {
-    for (const c of menuCircles) c.caught = 0;
-    target = { x: menuCopyNear(menuCircles[0].x, ship.x, 2016), y: menuCircles[0].y };
-  }
-  let tx = target.x - ship.x,
-    ty = target.y - ship.y;
+  if (ship.target == null) ship.target = 0;
+  let c = menuCircles[ship.target];
+  let tx = menuCopyNear(c.x, ship.x, 2016),
+    ty = c.y;
+
+  // A fixed circle patrol avoids the orbiting behavior of nearest-circle steering.
   for (const [rx, ry, rr] of menuRocks) {
     const x = menuCopyNear(rx, ship.x, 2016),
       dx = ship.x - x,
       dy = ship.y - ry,
       d = Math.hypot(dx, dy);
-    if (d < rr + 55) {
-      const k = (rr + 55 - d) / (rr + 55);
-      tx += (dx / (d || 1)) * k * 180;
-      ty += (dy / (d || 1)) * k * 180;
+    if (d < rr + 75) {
+      const k = (rr + 75 - d) / (rr + 75);
+      tx += (dx / (d || 1)) * k * 220;
+      ty += (dy / (d || 1)) * k * 220;
     }
   }
-  const want = Math.atan2(ty, tx),
+
+  const want = Math.atan2(ty - ship.y, tx - ship.x),
     err = Math.atan2(Math.sin(want - ship.a), Math.cos(want - ship.a));
-  ship.a += Math.max(-0.055, Math.min(0.055, err * 0.16));
-  if (Math.abs(err) < 1.25) {
-    ship.vx += Math.cos(ship.a) * 0.075;
-    ship.vy += Math.sin(ship.a) * 0.075;
+  ship.a += Math.max(-0.07, Math.min(0.07, err * 0.22));
+
+  // Keep momentum forward; if aligned, add thrust, making interception smooth rather than orbital.
+  if (Math.abs(err) < 1.35) {
+    ship.vx += Math.cos(ship.a) * 0.105;
+    ship.vy += Math.sin(ship.a) * 0.105;
   }
-  ship.vx *= 0.992;
-  ship.vy *= 0.992;
-  ship.x += ship.vx;
+  ship.vx *= 0.988;
+  ship.vy *= 0.988;
+
+  const speed = Math.hypot(ship.vx, ship.vy);
+  if (speed > 2.2) {
+    ship.vx *= 2.2 / speed;
+    ship.vy *= 2.2 / speed;
+  }
+  ship.x = menuMod(ship.x + ship.vx, 2016);
   ship.y += ship.vy;
-  ship.x = menuMod(ship.x, 2016);
-  ship.y = Math.max(55, Math.min(H - 55, ship.y));
-  if (ship.y <= 55 || ship.y >= H - 55) ship.vy *= -1;
-  for (const c of menuCircles) {
-    const x = menuCopyNear(c.x, ship.x, 2016);
-    if (!c.caught && Math.hypot(x - ship.x, c.y - ship.y) < 22) c.caught = 24;
+  if (ship.y < 60) { ship.y = 60; ship.vy = Math.abs(ship.vy) + 0.3; }
+  if (ship.y > H - 60) { ship.y = H - 60; ship.vy = -Math.abs(ship.vy) - 0.3; }
+
+  const cx = menuCopyNear(c.x, ship.x, 2016);
+  if (Math.hypot(cx - ship.x, c.y - ship.y) < 20) {
+    c.caught = 24;
+    ship.target = (ship.target + 1) % menuCircles.length;
   }
-  for (const c of menuCircles) {
-    if (c.caught > 0) {
-      c.caught--;
-      if (c.caught === 0) c.caught = -120;
-    } else if (c.caught < 0) {
-      c.caught++;
-      if (c.caught === 0) c.caught = 0;
+  for (const circle of menuCircles) {
+    if (circle.caught > 0) {
+      circle.caught--;
+      if (circle.caught === 0) circle.caught = -120;
+    } else if (circle.caught < 0) {
+      circle.caught++;
     }
   }
-  const moved = Math.hypot(ship.x - ship.lastX, ship.y - ship.lastY);
-  ship.stuck = moved < 0.15 ? (ship.stuck || 0) + 1 : 0;
-  ship.lastX = ship.x;
-  ship.lastY = ship.y;
-  if (ship.stuck > 180 && target && target.i != null) {
-    ship.skip = target.i;
-    ship.stuck = 0;
-  } else if (ship.skip >= 0 && ship.stuck === 0 && (ship.skipFrames || 0) <= 0) {
-    ship.skipFrames = 120;
-  }
-  if ((ship.skipFrames || 0) > 0) {
-    ship.skipFrames--;
-    if (ship.skipFrames === 0) ship.skip = -1;
-  }
+
   let sd = ship.x - menuCam;
   sd = menuMod(sd + W / 2, 2016) - W / 2;
-  if (sd < 40) ship.x += 2016;
-  else if (sd > W - 40) ship.x -= 2016;
+  if (sd < 40) ship.x = menuMod(ship.x + 2016, 2016);
+  else if (sd > W - 40) ship.x = menuMod(ship.x - 2016, 2016);
 }
 addEventListener("keydown", (e) => {
   if (overlay) {
@@ -1943,24 +1930,28 @@ function drawMenuScene() {
   g.fillStyle = "#526069";
   g.strokeStyle = "#9aa8ad";
   g.lineWidth = 2;
-  for (const [rx, ry, rr] of menuRocks) {
+  menuRocks.forEach(([rx, ry, rr], ri) => {
     for (const k of [-1, 0, 1]) {
       const cx = sx0(rx + k * period);
       if (cx < -rr || cx > W + rr) continue;
+      const shapes = [
+        [[-1,.05],[-.55,-.78],[-.08,-.42],[.42,-.72],[1,-.12],[.72,.5],[.12,.62],[-.48,.42]],
+        [[-1,.18],[-.72,-.38],[-.82,-.82],[-.18,-1],[.38,-.52],[.96,-.28],[.68,.58],[.05,.38]],
+        [[-1,-.08],[-.62,-.62],[-.12,-.48],[.18,-.92],[.58,-.46],[1,.08],[.62,.68],[.08,.48]],
+        [[-1,.28],[-.76,-.18],[-.5,-.58],[-.08,-.38],[.28,-.78],[.72,-.22],[1,.18],[.46,.58]],
+        [[-1,.12],[-.68,-.48],[-.38,-.92],[.05,-.62],[.52,-.82],[1,-.04],[.82,.48],[.18,.72]],
+      ];
       g.beginPath();
-      g.moveTo(cx - rr, ry);
-      g.lineTo(cx - rr * 0.52, ry - rr * 0.72);
-      g.lineTo(cx - rr * 0.05, ry - rr * 0.42);
-      g.lineTo(cx + rr * 0.45, ry - rr * 0.68);
-      g.lineTo(cx + rr, ry - rr * 0.12);
-      g.lineTo(cx + rr * 0.72, ry + rr * 0.5);
-      g.lineTo(cx + rr * 0.12, ry + rr * 0.62);
-      g.lineTo(cx - rr * 0.48, ry + rr * 0.42);
+      shapes[ri % shapes.length].forEach(([px, py], i) => {
+        const x = cx + px * rr,
+          y = ry + py * rr;
+        i ? g.lineTo(x, y) : g.moveTo(x, y);
+      });
       g.closePath();
       g.fill();
       g.stroke();
     }
-  }
+  });
   g.strokeStyle = "#dfe6ff";
   g.lineWidth = 1.5;
   for (const c of menuCircles) {
