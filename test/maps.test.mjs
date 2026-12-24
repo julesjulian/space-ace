@@ -39,7 +39,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
   const names = new Set();
   const seeds = new Set();
   const allowedOptions = new Set([
-    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial",
+    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air",
   ]);
 
   for (const { name, map, file } of maps) {
@@ -70,7 +70,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
     for (const key of Object.keys(options)) {
       assert.ok(allowedOptions.has(key), `${file}: unknown option "${key}"`);
     }
-    for (const key of ["wrap", "mirror", "duo", "wide", "inv"]) {
+    for (const key of ["wrap", "torus", "air", "mirror", "duo", "wide", "inv"]) {
       if (key in options) {
         assert.ok([true, false, 0, 1].includes(options[key]), `${file}: ${key} should be a flag`);
       }
@@ -136,4 +136,6 @@ test("NGC 3982 pulls toward its central black hole with radial gravity", () => {
   assert.deepEqual([cx, cy], [1000, 1000]);
   assert.ok(strength > 0);
   assert.ok(horizon > 0);
+  assert.ok(galaxy.map[4].torus);
+  assert.ok(galaxy.map[4].air);
 });

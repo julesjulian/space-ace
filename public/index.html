@@ -153,10 +153,12 @@ function syncSel(){const on=state=='settings',r=cv.getBoundingClientRect(),k=on+
  if(k===selKey)return;selKey=k;cs.style.display=on?'block':'none';if(!on)return;
  const sc=r.width/W;Object.assign(cs.style,{left:r.left+(W/2-220)*sc+'px',top:r.top+(oy()+247)*sc+'px',width:440*sc+'px',height:52*sc+'px'})}
 const K={l:0,r:0,t:0},KM={ArrowLeft:'l',KeyA:'l',ArrowRight:'r',KeyD:'r',ControlLeft:'t',ControlRight:'t',Space:'t',ArrowUp:'t',KeyW:'t'};
-const G=.03,WW=2016,HH=2016,WD=4032,MW=150;let GD=1,GM=0,GCX=0,GCY=0,GR=0;
+const G=.03,WW=2016,HH=2016,WD=4032,MW=150;let GD=1,GM=0,GCX=0,GCY=0,GR=0,TORUS=false,AIR=false;
 function gravAt(x,y){
  if(!GM)return[0,GD*G];
- const dx=GCX-x,dy=GCY-y,r2=dx*dx+dy*dy||1,r=Math.sqrt(r2),a=GM/r2;
+ let dx=GCX-x,dy=GCY-y;
+ if(TORUS){dx-=Math.round(dx/WD)*WD;dy-=Math.round(dy/WD)*WD}
+ const r2=dx*dx+dy*dy||1,r=Math.sqrt(r2),a=GM/r2;
  return[a*dx/r,a*dy/r];
 }
 let msel=0,WRAP=false,WE=null,dSg=null,state='menu',overlay=null,omSel=0,mode='bot',map=0,mask,Mt,WP,RK,ED,RKm,pads=[],need=7,circ,fields,P1,P2,parts=[],wins=[0,0],msg='',msg2='',camx=0,camy=0,tm=0,shake=0;
@@ -317,7 +319,12 @@ function nextMap(){if(!bag.length){bag=[...MAPS.keys()];for(let i=bag.length-1;i
  return lastMap=bag.pop()}
 function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 // On a wraparound map (fx.wrap) the east and west edges meet, and past the top edge (the North Pole) you're on the far side, half the world away.
-function solid(x,y){if(WRAP){if(y<0){y=-y;x+=WD/2}x=(x%WD+WD)%WD}const px=x>>1,py=y>>1;return x<0||y<0||px>=WW||py>=HH||mask[py*WW+px]}
+// On a torus map (fx.torus), both axes wrap without any pole shift.
+function solid(x,y){
+ if(TORUS){x=(x%WD+WD)%WD;y=(y%WD+WD)%WD}
+ else if(WRAP){if(y<0){y=-y;x+=WD/2}x=(x%WD+WD)%WD}
+ const px=x>>1,py=y>>1;return x<0||y<0||px>=WW||py>=HH||mask[py*WW+px];
+}
 // The ship as drawn (nose, wing tip, tail notch, wing tip), grown 7% so its line width counts too.
 const HULL=[[22,0],[-16,13],[-8,0],[-16,-13]].map(([x,y])=>[-4.5+(x+4.5)*1.07,y*1.07]),OUT=[];
 for(let i=0;i<4;i++){const a=HULL[i],b=HULL[(i+1)%4],n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/3);for(let k=0;k<n;k++)OUT.push([a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n])}
@@ -326,6 +333,7 @@ const hit=(x,y,a)=>{const c=Math.cos(a),s=Math.sin(a);return OUT.some(p=>solid(x
 // How far the ship reaches below its centre at angle a (where it touches a pad).
 const low=a=>{const c=Math.cos(a),s=Math.sin(a);return Math.max(...HULL.map(p=>p[0]*s+p[1]*c))};const hi=a=>{const c=Math.cos(a),s=Math.sin(a);return Math.max(...HULL.map(p=>-p[0]*s-p[1]*c))};
 const nbr=(p,o)=>{
+ if(TORUS){const x=p%GW,y=Math.floor(p/GW),dx=o-Math.round(o/GW)*GW,dy=(o-dx)/GW;return((y+dy+GH)%GH)*GW+(x+dx+GW)%GW}
  if(WRAP){const c=p%GW+o-Math.round(o/GW)*GW;return p+o+(c<0?GW:c>=GW?-GW:0)}
  const x=p%GW,dx=((o%GW)+GW+1)%GW-1;// no row wrap across the left/right edges
  if(x===0&&dx<0||x===GW-1&&dx>0)return p;
@@ -336,7 +344,9 @@ function bfs(src,nb=N4){const d=new Int16Array(GW*GH).fill(-1);d[src]=0;const q=
  for(let h=0;h<q.length;h++){const p=q[h];for(const o of nb){const n=nbr(p,o);if(d[n]<0&&!Mt[n]){d[n]=d[p]+1;q.push(n)}}}return d}
 document.fonts&&document.fonts.load('20px Audiowide');// canvas text alone doesn't make the browser fetch a web font
 // The maps live in public/maps/, one file each, loaded before this script (see the <script> tags above it).
-function mk(p,col){const u=GD>0?-Math.PI/2:Math.PI/2;return{x:p.x,y:GD>0?p.py-low(u)-1:p.py+hi(u)+1,home:p,pad:p,vx:0,vy:0,a:u,dead:0,n:0,col,land:1,fix:0}}
+function mk(p,col){const u=GD>0?-Math.PI/2:Math.PI/2;
+ if(p.air)return{x:p.x,y:p.py,home:p,pad:p,vx:0,vy:0,a:u,dead:0,n:0,col,land:0,fix:0};
+ return{x:p.x,y:GD>0?p.py-low(u)-1:p.py+hi(u)+1,home:p,pad:p,vx:0,vy:0,a:u,dead:0,n:0,col,land:1,fix:0};}
 const hs=(h,s,l)=>{s/=100;l/=100;const k=n=>(n+h/30)%12,A=s*Math.min(l,1-l),f=n=>l-A*Math.max(-1,Math.min(k(n)-3,9-k(n),1));return[f(0)*255,f(8)*255,f(4)*255]};
 const rgb=a=>'rgb('+a.map(Math.round)+')';
 // Walls as vectors: walk the boundary between rock and open pixels, then keep only its corners
@@ -362,7 +372,7 @@ function simp(p,eps){const n=p.length/2;if(n<4)return p;
 const area=p=>{let a=0;for(let i=0,n=p.length;i<n;i+=2){const j=(i+2)%n;a+=p[i]*p[j+1]-p[j]*p[i+1]}return a/2};
 // The wall lines to draw: on a wraparound map, leave out the map's own border (it's open sea on the other side).
 function edgePath(loops){const P=new Path2D();for(const l of loops){const n=l.length;for(let i=0;i<n;i+=2){const j=(i+2)%n,x1=l[i],y1=l[i+1],x2=l[j],y2=l[j+1];
-  if(x1==x2&&(x1==0||x1==WW)||y1==y2&&y1==0)continue;P.moveTo(x1,y1);P.lineTo(x2,y2)}}return P}
+  if(x1==x2&&(x1==0||x1==WW)||y1==y2&&(y1==0||y1==HH))continue;P.moveTo(x1,y1);P.lineTo(x2,y2)}}return P}
 function wallPath(loops){const P=new Path2D();for(const l of loops){P.moveTo(l[0],l[1]);for(let i=2;i<l.length;i+=2)P.lineTo(l[i],l[i+1]);P.closePath()}return P}
 function newRound(n){
  map=n;parts=[];shake=0;tm=0;aim=null;overlay=null;omSel=0;const m=MAPS[n],h=m[0],sat=m[1],r=rng(m[4].seed),seeds=[];// each map's own fixed seed, so its random details never depend on where it sits in MAPS
@@ -377,7 +387,7 @@ function newRound(n){
  Q=(c,...a)=>{fl(c);q.beginPath();q.moveTo(a[0],a[1]);for(let i=2;i<a.length;i+=2)q.lineTo(a[i],a[i+1]);q.fill()},
  O=(c,rr,x,y)=>Q(c,...[...Array(8)].flatMap((_,i)=>[x+rr*Math.cos(i*.7854+.3927),y+rr*Math.sin(i*.7854+.3927)])),
  D=(x,y)=>seeds.push([x,y]);
- m[3](P,C,K,S,Z,R,Q,O,D);const fx=m[4]||{};WRAP=!!fx.wrap;GD=fx.inv?-1:1;const rg=fx.radial;GM=rg?rg[2]:0;GCX=rg?rg[0]*2:0;GCY=rg?rg[1]*2:0;GR=rg&&rg.length>3?rg[3]*2:0;
+ m[3](P,C,K,S,Z,R,Q,O,D);const fx=m[4]||{};TORUS=!!fx.torus;WRAP=!!fx.wrap||TORUS;GD=fx.inv?-1:1;AIR=!!fx.air;const rg=fx.radial;GM=rg?rg[2]:0;GCX=rg?rg[0]*2:0;GCY=rg?rg[1]*2:0;GR=rg&&rg.length>3?rg[3]*2:0;
  // fx.rag: roughen every wall by stamping small open and solid blobs along the edges
  if(fx.rag){const d=q.getImageData(0,0,WW,HH).data,v=(x,y)=>d[(y*WW+x)*4]>128;
   const[bx,by,bX,bY]=fx.rag.length?fx.rag:[20,20,WW-20,HH-20],nk=6000*(bX-bx)*(bY-by)/(WW*HH)|0;// fx.rag:[x0,y0,x1,y1] roughens just that box
@@ -399,9 +409,11 @@ function newRound(n){
   const L=pads[pads.length-1],X=2000-L.mx;// the twin: same height, columns mirrored about x=1000
   for(let py=L.my-40;py<L.my+40;py++)for(let px=L.mx-L.hw;px<L.mx+L.hw;px++)mask[py*WW+1999-px]=mask[py*WW+px];
   pads.push({mx:X,my:L.my,hw:L.hw,x:X*2,py:L.py,x0:(X-L.hw)*2,x1:(X+L.hw)*2});return 1};
- if(!addM(m[2][0],m[2][1]))for(const s of sd)if(addM(s[0],s[1]))break;
- for(const[x,y]of fx.stops||[])addM(x,y);// fx.stops: landing pads at these spots (and their mirror twins)
- for(let k=0;k<60&&pads.length<(fx.pads||4);k++){const s=sd[Math.floor(r()*sd.length)];addM(s[0],s[1],1)}
+ if(!AIR){
+  if(!addM(m[2][0],m[2][1]))for(const s of sd)if(addM(s[0],s[1]))break;
+  for(const[x,y]of fx.stops||[])addM(x,y);// fx.stops: landing pads at these spots (and their mirror twins)
+  for(let k=0;k<60&&pads.length<(fx.pads||4);k++){const s=sd[Math.floor(r()*sd.length)];addM(s[0],s[1],1)}
+ }
  // Vectorize the walls, then rebuild the collision mask from those same polygons: what you see is what you hit.
  const LP=trace();WP=wallPath(LP);WE=WRAP?edgePath(LP):WP;
  q.fillStyle='#000';q.fillRect(0,0,WW,HH);q.fillStyle='#fff';q.fill(WP,'evenodd');
@@ -410,8 +422,12 @@ function newRound(n){
  Mt=new Uint8Array(GW*GH);const GS=[];for(let oy=-26;oy<=26;oy+=13)for(let ox=-26;ox<=26;ox+=13)GS.push([ox,oy]);
  for(let i=0;i<Mt.length;i++){const x=(i%GW+.5)*T,y=(Math.floor(i/GW)+.5)*T;Mt[i]=GS.some(d=>solid(x+d[0],y+d[1]))?1:0}
  RK=rgb(hs(h,sat?40:0,20));ED=rgb(hs(h,sat?85:0,sat?62:72));RKm=rgb(hs(h,sat?45:0,30));mini=null;
-   const p0=pads[0];let r0=GD>0?(p0.py-30)/T|0:(p0.py+30)/T|0;while((GD>0?r0>0:r0<GH-1)&&Mt[r0*GW+(p0.x/T|0)])r0+=GD>0?-1:1;// first open cell above the start pad
- const dS=bfs(r0*GW+(p0.x/T|0));dSg=dS;
+ const p0=AIR?{mx:m[2][0],my:m[2][1],hw:0,x:m[2][0]*2,py:m[2][1]*2,air:1}:pads[0];
+ const scx=Math.max(0,Math.min(GW-1,Math.floor(p0.x/T)));
+ let r0=AIR?Math.max(0,Math.min(GH-1,Math.floor(p0.py/T))):(GD>0?(p0.py-30)/T|0:(p0.py+30)/T|0);
+ if(AIR)while(r0>0&&Mt[r0*GW+scx])r0--;
+ else while((GD>0?r0>0:r0<GH-1)&&Mt[r0*GW+scx])r0+=GD>0?-1:1;// first open cell above the start pad
+ const dS=bfs(r0*GW+scx);dSg=dS;
  // fx.duo: the players start apart, on the start pad and its mirror twin; online, slot 0 takes the left one and slot 1 the right
  const p1=fx.duo&&pads[1]||p0,sw=mp&&mp.slot==1;P1=mk(sw?p1:p0,'#7dff9a');P2=mk(sw?p0:p1,'#b79bff');
  let op=[];for(let i=GW+1;i<Mt.length-GW-1;i++)if(dS[i]>=6&&[-GW-1,-GW,-GW+1,-1,1,GW-1,GW,GW+1].every(k=>!Mt[i+k]))op.push(i);
@@ -462,13 +478,16 @@ function boom(s){
   const th=Math.random()*Math.PI*2,v=minV+Math.random()**EXP.curve*(maxV-minV);
   parts.push({x:s.x+lx*c-ly*n,y:s.y+lx*n+ly*c,vx:Math.cos(th)*v,vy:Math.sin(th)*v,mx:s.vx*EXP.carry,my:s.vy*EXP.carry,l:1,L:1,c:s.col,w:i%3?EXP.thin:EXP.thick,hold:1,owner:s})}
  if(EXP.flashFrames>0)parts.push({x:s.x,y:s.y,vx:0,vy:0,mx:s.vx,my:s.vy,l:EXP.flashFrames,L:EXP.flashFrames,c:s.col,flash:EXP.flashSize})}
-const camX=x=>WRAP?x-W/2:Math.max(0,Math.min(WD-W,x-W/2)),camY=y=>Math.max(0,Math.min(WD-H,y-H/2));
+const camX=x=>WRAP?x-W/2:Math.max(0,Math.min(WD-W,x-W/2)),camY=y=>TORUS?y-H/2:Math.max(0,Math.min(WD-H,y-H/2));
 // On a crash a "ghost" keeps flying the ship's course (gravity included) until the respawn; the camera rides along,
 // keeping its offset from the moment of the crash, off the map if that's where the course goes.
 function crash(s){boom(s);s.dead=100;s.fix=0;s.care=(s.care||0)+1;if(s===P1)shake=16;
  s.gx=s.x;s.gy=s.y;s.gvx=s.vx;s.gvy=s.vy;s.cox=camX(s.x)-s.x;s.coy=camY(s.y)-s.y}
  function step(s,l,r,t){
-  if(s.dead){if(state=='over')return;const[gx,gy]=gravAt(s.gx,s.gy);s.gvx+=gx;s.gvy+=gy;s.gvx*=.9995;s.gvy*=.9995;s.gx+=s.gvx;s.gy+=s.gvy;if(WRAP&&(s.gx<0||s.gx>=WD)){const k=s.gx<0?WD:-WD;s.gx+=k}if(--s.dead==0){parts=parts.filter(p=>p.owner!==s);const p=s.home;s.a=GD>0?-Math.PI/2:Math.PI/2;s.x=p.x;s.y=GD>0?p.py-low(s.a)-1:p.py+hi(s.a)+1;s.pad=p;s.vx=s.vy=0;s.land=1}return}
+  if(s.dead){if(state=='over')return;const[gx,gy]=gravAt(s.gx,s.gy);s.gvx+=gx;s.gvy+=gy;s.gvx*=.9995;s.gvy*=.9995;s.gx+=s.gvx;s.gy+=s.gvy;
+   if(TORUS){s.gx=(s.gx%WD+WD)%WD;s.gy=(s.gy%WD+WD)%WD}else if(WRAP&&(s.gx<0||s.gx>=WD)){const k=s.gx<0?WD:-WD;s.gx+=k}
+   if(--s.dead==0){parts=parts.filter(p=>p.owner!==s);const p=s.home;s.a=GD>0?-Math.PI/2:Math.PI/2;
+    if(p.air){s.x=p.x;s.y=p.py;s.pad=p;s.vx=s.vy=0;s.land=0}else{s.x=p.x;s.y=GD>0?p.py-low(s.a)-1:p.py+hi(s.a)+1;s.pad=p;s.vx=s.vy=0;s.land=1}}return}
   if(s.land)l=r=0;
   s.a+=(r-l)*.06;
   if(s.fix>0){if(l||r||t)s.fix=0;else{const e=Math.atan2(Math.sin((GD>0?-Math.PI/2:Math.PI/2)-s.a),Math.cos((GD>0?-Math.PI/2:Math.PI/2)-s.a));s.a+=--s.fix?e*.3:e}}
@@ -476,7 +495,8 @@ function crash(s){boom(s);s.dead=100;s.fix=0;s.care=(s.care||0)+1;if(s===P1)shak
   if(t){s.vx+=Math.cos(s.a)*.13;s.vy+=Math.sin(s.a)*.13;thrustFx(s,l,r);s.land=0}
   if(!(GM&&s.land)){const[gx,gy]=gravAt(s.x,s.y);s.vx+=gx;s.vy+=gy}s.vx*=.9995;s.vy*=.9995;
   s.x+=s.vx;s.y+=s.vy;
-  if(WRAP){if(s.y<0){s.y=-s.y;s.vy=-s.vy;s.x+=WD/2;s.a=-s.a}s.x=(s.x%WD+WD)%WD}
+  if(TORUS){s.x=(s.x%WD+WD)%WD;s.y=(s.y%WD+WD)%WD}
+  else if(WRAP){if(s.y<0){s.y=-s.y;s.vy=-s.vy;s.x+=WD/2;s.a=-s.a}s.x=(s.x%WD+WD)%WD}
   if(hit(s.x,s.y,s.a)){const lo=GD>0?low(s.a):-hi(s.a),p=pads.find(p=>s.x>p.x0&&s.x<p.x1&&Math.abs(s.y+lo-p.py)<16),d=Math.atan2(Math.sin((GD>0?-Math.PI/2:Math.PI/2)-s.a),Math.cos((GD>0?-Math.PI/2:Math.PI/2)-s.a));
    if(p&&Math.abs(s.vy)<1.5&&Math.abs(s.vx)<1.5&&(s.land||s.vy*GD<0||Math.abs(d)<.35)&&!hit(s.x,p.py-lo-GD,s.a)){
     s.y=p.py-lo-GD;
@@ -499,7 +519,10 @@ function bot(b){
  const ent=circ[ti].entry&&!tg2&&circ[ti].entry[c0]>0,f=ent?circ[ti].entry:fields[ti],nb=circ[ti].tight&&!ent?N8:N4,okd=(p,o)=>tg2||!(o%GW&&Math.abs(o)>1)||!Mt[p+(o>0?GW:-GW)]&&!Mt[nbr(p,o-(o>0?GW:-GW))];// out in the open, no diagonal corner-cutting
  const nx=p=>{let q=p;for(const o of nb){const n=nbr(p,o);if(f[n]>=0&&f[n]<f[q]&&okd(p,o))q=n}if(q==p)for(const o of nb){const n=nbr(p,o);if(f[n]>=0&&f[n]<f[q])q=n}return q};// (if that's the only way down, cut it anyway)
  // on a wraparound map, take the short way round: a point across the seam gets coordinates next to the bot
- const U=pt=>{const d=pt.x-b.x;return!WRAP||Math.abs(d)<=WD/2?pt:{x:pt.x-Math.sign(d)*WD,y:pt.y,dot:pt===circ[ti]}};
+ const U=pt=>{
+  if(TORUS)return{x:pt.x-Math.round((pt.x-b.x)/WD)*WD,y:pt.y-Math.round((pt.y-b.y)/WD)*WD,dot:pt===circ[ti]};
+  const d=pt.x-b.x;return!WRAP||Math.abs(d)<=WD/2?pt:{x:pt.x-Math.sign(d)*WD,y:pt.y,dot:pt===circ[ti]}
+ };
  let p=cell,w=null,first=null;
  for(let k=0;k<8;k++){const pt=U(f[p]==0&&!ent?circ[ti]:{x:(p%GW+.5)*T,y:(Math.floor(p/GW)+.5)*T});if(!first)first=pt;
   if(clearLine(b.x,b.y,pt.x,pt.y,tg2?12:30))w=pt;else if(w)break;
@@ -526,7 +549,8 @@ function update(){
  if(overlay&&mode!='online')return;
  if(shake>0)shake--;
  for(const p of parts){const ox=p.x,oy=p.y;p.x+=p.vx;p.y+=p.vy;if(p.dr&&!p.hold){p.vx*=p.dr;p.vy*=p.dr}if(p.mx!=null){const[gx,gy]=gravAt(p.x,p.y);p.mx+=gx;p.my+=gy;p.x+=p.mx;p.y+=p.my;if(!p.hold){p.mx*=.997;p.my*=.997}}
-  if(GR){const dx=p.x-ox,dy=p.y-oy,L2=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1,((GCX-ox)*dx+(GCY-oy)*dy)/L2)),sx=ox+dx*t,sy=oy+dy*t;if((sx-GCX)**2+(sy-GCY)**2<GR*GR){p.gone=1;continue}}
+  if(TORUS){p.x=(p.x%WD+WD)%WD;p.y=(p.y%WD+WD)%WD}
+  if(GR){let dx=p.x-ox,dy=p.y-oy;if(TORUS){dx-=Math.round(dx/WD)*WD;dy-=Math.round(dy/WD)*WD}const L2=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1,((GCX-ox)*dx+(GCY-oy)*dy)/L2)),segx=ox+dx*t,segy=oy+dy*t;if((segx-GCX)**2+(segy-GCY)**2<GR*GR){p.gone=1;continue}}
   if(!p.hold)p.l--}parts=parts.filter(p=>!p.gone&&(p.hold||p.l>0));
  if(state!='play'||overlay||ctrl!=='stick')aim=null;
  if(state!='play'&&state!='over')return;
@@ -545,10 +569,11 @@ function update(){
  step(P1,tl,tr,tt);
  if(mode=='online'){P2.tx+=P2.vx;P2.ty+=P2.vy;
   // wraparound map: the guess follows the same edge rules as a real ship, and the glide takes the short way across the seam
-  if(WRAP){if(P2.ty<0){P2.ty=-P2.ty;P2.vy=-P2.vy;P2.tx+=WD/2;P2.a=-P2.a}P2.tx=(P2.tx%WD+WD)%WD}
-  let dX=P2.tx-P2.x;if(WRAP)dX-=Math.round(dX/WD)*WD;
-  if(Math.abs(dX)>WD/4){P2.x=P2.tx;P2.y=P2.ty}else{P2.x+=dX*.3;P2.y+=(P2.ty-P2.y)*.3}// over the pole: jump, like a real ship does
-  if(WRAP)P2.x=(P2.x%WD+WD)%WD;if(P2.th&&!P2.dead)thrustFx(P2);
+  if(TORUS){P2.tx=(P2.tx%WD+WD)%WD;P2.ty=(P2.ty%WD+WD)%WD}
+  else if(WRAP){if(P2.ty<0){P2.ty=-P2.ty;P2.vy=-P2.vy;P2.tx+=WD/2;P2.a=-P2.a}P2.tx=(P2.tx%WD+WD)%WD}
+  let dX=P2.tx-P2.x,dY=P2.ty-P2.y;if(WRAP)dX-=Math.round(dX/WD)*WD;if(TORUS)dY-=Math.round(dY/WD)*WD;
+  if(Math.abs(dX)>WD/4||TORUS&&Math.abs(dY)>WD/4){P2.x=P2.tx;P2.y=P2.ty}else{P2.x+=dX*.3;P2.y+=dY*.3}
+  if(WRAP)P2.x=(P2.x%WD+WD)%WD;if(TORUS)P2.y=(P2.y%WD+WD)%WD;if(P2.th&&!P2.dead)thrustFx(P2);
   if(++tick%3==0)send({t:'s',x:P1.x|0,y:P1.y|0,vx:+P1.vx.toFixed(2),vy:+P1.vy.toFixed(2),a:+P1.a.toFixed(2),d:P1.dead?1:0,th:tt&&!P1.dead?1:0})}
  else if(mode=='bot'){const[l,r,t]=live?bot(P2):[0,0,0];step(P2,l,r,t)}
  else if(live)tm++;
@@ -558,8 +583,9 @@ function update(){
  else if(P1.n>=need||P2.n>=need){state='over';msg2='';
   if(P1.n>P2.n){wins[0]++;msg='You Win!'}else if(P1.n<P2.n){wins[1]++;msg='You Lose'}else msg='Draw'}}
 // Where world x lands on screen; on a wraparound map, the copy nearest the view.
-const sx=x=>{let d=x-camx;if(WRAP){if(d<W/2-WD/2)d+=WD;else if(d>W/2+WD/2)d-=WD}return d};
-function shipDraw(s){if(s.dead)return;g.save();g.translate(sx(s.x),s.y-camy);g.rotate(s.a);g.strokeStyle=s.col;g.lineWidth=2;
+const sx=x=>{let d=x-camx;if(TORUS){d=((d-W/2+WD/2)%WD+WD)%WD-WD/2+W/2}else if(WRAP){if(d<W/2-WD/2)d+=WD;else if(d>W/2+WD/2)d-=WD}return d};
+const sy=y=>{let d=y-camy;if(TORUS){d=((d-H/2+WD/2)%WD+WD)%WD-WD/2+H/2}return d};
+function shipDraw(s){if(s.dead)return;g.save();g.translate(sx(s.x),sy(s.y));g.rotate(s.a);g.strokeStyle=s.col;g.lineWidth=2;
  g.beginPath();g.moveTo(22,0);g.lineTo(-16,13);g.lineTo(-8,0);g.lineTo(-16,-13);g.closePath();g.stroke();g.restore()}
 // Big text (24px and up) in the arcade face, a little smaller since it runs wide; small text stays in Georgia.
 function txt(t,x,y,sz,col,al){g.font=sz>=24?`${Math.round(sz*.82)}px Audiowide,Georgia,serif`:`italic ${sz}px Georgia,serif`;g.fillStyle=col;g.textAlign=al||'center';g.fillText(t,x,y)}
@@ -662,20 +688,24 @@ function draw(){
   txt(controlHint(),W/2,o+552,16,'#8f93c8');txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,o+576,16,'#ffdc3c');fsIcon();return}
  const sj=shake*.7;
  camx=(P1.dead&&P1.gx!=null?P1.gx+P1.cox:camX(P1.x))+(Math.random()-.5)*sj;camy=(P1.dead&&P1.gy!=null?P1.gy+P1.coy:camY(P1.y))+(Math.random()-.5)*sj;
- g.save();g.translate(-camx,-camy);g.fillStyle=RK;g.fillRect(camx,camy,W,H);g.scale(2,2);
- for(const k of WRAP?[-1,0,1].filter(k=>camx<(k+1)*WD&&camx+W>k*WD):[0]){if(k){g.save();g.translate(k*WW,0)}// a wraparound map is drawn again beside itself
+ g.save();g.translate(-camx,-camy);g.fillStyle=TORUS?'#000':RK;g.fillRect(camx,camy,W,H);g.scale(2,2);
+ const kxs=WRAP?[-1,0,1].filter(k=>camx<(k+1)*WD&&camx+W>k*WD):[0];
+ const kys=TORUS?[-1,0,1].filter(k=>camy<(k+1)*WD&&camy+H>k*WD):[0];
+ for(const ky of kys)for(const kx of kxs){const off=kx||ky;if(off){g.save();g.translate(kx*WW,ky*WW)}// a wraparound map is drawn again beside itself
  g.fillStyle='#000';g.fill(WP,'evenodd');g.strokeStyle=ED;g.lineWidth=.75;g.lineJoin='miter';g.miterLimit=4;g.stroke(WE);
- g.strokeStyle='#ffdc3c';g.lineWidth=1.25;g.beginPath();for(const p of pads){g.moveTo(p.mx-p.hw,p.my-.6*GD);g.lineTo(p.mx+p.hw,p.my-.6*GD)}g.stroke();if(k)g.restore()}g.restore();
+ g.strokeStyle='#ffdc3c';g.lineWidth=1.25;g.beginPath();for(const p of pads){g.moveTo(p.mx-p.hw,p.my-.6*GD);g.lineTo(p.mx+p.hw,p.my-.6*GD)}g.stroke();if(off)g.restore()}g.restore();
  g.strokeStyle='#fff';g.lineWidth=1.5;
- for(const c of circ)if(!c.t){g.beginPath();g.arc(sx(c.x),c.y-camy,7,0,6.283);g.stroke()}
+ for(const c of circ)if(!c.t){g.beginPath();g.arc(sx(c.x),sy(c.y),7,0,6.283);g.stroke()}
  for(const p of parts){const a=p.hold?1:p.l/p.L;g.globalAlpha=a;
-  if(p.ring){g.strokeStyle=p.c;g.lineWidth=2*a+.5;g.beginPath();g.arc(sx(p.x),p.y-camy,p.ring+(1-a)*26,0,6.283);g.stroke()}
-  else if(p.flash){g.fillStyle=p.c;g.globalAlpha=a*.7;g.beginPath();g.arc(sx(p.x),p.y-camy,p.flash*(1.2-a*.6),0,6.283);g.fill()}
-  else{g.strokeStyle=p.c;g.lineWidth=p.w||1.5;const pvx=p.vx+(p.mx||0),pvy=p.vy+(p.my||0);g.beginPath();g.moveTo(sx(p.x),p.y-camy);g.lineTo(sx(p.x)-pvx*EXP.trail,p.y-camy-pvy*EXP.trail);g.stroke()}}
+  if(p.ring){g.strokeStyle=p.c;g.lineWidth=2*a+.5;g.beginPath();g.arc(sx(p.x),sy(p.y),p.ring+(1-a)*26,0,6.283);g.stroke()}
+  else if(p.flash){g.fillStyle=p.c;g.globalAlpha=a*.7;g.beginPath();g.arc(sx(p.x),sy(p.y),p.flash*(1.2-a*.6),0,6.283);g.fill()}
+  else{g.strokeStyle=p.c;g.lineWidth=p.w||1.5;const pvx=p.vx+(p.mx||0),pvy=p.vy+(p.my||0),px=sx(p.x),py=sy(p.y);g.beginPath();g.moveTo(px,py);g.lineTo(px-pvx*EXP.trail,py-pvy*EXP.trail);g.stroke()}}
  g.globalAlpha=1;if(mode!='time')shipDraw(P2);shipDraw(P1);
  const mx=W-MW-8,my=8,k=MW/WD;if(!mini)mini=buildMini();
  g.globalAlpha=.85;g.drawImage(mini,mx,my,MW,MW);g.globalAlpha=1;g.lineWidth=1;g.strokeStyle='#556';g.strokeRect(mx,my,MW,MW);
- g.save();g.beginPath();g.rect(mx,my,MW,MW);g.clip();g.strokeStyle='rgba(255,255,255,.35)';g.strokeRect(mx+camx*k,my+camy*k,W*k,H*k);g.restore();
+ g.save();g.beginPath();g.rect(mx,my,MW,MW);g.clip();g.strokeStyle='rgba(255,255,255,.35)';
+ if(TORUS){for(const ox of[-WD,0,WD])for(const oy of[-WD,0,WD]){const vx=camx+ox,vy=camy+oy;if(vx+W>0&&vx<WD&&vy+H>0&&vy<WD)g.strokeRect(mx+vx*k,my+vy*k,W*k,H*k)}}
+ else g.strokeRect(mx+camx*k,my+camy*k,W*k,H*k);g.restore();
  g.fillStyle='#fff';for(const c of circ)if(!c.t){g.beginPath();g.arc(mx+c.x*k,my+c.y*k,1.8,0,6.283);g.fill()}
  if(mode!='time'){g.fillStyle=P2.col;g.fillRect(mx+P2.x*k-2,my+P2.y*k-2,4,4)}g.fillStyle=P1.col;g.fillRect(mx+P1.x*k-2.5,my+P1.y*k-2.5,5,5);
  const me=flag(myC)+' You';

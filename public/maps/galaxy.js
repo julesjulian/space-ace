@@ -22,9 +22,9 @@ addMap('NGC 3982',(()=>{
   const th=arm.theta(r);holes.push([cx+r*Math.cos(th),cy+r*Math.sin(th)]);
  }
  const add=(s,x,y)=>{
-  if(x<s+8||x>2016-s-8||y<s+8||y>2016-s-8||y>1925)return;
+  if(x<s+8||x>2016-s-8||y<s+8||y>2016-s-8)return;
   if(Math.hypot(x-cx,y-cy)<78+s)return;
-  if(y>1800&&Math.hypot(x-1000,y-1890)<88+s)return;
+  if(Math.hypot(x-1000,y-1960)<100+s)return;
   for(const[hx,hy]of holes)if(Math.hypot(x-hx,y-hy)<19+s)return;
   stars.push([s,x,y]);
  };
@@ -65,11 +65,10 @@ addMap('NGC 3982',(()=>{
   const a=rn()*6.2832,rad=845+rn()*150;
   add(3.5+rn()*2.5,cx+rad*Math.cos(a),cy+rad*Math.sin(a));
  }
- return[215,1,[1000,1880],(P,C,K,S,Z,R,Q,O,D)=>{
+ return[215,1,[1000,1960],(P,C,K,S,Z,R,Q,O,D)=>{
   R(0,0,2016,2016);
-  Q(0,0,2016,0,1944,300,1940,700,1941,1000,1942,1300,1939,1700,1941,2016,1946,2016,2016);
   K(72,1000,1000);C(54,1000,1000);
   for(const[s,x,y]of stars)K(s,x,y);
-  D(1000,1880);
- },{seed:398200,radial:[1000,1000,12000,54],pads:1,circ:holes.map(([x,y])=>[Math.round(x),Math.round(y)])}];
+  D(1000,1960);
+ },{seed:398200,radial:[1000,1000,12000,54],torus:1,air:1,circ:holes.map(([x,y])=>[Math.round(x),Math.round(y)])}];
 })());
