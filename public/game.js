@@ -388,7 +388,89 @@ let msel = 0,
   camx = 0,
   camy = 0,
   tm = 0,
+  menuCam = 0,
+  menuShip = null,
+  menuCircles = null,
+  menuRocks = null,
   shake = 0;
+const menuSceneInit = () => {
+  if (menuShip) return;
+  menuRocks = [
+    [190, 430, 48], [570, 150, 38], [910, 410, 55],
+    [1320, 210, 42], [1710, 470, 62],
+  ];
+  menuCircles = [
+    [300, 260], [680, 390], [1040, 180], [1450, 350], [1840, 230],
+  ].map(([x, y]) => ({ x, y, caught: 0 }));
+  menuShip = { x: 500, y: 300, vx: 0.6, vy: -0.15, a: -0.15, col: "#7dff9a" };
+};
+function menuMod(x, m) { return ((x % m) + m) % m; }
+function menuCopyNear(x, cam, m) {
+  let d = x - cam;
+  d = menuMod(d + m / 2, m) - m / 2;
+  return cam + d;
+}
+function updateMenuScene() {
+  menuSceneInit();
+  menuCam = menuMod(menuCam + 0.72, 2016);
+  const ship = menuShip;
+  let target = menuCircles[0];
+  let td = Infinity;
+  for (const c of menuCircles) {
+    if (c.caught) continue;
+    const x = menuCopyNear(c.x, ship.x, 2016),
+      d = Math.hypot(x - ship.x, c.y - ship.y);
+    if (d < td) { td = d; target = { x, y: c.y }; }
+  }
+  if (!target) {
+    for (const c of menuCircles) c.caught = 0;
+    target = { x: menuCopyNear(menuCircles[0].x, ship.x, 2016), y: menuCircles[0].y };
+  }
+  let tx = target.x - ship.x,
+    ty = target.y - ship.y;
+  for (const [rx, ry, rr] of menuRocks) {
+    const x = menuCopyNear(rx, ship.x, 2016),
+      dx = ship.x - x,
+      dy = ship.y - ry,
+      d = Math.hypot(dx, dy);
+    if (d < rr + 55) {
+      const k = (rr + 55 - d) / (rr + 55);
+      tx += (dx / (d || 1)) * k * 180;
+      ty += (dy / (d || 1)) * k * 180;
+    }
+  }
+  const want = Math.atan2(ty, tx),
+    err = Math.atan2(Math.sin(want - ship.a), Math.cos(want - ship.a));
+  ship.a += Math.max(-0.045, Math.min(0.045, err * 0.12));
+  if (Math.abs(err) < 1.05) {
+    ship.vx += Math.cos(ship.a) * 0.045;
+    ship.vy += Math.sin(ship.a) * 0.045;
+  }
+  ship.vx *= 0.992;
+  ship.vy *= 0.992;
+  ship.x += ship.vx;
+  ship.y += ship.vy;
+  ship.x = menuMod(ship.x, 2016);
+  ship.y = Math.max(55, Math.min(H - 55, ship.y));
+  if (ship.y <= 55 || ship.y >= H - 55) ship.vy *= -1;
+  for (const c of menuCircles) {
+    const x = menuCopyNear(c.x, ship.x, 2016);
+    if (!c.caught && Math.hypot(x - ship.x, c.y - ship.y) < 22) c.caught = 24;
+  }
+  for (const c of menuCircles) {
+    if (c.caught > 0) {
+      c.caught--;
+      if (c.caught === 0) c.caught = -120;
+    } else if (c.caught < 0) {
+      c.caught++;
+      if (c.caught === 0) c.caught = 0;
+    }
+  }
+  let sd = ship.x - menuCam;
+  sd = menuMod(sd + W / 2, 2016) - W / 2;
+  if (sd < 40) ship.x += 2016;
+  else if (sd > W - 40) ship.x -= 2016;
+}
 addEventListener("keydown", (e) => {
   if (overlay) {
     if (e.code == "KeyP" || e.code == "KeyM") {
@@ -1573,6 +1655,7 @@ function update() {
     if (!p.hold) p.l--;
   }
   parts = parts.filter((p) => !p.gone && (p.hold || p.l > 0));
+  if (state == "menu") updateMenuScene();
   if (overlay || ctrl !== "stick") aim = null;
   if (state != "play" && state != "over") return;
   if (cd > 0) {
@@ -1830,6 +1913,65 @@ function drawOverlay() {
   }
   g.restore();
 }
+function drawMenuScene() {
+  g.save();
+  g.fillStyle = "#070912";
+  g.fillRect(0, 0, W, H);
+  const period = 2016;
+  const sx0 = (x) => {
+    let d = x - menuCam;
+    d = menuMod(d + period / 2, period) - period / 2;
+    return W / 2 + d;
+  };
+  g.translate(0, (H - 600) / 2);
+  g.globalAlpha = 0.42;
+  g.strokeStyle = "#8b9a9f";
+  g.lineWidth = 2;
+  for (const [rx, ry, rr] of menuRocks) {
+    for (const k of [-1, 0, 1]) {
+      const cx = sx0(rx + k * period);
+      if (cx < -rr || cx > W + rr) continue;
+      g.beginPath();
+      g.moveTo(cx - rr, ry);
+      g.lineTo(cx - rr * 0.52, ry - rr * 0.72);
+      g.lineTo(cx - rr * 0.05, ry - rr * 0.42);
+      g.lineTo(cx + rr * 0.45, ry - rr * 0.68);
+      g.lineTo(cx + rr, ry - rr * 0.12);
+      g.lineTo(cx + rr * 0.72, ry + rr * 0.5);
+      g.lineTo(cx + rr * 0.12, ry + rr * 0.62);
+      g.lineTo(cx - rr * 0.48, ry + rr * 0.42);
+      g.closePath();
+      g.stroke();
+    }
+  }
+  g.strokeStyle = "#dfe6ff";
+  g.lineWidth = 1.5;
+  for (const c of menuCircles) {
+    if (c.caught === 24) continue;
+    for (const k of [-1, 0, 1]) {
+      const cx = sx0(c.x + k * period);
+      if (cx < -10 || cx > W + 10) continue;
+      g.beginPath();
+      g.arc(cx, c.y, 7, 0, Math.PI * 2);
+      g.stroke();
+    }
+  }
+  const ship = menuShip;
+  const shipX = sx0(ship.x);
+  g.globalAlpha = 0.9;
+  g.save();
+  g.translate(shipX, ship.y);
+  g.rotate(ship.a);
+  g.strokeStyle = ship.col;
+  g.lineWidth = 2.5;
+  g.beginPath();
+  g.moveTo(22, 0); g.lineTo(-16, 13); g.lineTo(-8, 0); g.lineTo(-16, -13); g.closePath();
+  g.stroke();
+  g.restore();
+  g.restore();
+  g.fillStyle = "rgba(0,0,0,.58)";
+  g.fillRect(0, 0, W, H);
+}
 function draw() {
   syncLobbyAndSettings();
   if (tg) tgSync();
@@ -1898,7 +2040,9 @@ function draw() {
     return;
   }
   if (state == "menu") {
-    txt("Space Ace", W / 2, o + 150, 64, "#b9bdff");
+    menuSceneInit();
+    drawMenuScene();
+    txt("Space Ace", W / 2, o + 150, 64, "#e4e5ff");
     txt("fly the caves · catch the circles", W / 2, o + 198, 17, "#8f93c8");
     const cols = ["#7dff9a", "#ffb347", "#b79bff", "#cfd2ff"],
       opts = ["▶ Race the bot", "⏱ Time trial: catch every circle", "◆ Play a friend online", "⚙ Settings"];
