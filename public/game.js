@@ -926,9 +926,10 @@ const rgb = (a) => "rgb(" + a.map(Math.round) + ")";
 
 // Flatten the last one-pixel steps on a nearly level rock, including the
 // shoulders outside the yellow strip. Keep the full ledge when tracing it.
-function levelLedges(extendPads = true) {
+function levelLedges({ extendPads = true, wide }) {
   const corners = new Set();
-  for (const { mx, my, hw } of pads) {
+  for (const pad of pads) {
+    const { mx, my, hw } = pad;
     const rock = (GD > 0 ? my : my - 1) * WW;
     const air = rock - GD * WW;
     const extend = (x, direction) => {
@@ -942,7 +943,7 @@ function levelLedges(extendPads = true) {
     };
     let left = mx - hw,
       right = mx + hw;
-    if (extendPads) {
+    if (extendPads && !(wide && pad === pads[0])) {
       while (left > 0 && extend(left - 1, -1)) left--;
       while (right < WW && extend(right, 1)) right++;
     }
@@ -1257,16 +1258,18 @@ function newRound(n) {
     }
     let hw = fx.padw || 35;
     if (!pads.length && fx.wide) {
-      let l = x,
-        rr = x;
-      while (l > 0 && !mask[(f - 40) * WW + l]) l--;
-      while (rr < WW - 1 && !mask[(f - 40) * WW + rr]) rr++;
-      x = (l + rr + 1) >> 1;
-      hw = (rr - l - 1) >> 1;
-    }
-    for (let py = f - 40; py < f + 40; py++) {
-      const solid = (py - f) * GD >= 0;
-      mask.fill(solid ? 1 : 0, py * WW + x - hw, py * WW + x + hw);
+      // Follow the entire flat floor without cutting into sloping tunnel walls.
+      const floor = (px) => mask[f * WW + px] && !mask[(f - GD) * WW + px];
+      let left = x, right = x + 1;
+      while (left > 0 && floor(left - 1)) left--;
+      while (right < WW && floor(right)) right++;
+      x = (left + right) / 2;
+      hw = (right - left) / 2;
+    } else {
+      for (let py = f - 40; py < f + 40; py++) {
+        const solid = (py - f) * GD >= 0;
+        mask.fill(solid ? 1 : 0, py * WW + x - hw, py * WW + x + hw);
+      }
     }
     if (GD < 0) f++; // upside down, the pad's surface is the underside of the rock
     pads.push({ mx: x, my: f, hw, x: x * 2, py: f * 2, x0: (x - hw) * 2, x1: (x + hw) * 2 });
@@ -1296,7 +1299,7 @@ function newRound(n) {
     }
   }
   // Vectorize the walls, then rebuild the collision mask from those same polygons: what you see is what you hit.
-  const LP = trace(levelLedges(fx.extendPads));
+  const LP = trace(levelLedges(fx));
   WP = wallPath(LP);
   WE = WRAP ? edgePath(LP) : WP;
   q.fillStyle = "#000";

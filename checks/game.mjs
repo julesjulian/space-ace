@@ -49,6 +49,19 @@ try {
             }
           }
         }
+        if (map[4].wide && pad === pads[0]) {
+          if (pad.hw <= 35) throw new Error(label + " is no wider than a standard pad");
+          // A straight wall meets each end. A step or crag would cross one of
+          // these rays between the corner and the surrounding slope.
+          for (const side of [-1, 1]) {
+            const edge = pad.mx + side * pad.hw;
+            for (let deg = 5; deg < 360; deg += 10) {
+              const a = deg * Math.PI / 180;
+              const open = (r) => probe.isPointInPath(openPath, edge + r * Math.cos(a), pad.my + r * Math.sin(a), "evenodd");
+              if (open(1) !== open(10)) throw new Error(label + " has a step near x=" + edge);
+            }
+          }
+        }
         const ship = physics.spawn(pad, "green");
         const { x, y, a } = ship;
         for (let frame = 0; frame < 60 * 60; frame++) {
