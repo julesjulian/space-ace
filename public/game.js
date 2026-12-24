@@ -440,6 +440,21 @@ function updateMenuScene() {
   if (Math.abs(err) < 1.35) {
     ship.vx += Math.cos(ship.a) * 0.105;
     ship.vy += Math.sin(ship.a) * 0.105;
+    for (let i = 0; i < 2; i++) {
+      const a = ship.a + Math.PI + (i ? 0.18 : -0.18),
+        v = 1.2 + Math.random() * 1.4;
+      parts.push({
+        x: ship.x - Math.cos(ship.a) * 18,
+        y: ship.y - Math.sin(ship.a) * 18,
+        vx: Math.cos(a) * v + ship.vx * 0.3,
+        vy: Math.sin(a) * v + ship.vy * 0.3,
+        l: 18,
+        L: 18,
+        c: ship.col,
+        w: 1.5,
+        hold: 0,
+      });
+    }
   }
   ship.vx *= 0.988;
   ship.vy *= 0.988;
@@ -457,6 +472,7 @@ function updateMenuScene() {
   const cx = menuCopyNear(c.x, ship.x, 2016);
   if (Math.hypot(cx - ship.x, c.y - ship.y) < 20) {
     c.caught = 24;
+    pop({ x: cx, y: c.y }, ship.col);
     ship.target = (ship.target + 1) % menuCircles.length;
   }
   for (const circle of menuCircles) {
@@ -1646,13 +1662,17 @@ function update() {
         p.my *= 0.997;
       }
     }
-    if (TORUS) {
-      p.x = ((p.x % WD) + WD) % WD;
-      p.y = ((p.y % WD) + WD) % WD;
-    }
-    if (physics.ghostHorizon(ox, oy, p.x, p.y)) {
-      p.gone = 1;
-      continue;
+    if (state == "menu") {
+      p.x = menuMod(p.x, 2016);
+    } else {
+      if (TORUS) {
+        p.x = ((p.x % WD) + WD) % WD;
+        p.y = ((p.y % WD) + WD) % WD;
+      }
+      if (physics.ghostHorizon(ox, oy, p.x, p.y)) {
+        p.gone = 1;
+        continue;
+      }
     }
     if (!p.hold) p.l--;
   }
@@ -1976,6 +1996,25 @@ function drawMenuScene() {
   g.moveTo(22, 0); g.lineTo(-16, 13); g.lineTo(-8, 0); g.lineTo(-16, -13); g.closePath();
   g.stroke();
   g.restore();
+  for (const p of parts) {
+    const px = sx0(p.x),
+      py = p.y + (H - 600) / 2;
+    g.globalAlpha = p.hold ? 1 : p.l / p.L;
+    if (p.ring) {
+      g.strokeStyle = p.c;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(px, py, p.ring + (1 - g.globalAlpha) * 26, 0, Math.PI * 2);
+      g.stroke();
+    } else {
+      g.strokeStyle = p.c;
+      g.lineWidth = p.w || 1.5;
+      g.beginPath();
+      g.moveTo(px, py);
+      g.lineTo(px - p.vx * 2.5, py - p.vy * 2.5);
+      g.stroke();
+    }
+  }
   g.restore();
   g.fillStyle = "rgba(0,0,0,.58)";
   g.fillRect(0, 0, W, H);
