@@ -1,0 +1,225 @@
+export const WW = 2016,
+  HH = 2016,
+  WD = WW * 2;
+const G = 0.03;
+// The ship as drawn (nose, wing tip, tail notch, wing tip), grown 7% so its line width counts too.
+const HULL = [
+    [22, 0],
+    [-16, 13],
+    [-8, 0],
+    [-16, -13],
+  ].map(([x, y]) => [-4.5 + (x + 4.5) * 1.07, y * 1.07]),
+  OUT = [];
+for (let i = 0; i < 4; i++) {
+  const a = HULL[i],
+    b = HULL[(i + 1) % 4],
+    n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3);
+  for (let k = 0; k < n; k++) OUT.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+}
+export { HULL };
+
+// Each race owns its terrain and gravity. Positions are in world pixels, twice the mask resolution.
+export function createPhysics({ mask, pads, options, onThrust }) {
+  const GD = options.inv ? -1 : 1,
+    TORUS = !!options.torus,
+    WRAP = !!options.wrap || TORUS;
+  const [cx, cy, GM, horizon = 0] = options.radial || [0, 0, 0];
+  const GCX = cx * 2,
+    GCY = cy * 2,
+    GR = horizon * 2;
+  function gravAt(x, y) {
+    if (!GM) return [0, GD * G];
+    let dx = GCX - x,
+      dy = GCY - y;
+    if (TORUS) {
+      dx -= Math.round(dx / WD) * WD;
+      dy -= Math.round(dy / WD) * WD;
+    }
+    const r2 = dx * dx + dy * dy || 1,
+      r = Math.sqrt(r2),
+      a = GM / r2;
+    return [(a * dx) / r, (a * dy) / r];
+  }
+  function ghostHorizon(ox, oy, nx, ny) {
+    if (!GR) return false;
+    let dx = nx - ox,
+      dy = ny - oy,
+      cx = GCX,
+      cy = GCY;
+    if (TORUS) {
+      dx -= Math.round(dx / WD) * WD;
+      dy -= Math.round(dy / WD) * WD;
+      cx = ox + ((((GCX - ox + WD / 2) % WD) + WD) % WD) - WD / 2;
+      cy = oy + ((((GCY - oy + WD / 2) % WD) + WD) % WD) - WD / 2;
+    }
+    const L2 = dx * dx + dy * dy || 1,
+      t = Math.max(0, Math.min(1, ((cx - ox) * dx + (cy - oy) * dy) / L2)),
+      px = ox + dx * t,
+      py = oy + dy * t;
+    return (px - cx) ** 2 + (py - cy) ** 2 < GR * GR;
+  }
+  // On a wraparound map (fx.wrap) the east and west edges meet, and past the top edge (the North Pole) you're on the far side, half the world away.
+  // On a torus map (fx.torus), both axes wrap without any pole shift.
+  function solid(x, y) {
+    if (TORUS) {
+      x = ((x % WD) + WD) % WD;
+      y = ((y % WD) + WD) % WD;
+    } else if (WRAP) {
+      if (y < 0) {
+        y = -y;
+        x += WD / 2;
+      }
+      x = ((x % WD) + WD) % WD;
+    }
+    const px = x >> 1,
+      py = y >> 1;
+    return x < 0 || y < 0 || px >= WW || py >= HH || mask[py * WW + px];
+  }
+  // Does the ship at (x,y), pointing at angle a, touch rock anywhere along its outline?
+  const hit = (x, y, a) => {
+    const c = Math.cos(a),
+      s = Math.sin(a);
+    return OUT.some((p) => solid(x + p[0] * c - p[1] * s, y + p[0] * s + p[1] * c));
+  };
+  // How far the ship reaches below its centre at angle a (where it touches a pad).
+  const low = (a) => {
+    const c = Math.cos(a),
+      s = Math.sin(a);
+    return Math.max(...HULL.map((p) => p[0] * s + p[1] * c));
+  };
+  const hi = (a) => {
+    const c = Math.cos(a),
+      s = Math.sin(a);
+    return Math.max(...HULL.map((p) => -p[0] * s - p[1] * c));
+  };
+  function spawn(p, col) {
+    const u = GD > 0 ? -Math.PI / 2 : Math.PI / 2;
+    if (p.air)
+      return { x: p.x, y: p.py, home: p, pad: p, vx: 0, vy: 0, a: u, dead: 0, n: 0, col, land: 0, fix: 0 };
+    return {
+      x: p.x,
+      y: GD > 0 ? p.py - low(u) - 1 : p.py + hi(u) + 1,
+      home: p,
+      pad: p,
+      vx: 0,
+      vy: 0,
+      a: u,
+      dead: 0,
+      n: 0,
+      col,
+      land: 1,
+      fix: 0,
+    };
+  }
+  // The camera follows the simulated trajectory until respawn.
+  function crash(s) {
+    s.dead = 100;
+    s.fix = 0;
+    s.care = (s.care || 0) + 1;
+    s.gx = s.x;
+    s.gy = s.y;
+    s.gvx = s.vx;
+    s.gvy = s.vy;
+    return "crash";
+  }
+  function step(s, l, r, t, live = true) {
+    if (s.dead) {
+      if (!live) return "dead";
+      const [gx, gy] = gravAt(s.gx, s.gy);
+      s.gvx += gx;
+      s.gvy += gy;
+      s.gvx *= 0.9995;
+      s.gvy *= 0.9995;
+      const ox = s.gx,
+        oy = s.gy;
+      s.gx += s.gvx;
+      s.gy += s.gvy;
+      if (TORUS) {
+        s.gx = ((s.gx % WD) + WD) % WD;
+        s.gy = ((s.gy % WD) + WD) % WD;
+      } else if (WRAP && (s.gx < 0 || s.gx >= WD)) {
+        const k = s.gx < 0 ? WD : -WD;
+        s.gx += k;
+      }
+      if (ghostHorizon(ox, oy, s.gx, s.gy)) {
+        s.gx = GCX;
+        s.gy = GCY;
+        s.gvx = s.gvy = 0;
+      }
+      if (--s.dead > 0) return "dead";
+      const { x, y, a, land, pad } = spawn(s.home, s.col);
+      Object.assign(s, { x, y, a, land, pad, vx: 0, vy: 0 });
+      return "respawn";
+    }
+    if (s.land) l = r = 0;
+    s.a += (r - l) * 0.06;
+    if (s.fix > 0) {
+      if (l || r || t) s.fix = 0;
+      else {
+        const e = Math.atan2(
+          Math.sin((GD > 0 ? -Math.PI / 2 : Math.PI / 2) - s.a),
+          Math.cos((GD > 0 ? -Math.PI / 2 : Math.PI / 2) - s.a),
+        );
+        s.a += --s.fix ? e * 0.3 : e;
+      }
+    }
+    if (s.land && s.pad) s.y = GD > 0 ? s.pad.py - low(s.a) - 1 : s.pad.py + hi(s.a) + 1;
+    if (t) {
+      s.vx += Math.cos(s.a) * 0.13;
+      s.vy += Math.sin(s.a) * 0.13;
+      onThrust?.(s, l, r);
+      s.land = 0;
+    }
+    if (!(GM && s.land)) {
+      const [gx, gy] = gravAt(s.x, s.y);
+      s.vx += gx;
+      s.vy += gy;
+    }
+    s.vx *= 0.9995;
+    s.vy *= 0.9995;
+    s.x += s.vx;
+    s.y += s.vy;
+    if (TORUS) {
+      s.x = ((s.x % WD) + WD) % WD;
+      s.y = ((s.y % WD) + WD) % WD;
+    } else if (WRAP) {
+      if (s.y < 0) {
+        s.y = -s.y;
+        s.vy = -s.vy;
+        s.x += WD / 2;
+        s.a = -s.a;
+      }
+      s.x = ((s.x % WD) + WD) % WD;
+    }
+    if (hit(s.x, s.y, s.a)) {
+      const lo = GD > 0 ? low(s.a) : -hi(s.a),
+        p = pads.find((p) => s.x > p.x0 && s.x < p.x1 && Math.abs(s.y + lo - p.py) < 16),
+        d = Math.atan2(
+          Math.sin((GD > 0 ? -Math.PI / 2 : Math.PI / 2) - s.a),
+          Math.cos((GD > 0 ? -Math.PI / 2 : Math.PI / 2) - s.a),
+        );
+      if (
+        p &&
+        Math.abs(s.vy) < 1.5 &&
+        Math.abs(s.vx) < 1.5 &&
+        (s.land || s.vy * GD < 0 || Math.abs(d) < 0.35) &&
+        !hit(s.x, p.py - lo - GD, s.a)
+      ) {
+        s.y = p.py - lo - GD;
+        if (GD > 0 ? s.vy >= 0 : s.vy <= 0) {
+          if (!s.land) {
+            s.fix = 12;
+            s.home = p;
+          }
+          s.pad = p;
+          s.vy = 0;
+          s.vx *= 0.7;
+          s.land = 1;
+        }
+      } else return crash(s);
+    }
+    return "flying";
+  }
+
+  return { GD, WRAP, TORUS, spawn, step, solid, gravAt, ghostHorizon };
+}

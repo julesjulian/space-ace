@@ -20,7 +20,7 @@ Setup, in a chat with [@BotFather](https://t.me/BotFather):
 2. `/mybots` → your bot → Bot Settings → Configure Mini App → Enable Mini App → send the game's URL.
 3. Optional: `/mybots` → your bot → Bot Settings → Menu Button → the same URL, titled `Play`. This puts a Play button next to the message box in the bot's chat.
 4. Optional: `/setuserpic` → send `public/telegram-bot-picture.png`.
-5. Set `TG_BOT` in `public/index.html` to the bot's username, without the `@`. Invites sent from inside Telegram then look like `https://t.me/<bot>?startapp=ROOM` and open the game in Telegram. Until it's set, they carry the web link.
+5. Set `TG_BOT` in `public/game.js` to the bot's username, without the `@`. Invites sent from inside Telegram then look like `https://t.me/<bot>?startapp=ROOM` and open the game in Telegram. Until it's set, they carry the web link.
 6. For "your friend joined" messages: in BotFather, `/mybots` → your bot → API Token, and copy it. In the Cloudflare dashboard: Workers & Pages → `space-ace` → Settings → Variables and Secrets → Add → type **Secret**, name `TG_BOT_TOKEN`, paste the token → Deploy. Secrets stay set across deploys. Never commit the token; this repo is public.
 
 The worker only messages a player after checking Telegram's signature on their launch data with the token, and at most once a minute per player. To test locally, put `TG_BOT_TOKEN=…` in `.dev.vars` (ignored by git).
@@ -43,9 +43,13 @@ For the gameplay checks, install Chromium once after `npm ci`, then run the brow
 
 The suite loads the local game files, advances the simulation without waiting for real time, and checks that the bot can finish every map against an idle player.
 
+With `npm run dev` running, use `npm run test:online` in another terminal to exercise joining, scoring, rematching, and disconnecting with two isolated Chromium profiles. Set `WRANGLER_PORT` if you use a port other than 8787.
+
 ## How it works
 
-- `public/index.html` contains the game and registers the maps in order.
-- `public/maps/` holds one file per map. To add a map, give it a unique seed, append its script tag to `index.html`, and append its seed and circle count to `MAPS` in `src/worker.js`. Generated layouts use 13 circles. Run both test suites after a change.
+- `public/index.html` registers the maps in order. `public/game.js` handles input, rendering, and the game loop.
+- `public/physics.js` simulates flight, gravity, collisions, and respawns. `public/navigation.js` places circles and plans the bot's route.
+- `public/multiplayer.js` manages the WebSocket protocol, round IDs, and opponent movement between updates.
+- `public/maps/` holds one file per map. To add a map, give it a unique seed, append its script tag to `index.html`, and append its seed and circle count to `MAPS` in `src/worker.js`. Generated layouts use 13 circles. Run the unit and browser checks after a change.
 - `src/worker.js` runs one Durable Object per invite code. It checks the ordered map seeds before admitting a player, relays ship positions, awards circles, and tracks wins for the current pair. Each round has its own ID so delayed messages cannot affect the next race.
 - Telegram notifications use the same Durable Object binding with a separate object per verified Telegram user to enforce the one-minute cooldown across rooms.

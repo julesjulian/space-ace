@@ -1,0 +1,2126 @@
+import { createNavigation } from "./navigation.js";
+import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
+import { connectRoom, roomUrl, interpolateShip } from "./multiplayer.js";
+let W = 800,
+  H = 600,
+  S = 1,
+  mini = null,
+  selKey = "",
+  tg = null,
+  tgName = "",
+  tgWrite = null;
+const cv = document.getElementById("c"),
+  g = cv.getContext("2d"),
+  cs = document.getElementById("cs"),
+  padEl = document.getElementById("pad"),
+  multiEl = document.getElementById("multi"),
+  TOUCH = matchMedia("(any-pointer: coarse)").matches,
+  AIM_R = 64,
+  AIM_DEAD = 10,
+  AIM_BOTTOM_FRAC = 0.2,
+  AIM_FIRE = (60 * Math.PI) / 180,
+  AIM_LIFT = 20;
+let aim = null,
+  aimSilence = 0,
+  swipe = null;
+const EXP = {
+  count: 300,
+  carry: 1,
+  minSpeed: 0,
+  maxSpeed: 4,
+  curve: 1.6,
+  trail: 2,
+  thin: 1.5,
+  thick: 2.5,
+  flashSize: 46,
+  flashFrames: 10,
+};
+const MAP_ORDER = NAMES.map((_, i) => i).sort((a, b) => NAMES[a].localeCompare(NAMES[b]));
+// Fill the window. W x H is the visible world in game pixels: the short side shows 600-900 of them, so phones see
+// what they always did, bigger screens see more of the cave, and beyond that everything just gets larger.
+// The canvas gets as many pixels as the screen really has (devicePixelRatio, capped), so lines stay crisp.
+function fit() {
+  if (tg && tgV("8.0")) {
+    // in Telegram's fullscreen, keep the game clear of the status bar and Telegram's own buttons
+    const a = tg.safeAreaInset || {},
+      b = tg.contentSafeAreaInset || {},
+      st = document.documentElement.style;
+    st.paddingTop = `max(env(safe-area-inset-top,0px),${(a.top || 0) + (b.top || 0)}px)`;
+    st.paddingBottom = `max(env(safe-area-inset-bottom,0px),${(a.bottom || 0) + (b.bottom || 0)}px)`;
+  }
+  const rs = getComputedStyle(document.documentElement),
+    inset = parseFloat(rs.paddingTop) + parseFloat(rs.paddingBottom) || 0,
+    bh = padEl.offsetHeight ? padEl.offsetHeight + 20 : 0,
+    vv = window.visualViewport,
+    cw = Math.round(vv ? vv.width : innerWidth),
+    ch = Math.max(240, Math.round((vv ? vv.height : innerHeight) - inset - bh)),
+    sh = Math.min(cw, ch),
+    Z = sh / Math.min(900, Math.max(600, sh));
+  W = Math.round(cw / Z);
+  H = Math.round(ch / Z);
+  S = Z * Math.min(3, devicePixelRatio || 1, Math.sqrt(6e6 / (cw * ch)));
+  cv.width = Math.round(W * S);
+  cv.height = Math.round(H * S);
+  cv.style.width = cw + "px";
+  cv.style.height = ch + "px";
+  mini = null;
+  selKey = "";
+}
+// Phones report the new size late when going fullscreen or rotating, so measure again a few times after.
+const refit = () => {
+  fit();
+  [100, 300, 700].forEach((t) => setTimeout(fit, t));
+};
+addEventListener("resize", refit);
+addEventListener("orientationchange", refit);
+document.addEventListener("fullscreenchange", refit);
+document.addEventListener("webkitfullscreenchange", refit);
+if (window.visualViewport) visualViewport.addEventListener("resize", refit);
+fit();
+// Fullscreen (desktop, Android, iPad; iPhones get it via "Add to Home Screen"). Browsers only allow it from a click/tap or key.
+const DE = document.documentElement,
+  isFS = () => (tgV("8.0") ? tg.isFullscreen : !!(document.fullscreenElement || document.webkitFullscreenElement));
+let fsOK = !!(DE.requestFullscreen || DE.webkitRequestFullscreen);
+function toggleFS() {
+  const d = document;
+  try {
+    if (tgV("8.0")) tg.isFullscreen ? tg.exitFullscreen() : tg.requestFullscreen();
+    else if (isFS()) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+    else {
+      const r = (DE.requestFullscreen || DE.webkitRequestFullscreen).call(DE, { navigationUI: "hide" });
+      if (r && r.catch) r.catch(() => {});
+    }
+  } catch (e) {}
+}
+const onFSButton = (e) => {
+  if (!fsOK || !e || e.clientX == null) return false;
+  const r = cv.getBoundingClientRect();
+  return ((e.clientX - r.left) / r.width) * W > W - 64 && ((e.clientY - r.top) / r.height) * H > H - 64;
+};
+cv.addEventListener("click", (e) => {
+  if (performance.now() < aimSilence) return;
+  if (onFSButton(e)) toggleFS();
+});
+function fsIcon() {
+  if (!fsOK) return;
+  const x = W - 44,
+    y = H - 44,
+    s = 28,
+    k = 9,
+    f = isFS();
+  g.globalAlpha = 0.6;
+  g.strokeStyle = "#cfd2ff";
+  g.lineWidth = 2.5;
+  g.beginPath();
+  for (const [cx, cy, dx, dy] of [
+    [x, y, 1, 1],
+    [x + s, y, -1, 1],
+    [x, y + s, 1, -1],
+    [x + s, y + s, -1, -1],
+  ])
+    // four corner brackets: pointing out = enter, in = exit
+    if (!f) {
+      g.moveTo(cx + dx * k, cy);
+      g.lineTo(cx, cy);
+      g.lineTo(cx, cy + dy * k);
+    } else {
+      g.moveTo(cx, cy + dy * k);
+      g.lineTo(cx + dx * k, cy + dy * k);
+      g.lineTo(cx + dx * k, cy);
+    }
+  g.stroke();
+  g.globalAlpha = 1;
+}
+// Telegram Mini App. Telegram opens the page with its launch data in the URL hash (#tgWebAppData=…), so its SDK is
+// loaded only then; on the normal web the page needs nothing from telegram.org.
+// TG_BOT: the bot's username, without the @. Once it's set, invites sent from inside Telegram open the game in
+// Telegram (t.me/<bot>?startapp=ROOM, which needs the bot's Main Mini App switched on in BotFather).
+// Until then they carry the web link.
+const TG_BOT = "SpaceAceGameBot";
+const clean = (s) =>
+    [
+      ...String(s || "")
+        .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, "")
+        .trim(),
+    ]
+      .slice(0, 20)
+      .join(""),
+  tgV = (v) => !!(tg && tg.isVersionAtLeast && tg.isVersionAtLeast(v)),
+  roomOf = (s) =>
+    String(s || "")
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "")
+      .slice(0, 12);
+if (/[#&]tgWebApp(Data|Version|Platform)=/.test(location.hash) || window.TelegramWebviewProxy) {
+  const s = document.createElement("script");
+  s.src = "https://telegram.org/js/telegram-web-app.js?65";
+  s.onload = tgInit;
+  document.head.appendChild(s);
+}
+function tgInit() {
+  const t = window.Telegram && Telegram.WebApp;
+  if (!t || !t.platform || t.platform == "unknown") return;
+  tg = t;
+  try {
+    t.ready();
+    t.expand();
+    if (tgV("6.1")) {
+      t.setHeaderColor("#000000");
+      t.setBackgroundColor("#0b0b14");
+      t.BackButton.onClick(back);
+    }
+    if (tgV("7.10")) t.setBottomBarColor("#0b0b14");
+    if (tgV("7.7")) t.disableVerticalSwipes(); // a swipe on the aim stick must steer, not close the game
+    const d = t.initDataUnsafe || {};
+    tgName = clean(d.user && d.user.first_name);
+    if (mp) {
+      sendMe();
+      sendTg();
+    }
+    if (d.start_param && state == "menu" && !room) openInvite(d.start_param);
+    t.onEvent("viewportChanged", refit);
+    t.onEvent("fullscreenChanged", refit);
+    t.onEvent("safeAreaChanged", refit);
+    t.onEvent("contentSafeAreaChanged", refit);
+    fsOK = tgV("8.0");
+    if (fsOK) {
+      for (const ev of ["safeAreaChanged", "contentSafeAreaChanged", "fullscreenChanged"]) t.onEvent(ev, fit);
+      if (/^(ios|android)$/.test(t.platform) && !t.isFullscreen) t.requestFullscreen();
+    } // phones: the whole screen; Telegram's buttons float on top
+  } catch (e) {}
+  fit();
+}
+// Telegram's back button (top left) leaves a race or the invite screen for the menu.
+// Menu button for touch screens during a race (bottom left). It takes two taps, so a stray thumb can't end a race.
+// Not inside Telegram, which has its own back button.
+let menuArm = 0;
+const menuIconPos = () => (ctrl === "multi" ? [W / 2 - 14, H - 44] : [16, H - 44]);
+const menuOK = () => TOUCH && !tgV("6.1") && !overlay && (state == "play" || state == "over"),
+  onMenuButton = (e) => {
+    if (!menuOK() || !e || e.clientX == null) return false;
+    const r = cv.getBoundingClientRect(),
+      x = ((e.clientX - r.left) / r.width) * W,
+      y = ((e.clientY - r.top) / r.height) * H,
+      [mx, my] = menuIconPos();
+    return x >= mx - 12 && x <= mx + 42 && y >= my - 12 && y <= my + 42;
+  };
+function menuIcon() {
+  if (!menuOK()) return;
+  const [x, y] = menuIconPos(),
+    armed = menuArm > performance.now();
+  g.globalAlpha = armed ? 1 : 0.6;
+  g.strokeStyle = armed ? "#ffdc3c" : "#cfd2ff";
+  g.lineWidth = 2.5;
+  g.beginPath();
+  for (const d of [5, 14, 23]) {
+    g.moveTo(x + 1, y + d);
+    g.lineTo(x + 27, y + d);
+  }
+  g.stroke();
+  g.globalAlpha = 1;
+  if (armed) txt("tap again for the menu", x + 40, y + 21, 18, "#ffdc3c", "left");
+}
+function tgSync() {
+  const b = tg.BackButton;
+  if (!b || !tgV("6.1")) return;
+  const on = state != "menu";
+  if (on !== b.isVisible) on ? b.show() : b.hide();
+}
+function back() {
+  if (overlay) {
+    if (overlay == "main") closeOverlay();
+    else {
+      overlay = "main";
+      omSel = 0;
+    }
+  } else if (state == "join") {
+    history.replaceState(null, "", location.pathname + location.hash);
+    state = "menu";
+  } else if (state == "settings") state = "menu";
+  else if (state == "play" || state == "over") openOverlay();
+  else leave();
+}
+const oy = () => (H - 600) / 2;
+// Countries: ISO codes; names come from the browser, flags are emoji built from the code.
+const CC =
+  "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW".split(
+    " ",
+  );
+let DN = null;
+try {
+  DN = new Intl.DisplayNames(["en"], { type: "region" });
+} catch (e) {}
+const flag = (c) =>
+    /^[A-Z]{2}$/.test(c || "") ? String.fromCodePoint(...[...c].map((x) => 0x1f1e6 + x.charCodeAt(0) - 65)) : "🏳️",
+  cname = (c) => {
+    try {
+      return (DN && DN.of(c)) || c;
+    } catch (e) {
+      return c;
+    }
+  },
+  store = {
+    get: (k) => {
+      try {
+        return localStorage.getItem(k);
+      } catch (e) {
+        return null;
+      }
+    },
+    set: (k, v) => {
+      try {
+        localStorage.setItem(k, v);
+      } catch (e) {}
+    },
+  };
+// This device's player id: coming back to a room (a reload, or from the bot's message) takes over the old seat.
+let myPid = store.get("sa_pid");
+if (!/^[a-z0-9]{8,16}$/.test(myPid || "")) {
+  myPid = Math.random().toString(36).slice(2, 12).padEnd(10, "0");
+  store.set("sa_pid", myPid);
+}
+let myC = store.get("sa_country");
+if (!CC.includes(myC)) {
+  myC = "US";
+  for (const l of navigator.languages || [navigator.language || ""]) {
+    const m = /[-_]([A-Za-z]{2})\b/.exec(l);
+    if (m && CC.includes(m[1].toUpperCase())) {
+      myC = m[1].toUpperCase();
+      break;
+    }
+  }
+}
+for (const [n, c] of CC.map((c) => [cname(c), c]).sort((a, b) => a[0].localeCompare(b[0]))) {
+  const o = document.createElement("option");
+  o.value = c;
+  o.textContent = flag(c) + " " + n;
+  cs.appendChild(o);
+}
+cs.value = myC;
+cs.addEventListener("change", () => {
+  myC = cs.value;
+  store.set("sa_country", myC);
+  sendMe();
+  cs.blur();
+});
+const CTRLS = ["stick", "slider", "multi"],
+  CTRL_NAMES = { stick: "Aim stick", slider: "Slider", multi: "Multi-touch" };
+let ctrl = store.get("sa_controls");
+if (!CTRLS.includes(ctrl)) ctrl = "stick";
+// The picker is a real <select> laid invisibly over the country line, so phones open their native list.
+function syncSel() {
+  const on = state == "settings",
+    r = cv.getBoundingClientRect(),
+    k = on + "," + r.left + "," + r.top + "," + r.width + "," + H;
+  if (k === selKey) return;
+  selKey = k;
+  cs.style.display = on ? "block" : "none";
+  if (!on) return;
+  const sc = r.width / W;
+  Object.assign(cs.style, {
+    left: r.left + (W / 2 - 220) * sc + "px",
+    top: r.top + (oy() + 247) * sc + "px",
+    width: 440 * sc + "px",
+    height: 52 * sc + "px",
+  });
+}
+const K = { l: 0, r: 0, t: 0 },
+  KM = {
+    ArrowLeft: "l",
+    KeyA: "l",
+    ArrowRight: "r",
+    KeyD: "r",
+    ControlLeft: "t",
+    ControlRight: "t",
+    Space: "t",
+    ArrowUp: "t",
+    KeyW: "t",
+  };
+const MW = 150;
+let physics,
+  GD = 1,
+  TORUS = false,
+  AIR = false;
+let msel = 0,
+  WRAP = false,
+  WE = null,
+  state = "menu",
+  overlay = null,
+  omSel = 0,
+  mode = "bot",
+  map = 0,
+  mask,
+  WP,
+  RK,
+  ED,
+  RKm,
+  pads = [],
+  need = 7,
+  circ,
+  bot,
+  P1,
+  P2,
+  parts = [],
+  wins = [0, 0],
+  msg = "",
+  msg2 = "",
+  camx = 0,
+  camy = 0,
+  tm = 0,
+  shake = 0;
+addEventListener("keydown", (e) => {
+  if (overlay) {
+    if (e.code == "KeyP" || e.code == "KeyM") {
+      e.preventDefault();
+      closeOverlay();
+      return;
+    }
+    if (e.code == "Escape") {
+      e.preventDefault();
+      if (overlay == "main") closeOverlay();
+      else {
+        overlay = "main";
+        omSel = 0;
+      }
+      return;
+    }
+    const n =
+      overlay == "main" ? overlayMainOpts().length : overlay == "controls" ? (TOUCH ? 4 : 1) : NAMES.length;
+    if (e.code == "ArrowUp" || e.code == "ArrowDown" || e.code == "ArrowLeft" || e.code == "ArrowRight") {
+      e.preventDefault();
+      if (overlay == "maps") {
+        const cols = overlayBox().cols,
+          last = MAP_ORDER.length;
+        if (e.code == "ArrowLeft") {
+          if (omSel < last) omSel = (omSel - 1 + last) % last;
+        } else if (e.code == "ArrowRight") {
+          if (omSel < last) omSel = (omSel + 1) % last;
+        } else if (e.code == "ArrowUp") {
+          if (omSel === last) omSel = last - 1;
+          else if (omSel - cols >= 0) omSel -= cols;
+        } else if (omSel < last) omSel = omSel + cols < last ? omSel + cols : last;
+      } else omSel = (omSel + (e.code == "ArrowUp" || e.code == "ArrowLeft" ? n - 1 : 1)) % n;
+      return;
+    }
+    if (e.code == "Enter") {
+      e.preventDefault();
+      activateOverlay();
+      return;
+    }
+    return;
+  }
+  if (e.code == "KeyR" && state == "over") {
+    e.preventDefault();
+    rematchMap();
+    return;
+  }
+  if ((e.code == "KeyP" || e.code == "KeyM") && (state == "play" || state == "over")) {
+    e.preventDefault();
+    openOverlay();
+    return;
+  }
+  if (e.code == "Escape") {
+    if (state == "settings") {
+      state = "menu";
+      msel = 3;
+    } else if ((state == "play" || state == "over") && !isFS()) openOverlay();
+    else if (state == "join") back();
+    else if (state != "play" && state != "over") leave();
+    return;
+  }
+  const k = KM[e.code];
+  if (k && (state == "play" || state == "over")) {
+    K[k] = 1;
+    e.preventDefault();
+  }
+  if (e.code == "F2" && (state == "play" || state == "over") && !mp) {
+    e.preventDefault();
+    newRound(map);
+    state = "play";
+    cd = 180;
+  }
+  if (state == "menu" && (e.code == "ArrowUp" || e.code == "ArrowDown")) {
+    e.preventDefault();
+    msel = (msel + (e.code == "ArrowUp" ? 3 : 1)) % 4;
+  } // pick a mode, Enter starts it
+  if (e.code == "KeyF" && e.target !== cs) toggleFS();
+  if (e.code == "Enter") click();
+});
+addEventListener("keyup", (e) => {
+  const k = KM[e.code];
+  if (k) K[k] = 0;
+});
+// Mobile aim stick: a fixed ring at bottom center. Touching anywhere aims from the ring toward the thumb;
+// touching outside the ring adds thrust, and dragging updates it. One pointer drives it; the corner menu icon still works.
+const cpos = (e) => {
+  const r = cv.getBoundingClientRect();
+  return [((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H];
+};
+const aimBase = () => [W / 2, H * (1 - AIM_BOTTOM_FRAC)];
+function aimDist(x, y) {
+  const [ax, ay] = aimBase();
+  return Math.hypot(x - ax, y - ay);
+}
+function aimDir(a) {
+  const [ax, ay] = aimBase(),
+    dx = aim.x - ax,
+    dy = aim.y - ay,
+    d = Math.hypot(dx, dy);
+  if (d <= AIM_DEAD) return { d, e: 0, aligned: false };
+  const want = Math.atan2(dy, dx),
+    e = Math.atan2(Math.sin(want - a), Math.cos(want - a));
+  return { d, e, aligned: Math.abs(e) <= AIM_FIRE };
+}
+function aimUpdate(e) {
+  if (!aim || e.pointerId !== aim.id) return;
+  const [x, y] = cpos(e);
+  aim.x = x;
+  aim.y = y;
+  const d = aimDist(x, y);
+  aim.thrust = aim.thrust ? d > AIM_R * 0.85 : d > AIM_R;
+}
+function aimEnd(id) {
+  if (!aim || id !== aim.id) return;
+  aim = null;
+  aimSilence = performance.now() + 300;
+}
+// Slider controls: the original row of buttons below the canvas.
+const TK = { l: 0, r: 0, t: 0 },
+  fingers = new Map(),
+  cells = [...padEl.children];
+function cellAt(x, y) {
+  const r = padEl.getBoundingClientRect();
+  if (x < r.left - 30 || x > r.right + 30 || y < r.top - 30 || y > r.bottom + 30) return null;
+  let best = null,
+    bd = 1e9;
+  for (const c of cells) {
+    const b = c.getBoundingClientRect(),
+      d = Math.max(b.left - x, 0, x - b.right) + Math.max(b.top - y, 0, y - b.bottom);
+    if (d < bd) {
+      bd = d;
+      best = c;
+    }
+  }
+  return best;
+}
+function padSync() {
+  TK.l = TK.r = TK.t = 0;
+  for (const c of cells) c.classList.remove("on");
+  for (const c of fingers.values())
+    if (c) {
+      const k = c.dataset.k;
+      if (k.includes("l")) TK.l = 1;
+      if (k.includes("r")) TK.r = 1;
+      if (k.includes("t")) TK.t = 1;
+      c.classList.add("on");
+    }
+}
+padEl.addEventListener("pointerdown", (e) => {
+  if (!(TOUCH && ctrl === "slider" && !overlay && (state == "play" || state == "over"))) return;
+  e.preventDefault();
+  try {
+    padEl.setPointerCapture(e.pointerId);
+  } catch (x) {}
+  fingers.set(e.pointerId, cellAt(e.clientX, e.clientY));
+  padSync();
+});
+padEl.addEventListener("pointermove", (e) => {
+  if (!fingers.has(e.pointerId)) return;
+  const c = cellAt(e.clientX, e.clientY);
+  if (c !== fingers.get(e.pointerId)) {
+    fingers.set(e.pointerId, c);
+    padSync();
+  }
+});
+for (const t of ["pointerup", "pointercancel", "lostpointercapture"])
+  padEl.addEventListener(t, (e) => {
+    if (fingers.delete(e.pointerId)) padSync();
+  });
+// Multi-touch controls: big thrust button for the left thumb, two turn buttons for the right thumb.
+const MT = { l: 0, r: 0, t: 0 },
+  mFingers = new Map(),
+  mBtn = {
+    t: document.getElementById("mthrust"),
+    l: document.getElementById("mleft"),
+    r: document.getElementById("mright"),
+  };
+function mSync() {
+  MT.l = MT.r = MT.t = 0;
+  for (const key of mFingers.values()) MT[key]++;
+  for (const key of ["t", "l", "r"]) mBtn[key].classList.toggle("on", MT[key] > 0);
+}
+for (const key of ["t", "l", "r"]) {
+  const el = mBtn[key];
+  el.addEventListener("pointerdown", (e) => {
+    if (!(TOUCH && ctrl === "multi" && !overlay && (state == "play" || state == "over"))) return;
+    e.preventDefault();
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch (x) {}
+    mFingers.set(e.pointerId, key);
+    mSync();
+  });
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"])
+    el.addEventListener(t, (e) => {
+      if (mFingers.delete(e.pointerId)) mSync();
+    });
+}
+function clearInputs() {
+  aim = null;
+  aimSilence = 0;
+  swipe = null;
+  for (const k in K) K[k] = 0;
+  TK.l = TK.r = TK.t = 0;
+  fingers.clear();
+  cells.forEach((c) => c.classList.remove("on"));
+  MT.l = MT.r = MT.t = 0;
+  mFingers.clear();
+  for (const k in mBtn) mBtn[k].classList.remove("on");
+}
+function syncControlDOM() {
+  padEl.style.display = TOUCH && ctrl === "slider" ? "grid" : "none";
+  padEl.style.visibility = overlay ? "hidden" : "visible";
+}
+function setCtrl(c) {
+  if (!CTRLS.includes(c)) return;
+  ctrl = c;
+  store.set("sa_controls", ctrl);
+  clearInputs();
+  syncControlDOM();
+  refit();
+}
+syncControlDOM();
+if (ctrl === "slider") refit();
+function openOverlay() {
+  if (state != "play" && state != "over") return;
+  overlay = "main";
+  omSel = 0;
+  menuArm = 0;
+  clearInputs();
+  multiEl.style.display = "none";
+  syncControlDOM();
+}
+function closeOverlay() {
+  if (!overlay) return;
+  overlay = null;
+  omSel = 0;
+  menuArm = 0;
+  clearInputs();
+  syncControlDOM();
+}
+function overlayBox() {
+  if (overlay == "maps") {
+    const bw = Math.min(W - 40, 720),
+      cols = Math.max(2, Math.min(4, Math.floor((bw - 40) / 170))),
+      rows = Math.ceil(NAMES.length / cols),
+      bh = Math.min(H - 24, 104 + rows * 34 + 34);
+    return { x: (W - bw) / 2, y: Math.max(12, (H - bh) / 2), w: bw, h: bh, cols, rows };
+  }
+  const bw = Math.min(W - 40, 440),
+    bh = overlay == "controls" ? 330 : 310;
+  return { x: (W - bw) / 2, y: (H - bh) / 2, w: bw, h: bh };
+}
+const overlayMainOpts = () => ["Change Map", "Change Controls", "Exit to Main Menu"];
+const KEYBINDS = [
+  "Turn: ← → or A / D",
+  "Thrust: ↑ / W / Space / Ctrl",
+  "Menu: P or M · Fullscreen: F",
+  "Restart map: F2 · Rematch: R · Select / next: Enter",
+  "Esc: back / close menu (exits fullscreen)",
+];
+function ctrlLayout(y) {
+  const cw = Math.min(150, (W - 80) / 3);
+  return { x: W / 2 - cw * 1.5, y, cw, h: 48 };
+}
+function ctrlHit(mx, my, L) {
+  for (let i = 0; i < 3; i++) {
+    const x = L.x + i * L.cw;
+    if (mx >= x + 3 && mx < x + L.cw - 3 && my >= L.y && my < L.y + L.h) return i;
+  }
+  return -1;
+}
+function changeMap(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= MAPS.length) return;
+  if (mp) {
+    send({ t: "map", i });
+    closeOverlay();
+    return;
+  }
+  newRound(i);
+  state = "play";
+  cd = 180;
+  closeOverlay();
+}
+function activateOverlay() {
+  if (overlay == "main") {
+    const act = overlayMainOpts()[omSel];
+    if (act == "Change Map") {
+      overlay = "maps";
+      omSel = 0;
+    } else if (act == "Change Controls") {
+      overlay = "controls";
+      omSel = 0;
+    } else leave();
+  } else if (overlay == "controls") {
+    if (TOUCH) {
+      if (omSel < 3) {
+        setCtrl(CTRLS[omSel]);
+        closeOverlay();
+      } else {
+        overlay = "main";
+        omSel = 0;
+      }
+    } else {
+      overlay = "main";
+      omSel = 0;
+    }
+  } else if (overlay == "maps") {
+    if (omSel === MAP_ORDER.length) {
+      overlay = "main";
+      omSel = 0;
+    } else changeMap(MAP_ORDER[omSel]);
+  }
+}
+function overlayClick(mx, my) {
+  const b = overlayBox();
+  if (mx < b.x || mx > b.x + b.w || my < b.y || my > b.y + b.h) {
+    if (overlay == "main") closeOverlay();
+    else {
+      overlay = "main";
+      omSel = 0;
+    }
+    return;
+  }
+  if (overlay == "main") {
+    const opts = overlayMainOpts();
+    for (let i = 0; i < opts.length; i++)
+      if (my >= b.y + 140 + i * 56 - 34 && my < b.y + 140 + i * 56 + 12) {
+        if (opts[i] == "Change Map") {
+          overlay = "maps";
+          omSel = 0;
+        } else if (opts[i] == "Change Controls") {
+          overlay = "controls";
+          omSel = 0;
+        } else leave();
+        return;
+      }
+  } else if (overlay == "controls") {
+    if (TOUCH)
+      for (let i = 0; i < 3; i++)
+        if (my >= b.y + 130 + i * 52 - 30 && my < b.y + 130 + i * 52 + 12) {
+          setCtrl(CTRLS[i]);
+          closeOverlay();
+          return;
+        }
+    if (my >= b.y + b.h - 56 && my <= b.y + b.h) {
+      overlay = "main";
+      omSel = 0;
+      return;
+    }
+  } else if (overlay == "maps") {
+    if (my >= b.y + b.h - 46 && my <= b.y + b.h) {
+      overlay = "main";
+      omSel = 0;
+      return;
+    }
+    const x0 = b.x + 16,
+      y0 = b.y + 80,
+      cw = (b.w - 32) / b.cols,
+      rh = 34;
+    for (let k = 0; k < MAP_ORDER.length; k++) {
+      const col = k % b.cols,
+        row = Math.floor(k / b.cols);
+      if (mx >= x0 + col * cw && mx < x0 + (col + 1) * cw && my >= y0 + row * rh && my < y0 + (row + 1) * rh) {
+        changeMap(MAP_ORDER[k]);
+        return;
+      }
+    }
+  }
+}
+const SWIPE_MIN = 60,
+  TAP_SLOP = 18;
+function advanceMap() {
+  if (mp) send({ t: "next" });
+  else {
+    newRound(nextMap());
+    state = "play";
+    cd = 180;
+  }
+}
+function rematchMap() {
+  if (mp) send({ t: "map", i: map });
+  else {
+    newRound(map);
+    state = "play";
+    cd = 180;
+  }
+}
+function swipeEnd(e) {
+  if (!swipe || e.pointerId !== swipe.id) return;
+  const sw = swipe;
+  swipe = null;
+  if (e.type !== "pointerup" || state != "over") return;
+  const [x, y] = cpos(e),
+    dx = x - sw.x0,
+    dy = y - sw.y0;
+  if (dx <= -SWIPE_MIN && Math.abs(dx) > Math.abs(dy) * 1.15) rematchMap();
+  else if (Math.hypot(dx, dy) <= TAP_SLOP) advanceMap();
+}
+cv.addEventListener("pointerdown", (e) => {
+  if (onFSButton(e)) return;
+  if (state == "play" && TOUCH && !overlay && ctrl === "stick" && !onMenuButton(e)) {
+    e.preventDefault();
+    if (aim) return;
+    const [x, y] = cpos(e);
+    aim = { id: e.pointerId, x, y, thrust: aimDist(x, y) > AIM_R, lift: 0 };
+    try {
+      cv.setPointerCapture(e.pointerId);
+    } catch (x) {}
+    return;
+  }
+  if (state == "over" && !overlay && !onMenuButton(e)) {
+    e.preventDefault();
+    if (swipe) return;
+    const [x, y] = cpos(e);
+    swipe = { id: e.pointerId, x0: x, y0: y };
+    try {
+      cv.setPointerCapture(e.pointerId);
+    } catch (x) {}
+    return;
+  }
+  click(e);
+});
+cv.addEventListener("pointermove", (e) => {
+  if (aim && e.pointerId === aim.id) {
+    e.preventDefault();
+    aimUpdate(e);
+  }
+});
+for (const t of ["pointerup", "pointercancel", "lostpointercapture"])
+  cv.addEventListener(t, (e) => {
+    aimEnd(e.pointerId);
+    swipeEnd(e);
+  });
+addEventListener("blur", () => {
+  clearInputs();
+});
+addEventListener("contextmenu", (e) => e.preventDefault());
+function click(e) {
+  if (onFSButton(e)) return; // handled by the click listener
+  if (onMenuButton(e)) {
+    if (menuArm > performance.now()) openOverlay();
+    else menuArm = performance.now() + 2500;
+    return;
+  }
+  menuArm = 0; // any other tap cancels it
+  const has = e && e.clientX != null,
+    r = cv.getBoundingClientRect(),
+    y = (has ? ((e.clientY - r.top) / r.height) * H : -1) - oy(),
+    [mx, my] = has ? cpos(e) : [-1, -1];
+  if (overlay) {
+    if (has) overlayClick(mx, my);
+    return;
+  }
+  if (state == "menu") {
+    const i = !e
+      ? msel
+      : y >= 294 && y < 346
+        ? 0
+        : y >= 354 && y < 406
+          ? 1
+          : y >= 414 && y < 466
+            ? 2
+            : y >= 474 && y < 526
+              ? 3
+              : -1;
+    if (i == 0) solo("bot");
+    else if (i == 1) solo("time");
+    else if (i == 2) startMP(Math.random().toString(36).slice(2, 7).toUpperCase(), true);
+    else if (i == 3) {
+      state = "settings";
+      selKey = "";
+    }
+  } else if (state == "settings") {
+    if (TOUCH) {
+      const i = ctrlHit(mx, my, ctrlLayout(oy() + 360));
+      if (i >= 0) {
+        setCtrl(CTRLS[i]);
+        return;
+      }
+    }
+    if (y >= 470 && y < 530) {
+      state = "menu";
+      msel = 3;
+    }
+  } else if (state == "join") {
+    if (!e || (y >= 330 && y < 410)) startMP(room);
+    else if (y >= 520) back();
+  } else if (state == "over") advanceMap();
+  else if (state == "lobby") {
+    if (y + oy() > H - 140) leave();
+    else if (!mp) return;
+    else if (mp.open && mp.n >= 2) {
+      if (!mp.me) send({ t: "start" });
+    } // your friend is here: start the race
+    else if (mp.open) share();
+    else if (mp.closed && !mp.full) startMP(room);
+  }
+}
+
+function solo(m) {
+  leave();
+  mode = m;
+  wins = [0, 0];
+  newRound(nextMap());
+  state = "play";
+  cd = 180;
+}
+// Solo maps come in a shuffled order: a random first map, then none again until you've flown them all, and never
+// the same map twice in a row. (Online, the room picks the maps the same way, so both players get the same one.)
+let bag = [],
+  lastMap = -1;
+function nextMap() {
+  if (!bag.length) {
+    bag = [...MAPS.keys()];
+    for (let i = bag.length - 1; i > 0; i--) {
+      const k = (Math.random() * (i + 1)) | 0;
+      [bag[i], bag[k]] = [bag[k], bag[i]];
+    }
+    const l = bag.length - 1;
+    if (l && bag[l] == lastMap) [bag[0], bag[l]] = [bag[l], bag[0]];
+  }
+  return (lastMap = bag.pop());
+}
+function rng(s) {
+  return () => {
+    s |= 0;
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+document.fonts && document.fonts.load("20px Audiowide"); // canvas text alone doesn't make the browser fetch a web font
+const hs = (h, s, l) => {
+  s /= 100;
+  l /= 100;
+  const k = (n) => (n + h / 30) % 12,
+    A = s * Math.min(l, 1 - l),
+    f = (n) => l - A * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return [f(0) * 255, f(8) * 255, f(4) * 255];
+};
+const rgb = (a) => "rgb(" + a.map(Math.round) + ")";
+// Walls as vectors: walk the boundary between rock and open pixels, then keep only its corners
+// (Douglas-Peucker), so every wall runs in a straight line from corner to corner.
+function trace() {
+  const VW = WW + 1,
+    B = new Uint8Array(VW * (HH + 1)),
+    STEP = [1, VW, -1, -VW],
+    loops = []; // edge bits per corner: 1 right, 2 down, 4 left, 8 up
+  for (let y = 0; y < HH; y++)
+    for (let x = 0; x < WW; x++) {
+      const i = y * WW + x;
+      if (mask[i]) continue;
+      const v = y * VW + x;
+      if (y == 0 || mask[i - WW]) B[v] |= 1;
+      if (x == WW - 1 || mask[i + 1]) B[v + 1] |= 2;
+      if (y == HH - 1 || mask[i + WW]) B[v + VW + 1] |= 4;
+      if (x == 0 || mask[i - 1]) B[v + VW] |= 8;
+    }
+  for (let v0 = 0; v0 < B.length; v0++)
+    while (B[v0]) {
+      const d0 = B[v0] & 1 ? 0 : B[v0] & 2 ? 1 : B[v0] & 4 ? 2 : 3;
+      B[v0] &= ~(1 << d0);
+      let v = v0,
+        d = d0;
+      const p = [];
+      for (;;) {
+        v += STEP[d];
+        let nd = -1,
+          end = 0;
+        for (const c of [(d + 1) & 3, d, (d + 3) & 3]) {
+          if (v == v0 && c == d0) {
+            nd = c;
+            end = 1;
+            break;
+          }
+          if (B[v] & (1 << c)) {
+            nd = c;
+            break;
+          }
+        } // prefer turning right: diagonal gaps stay closed
+        if (nd < 0) break;
+        if (nd != d) p.push(v % VW, (v / VW) | 0);
+        if (end) break;
+        B[v] &= ~(1 << nd);
+        d = nd;
+      }
+      const s = simp(p, 1.3);
+      if (s.length >= 6 && Math.abs(area(s)) >= 24) loops.push(s);
+    }
+  return loops;
+}
+function simp(p, eps) {
+  const n = p.length / 2;
+  if (n < 4) return p;
+  let far = 0,
+    fd = -1;
+  for (let i = 1; i < n; i++) {
+    const d = (p[2 * i] - p[0]) ** 2 + (p[2 * i + 1] - p[1]) ** 2;
+    if (d > fd) {
+      fd = d;
+      far = i;
+    }
+  }
+  const keep = new Uint8Array(n),
+    st = [
+      [0, far],
+      [far, n],
+    ];
+  keep[0] = keep[far] = 1;
+  while (st.length) {
+    const [a, b] = st.pop(),
+      bi = b % n,
+      ax = p[2 * a],
+      ay = p[2 * a + 1],
+      dx = p[2 * bi] - ax,
+      dy = p[2 * bi + 1] - ay,
+      L = Math.hypot(dx, dy) || 1;
+    let m = -1,
+      md = eps;
+    for (let i = a + 1; i < b; i++) {
+      const d = Math.abs((p[2 * i] - ax) * dy - (p[2 * i + 1] - ay) * dx) / L;
+      if (d > md) {
+        md = d;
+        m = i;
+      }
+    }
+    if (m >= 0) {
+      keep[m] = 1;
+      st.push([a, m], [m, b]);
+    }
+  }
+  const o = [];
+  for (let i = 0; i < n; i++) if (keep[i]) o.push(p[2 * i], p[2 * i + 1]);
+  return o;
+}
+const area = (p) => {
+  let a = 0;
+  for (let i = 0, n = p.length; i < n; i += 2) {
+    const j = (i + 2) % n;
+    a += p[i] * p[j + 1] - p[j] * p[i + 1];
+  }
+  return a / 2;
+};
+// The wall lines to draw: on a wraparound map, leave out the map's own border (it's open sea on the other side).
+function edgePath(loops) {
+  const P = new Path2D();
+  for (const l of loops) {
+    const n = l.length;
+    for (let i = 0; i < n; i += 2) {
+      const j = (i + 2) % n,
+        x1 = l[i],
+        y1 = l[i + 1],
+        x2 = l[j],
+        y2 = l[j + 1];
+      if ((x1 == x2 && (x1 == 0 || x1 == WW)) || (y1 == y2 && (y1 == 0 || y1 == HH))) continue;
+      P.moveTo(x1, y1);
+      P.lineTo(x2, y2);
+    }
+  }
+  return P;
+}
+function wallPath(loops) {
+  const P = new Path2D();
+  for (const l of loops) {
+    P.moveTo(l[0], l[1]);
+    for (let i = 2; i < l.length; i += 2) P.lineTo(l[i], l[i + 1]);
+    P.closePath();
+  }
+  return P;
+}
+function newRound(n) {
+  map = n;
+  parts = [];
+  shake = 0;
+  tm = 0;
+  aim = null;
+  overlay = null;
+  omSel = 0;
+  const m = MAPS[n],
+    h = m[0],
+    sat = m[1],
+    r = rng(m[4].seed),
+    seeds = []; // each map's own fixed seed, so its random details never depend on where it sits in MAPS
+  const mc = document.createElement("canvas");
+  mc.width = WW;
+  mc.height = HH;
+  const q = mc.getContext("2d", { willReadFrequently: true });
+  q.fillStyle = "#000";
+  q.fillRect(0, 0, WW, HH);
+  q.strokeStyle = "#fff";
+  q.lineCap = "square";
+  q.lineJoin = "miter";
+  q.miterLimit = 2;
+  const fl = (c) => {
+      q.fillStyle = c ? "#fff" : "#000";
+    },
+    ng = (rr, x, y) => {
+      const k = 7 + (((rr / 25) | 0) % 3),
+        a0 = r() * 6.28;
+      q.beginPath();
+      for (let i = 0; i < k; i++) {
+        const an = a0 + (i * 6.2832) / k,
+          rj = rr * (0.82 + r() * 0.3);
+        q[i ? "lineTo" : "moveTo"](x + rj * Math.cos(an), y + rj * Math.sin(an));
+      }
+      q.closePath();
+      q.fill();
+    },
+    P = (w, ...a) => {
+      q.lineWidth = w;
+      q.beginPath();
+      q.moveTo(a[0], a[1]);
+      for (let i = 2; i < a.length; i += 2) q.lineTo(a[i], a[i + 1]);
+      q.stroke();
+      for (let i = 0; i < a.length; i += 2) seeds.push([a[i], a[i + 1]]);
+    },
+    C = (rr, x, y) => {
+      fl(1);
+      ng(rr, x, y);
+      seeds.push([x, y]);
+    },
+    K = (rr, x, y) => {
+      fl(0);
+      ng(rr, x, y);
+    },
+    S = (w, x, y, r0, r1, t) => {
+      const a = [],
+        N = Math.round(t * 9);
+      for (let i = 0; i <= N; i++) {
+        const u = i / N,
+          an = u * t * 6.2832,
+          rr = r0 + (r1 - r0) * u;
+        a.push(x + rr * Math.cos(an), y + rr * Math.sin(an));
+      }
+      P(w, ...a);
+    },
+    Z = (x, y, w, hh) => {
+      fl(0);
+      q.fillRect(x, y, w, hh);
+    },
+    R = (x, y, w, hh) => {
+      fl(1);
+      q.fillRect(x, y, w, hh);
+    },
+    Q = (c, ...a) => {
+      fl(c);
+      q.beginPath();
+      q.moveTo(a[0], a[1]);
+      for (let i = 2; i < a.length; i += 2) q.lineTo(a[i], a[i + 1]);
+      q.fill();
+    },
+    O = (c, rr, x, y) =>
+      Q(
+        c,
+        ...[...Array(8)].flatMap((_, i) => [
+          x + rr * Math.cos(i * 0.7854 + 0.3927),
+          y + rr * Math.sin(i * 0.7854 + 0.3927),
+        ]),
+      ),
+    D = (x, y) => seeds.push([x, y]);
+  m[3](P, C, K, S, Z, R, Q, O, D);
+  const fx = m[4] || {};
+  TORUS = !!fx.torus;
+  WRAP = !!fx.wrap || TORUS;
+  GD = fx.inv ? -1 : 1;
+  AIR = !!fx.air;
+  // fx.rag: roughen every wall by stamping small open and solid blobs along the edges
+  if (fx.rag) {
+    const d = q.getImageData(0, 0, WW, HH).data,
+      v = (x, y) => d[(y * WW + x) * 4] > 128;
+    const [bx, by, bX, bY] = fx.rag.length ? fx.rag : [20, 20, WW - 20, HH - 20],
+      nk = ((6000 * (bX - bx) * (bY - by)) / (WW * HH)) | 0; // fx.rag:[x0,y0,x1,y1] roughens just that box
+    for (let k = 0; k < nk; k++) {
+      const x = bx + ((r() * (bX - bx)) | 0),
+        y = by + ((r() * (bY - by)) | 0),
+        o = v(x, y),
+        e = o ? 12 : 5; // open blobs bite in, solid ones only right at a wall
+      if (v(x + e, y) == o && v(x - e, y) == o && v(x, y + e) == o && v(x, y - e) == o) continue;
+      fl(!o);
+      ng(o ? 7 + r() * 14 : 5 + r() * 8, x, y);
+    }
+  }
+  // Symmetric maps: the right half is the left half mirrored about x=1000.
+  if (fx.mirror) {
+    const t = document.createElement("canvas");
+    t.width = WW;
+    t.height = HH;
+    t.getContext("2d").drawImage(mc, 0, 0);
+    q.save();
+    q.translate(2000, 0);
+    q.scale(-1, 1);
+    q.drawImage(t, 0, 0, 1000, HH, 0, 0, 1000, HH);
+    q.restore();
+  }
+  let dt = q.getImageData(0, 0, WW, HH).data;
+  mask = new Uint8Array(WW * HH);
+  for (let i = 0; i < mask.length; i++) mask[i] = dt[i * 4] < 128 ? 1 : 0;
+  const sd = seeds.filter((s) => !mask[(s[1] | 0) * WW + (s[0] | 0)]);
+  pads = [];
+  const roomy = (x, f) => {
+    const a = GD > 0 ? f - 110 : f + 1,
+      b = GD > 0 ? f : f + 111;
+    for (let py = a; py < b; py++)
+      for (let px = x - 42; px < x + 42; px++) if (py < 0 || py >= HH || mask[py * WW + px]) return 0;
+    return 1;
+  };
+  // Extra pads only where there's open room above them, so a pad never juts into a tunnel and blocks it.
+  const add = (x, y, strict) => {
+    x |= 0;
+    y |= 0;
+    let f = y;
+    if (GD > 0) {
+      while (f < y + 400 && f < HH - 60 && !mask[f * WW + x]) f++;
+      if (
+        f >= y + 400 ||
+        f >= HH - 60 ||
+        x < 60 ||
+        x > WW - 60 ||
+        pads.some((p) => Math.hypot(p.mx - x, p.my - f) < 350) ||
+        (strict && !roomy(x, f))
+      )
+        return 0;
+    } else {
+      while (f > y - 400 && f > 60 && !mask[f * WW + x]) f--;
+      if (
+        f <= y - 400 ||
+        f <= 60 ||
+        x < 60 ||
+        x > WW - 60 ||
+        pads.some((p) => Math.hypot(p.mx - x, p.my - f) < 350) ||
+        (strict && !roomy(x, f))
+      )
+        return 0;
+    }
+    let hw = fx.padw || 35;
+    if (!pads.length && fx.wide) {
+      let l = x,
+        rr = x;
+      while (l > 0 && !mask[(f - 40) * WW + l]) l--;
+      while (rr < WW - 1 && !mask[(f - 40) * WW + rr]) rr++;
+      x = (l + rr + 1) >> 1;
+      hw = (rr - l - 1) >> 1;
+    }
+    for (let py = f - 40; py < f + 40; py++)
+      for (let px = x - hw; px < x + hw; px++)
+        if (GD > 0) {
+          if (py >= f) mask[py * WW + px] = 1;
+          else if (Math.abs(px - x) < Math.max(fx.padw || 35, hw)) mask[py * WW + px] = 0;
+        } else {
+          if (py <= f) mask[py * WW + px] = 1;
+          else if (Math.abs(px - x) < Math.max(fx.padw || 35, hw)) mask[py * WW + px] = 0;
+        }
+    if (GD < 0) f++; // upside down, the pad's surface is the underside of the rock
+    pads.push({ mx: x, my: f, hw, x: x * 2, py: f * 2, x0: (x - hw) * 2, x1: (x + hw) * 2 });
+    return 1;
+  };
+  // On a mirrored map, pads come in mirrored pairs (or sit on the middle line).
+  const addM = (x, y, st) => {
+    x |= 0;
+    y |= 0;
+    if (!fx.mirror) return add(x, y, st);
+    if (Math.abs(x - 1000) < (fx.duo ? 20 : 175)) return add(1000, y, st);
+    x = Math.min(x, 2000 - x);
+    if (pads.some((p) => Math.hypot(p.mx - (2000 - x), p.my - y) < 350) || !add(x, y, st)) return 0;
+    const L = pads[pads.length - 1],
+      X = 2000 - L.mx; // the twin: same height, columns mirrored about x=1000
+    for (let py = L.my - 40; py < L.my + 40; py++)
+      for (let px = L.mx - L.hw; px < L.mx + L.hw; px++) mask[py * WW + 1999 - px] = mask[py * WW + px];
+    pads.push({ mx: X, my: L.my, hw: L.hw, x: X * 2, py: L.py, x0: (X - L.hw) * 2, x1: (X + L.hw) * 2 });
+    return 1;
+  };
+  if (!AIR) {
+    if (!addM(m[2][0], m[2][1])) for (const s of sd) if (addM(s[0], s[1])) break;
+    for (const [x, y] of fx.stops || []) addM(x, y); // fx.stops: landing pads at these spots (and their mirror twins)
+    for (let k = 0; k < 60 && pads.length < (fx.pads || 4); k++) {
+      const s = sd[Math.floor(r() * sd.length)];
+      addM(s[0], s[1], 1);
+    }
+  }
+  // Vectorize the walls, then rebuild the collision mask from those same polygons: what you see is what you hit.
+  const LP = trace();
+  WP = wallPath(LP);
+  WE = WRAP ? edgePath(LP) : WP;
+  q.fillStyle = "#000";
+  q.fillRect(0, 0, WW, HH);
+  q.fillStyle = "#fff";
+  q.fill(WP, "evenodd");
+  dt = q.getImageData(0, 0, WW, HH).data;
+  for (let i = 0; i < mask.length; i++) mask[i] = dt[i * 4] < 128 ? 1 : 0;
+  if (fx.mirror)
+    for (let y = 0; y < HH; y++) for (let x = 0; x < 1000; x++) mask[y * WW + 1999 - x] = mask[y * WW + x];
+  physics = createPhysics({ mask, pads, options: fx, onThrust: thrustFx });
+  RK = rgb(hs(h, sat ? 40 : 0, 20));
+  ED = rgb(hs(h, sat ? 85 : 0, sat ? 62 : 72));
+  RKm = rgb(hs(h, sat ? 45 : 0, 30));
+  mini = null;
+  const p0 = AIR ? { mx: m[2][0], my: m[2][1], hw: 0, x: m[2][0] * 2, py: m[2][1] * 2, air: 1 } : pads[0];
+  // fx.duo: the players start apart, on the start pad and its mirror twin; online, slot 0 takes the left one and slot 1 the right
+  const p1 = (fx.duo && pads[1]) || p0,
+    sw = mp && mp.slot == 1;
+  P1 = physics.spawn(sw ? p1 : p0, "#7dff9a");
+  P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
+  ({ circ, bot } = createNavigation(physics, fx, p0, r));
+  need = Math.floor(circ.length / 2) + 1;
+}
+function buildMini() {
+  const n = Math.max(1, Math.round(MW * S)),
+    c = document.createElement("canvas");
+  c.width = c.height = n;
+  const m = c.getContext("2d"),
+    k = n / WW;
+  m.scale(k, k);
+  m.fillStyle = RKm;
+  m.fillRect(0, 0, WW, HH);
+  m.fillStyle = "#000";
+  m.fill(WP, "evenodd");
+  m.strokeStyle = ED;
+  m.lineWidth = S / k;
+  m.lineJoin = "round";
+  m.stroke(WE);
+  m.strokeStyle = "#ffdc3c";
+  m.lineWidth = (2 * S) / k;
+  m.beginPath();
+  for (const p of pads) {
+    m.moveTo(p.mx - p.hw, p.my);
+    m.lineTo(p.mx + p.hw, p.my);
+  }
+  m.stroke();
+  return c;
+}
+// Bubble pop when a circle is caught: the circle's ring bursts outward and fades, flinging a few droplets
+// in the catcher's colour.
+function pop(c, col) {
+  parts.push({ x: c.x, y: c.y, vx: 0, vy: 0, l: 16, L: 16, c: "#fff", ring: 7 });
+  for (let i = 0; i < 10; i++) {
+    const a = i * 0.628 + Math.random() * 0.4,
+      v = 2 + Math.random() * 1.5;
+    parts.push({
+      x: c.x + Math.cos(a) * 8,
+      y: c.y + Math.sin(a) * 8,
+      vx: Math.cos(a) * v,
+      vy: Math.sin(a) * v,
+      l: 14,
+      L: 14,
+      c: col,
+      dr: 0.88,
+      w: 2,
+    });
+  }
+}
+// Exhaust: three particles a frame, each already a random part of the way along its first frame's path,
+// so they spread into a stream instead of stacking up.
+// Out of both rear corners; while turning, only out of the outer one (thrust on the right to turn left).
+function thrustFx(s, l, r) {
+  const c = Math.cos(s.a),
+    n = Math.sin(s.a),
+    H = HULL[1],
+    sides = l && !r ? [1] : r && !l ? [-1] : [1, -1],
+    k = sides.length > 1 ? 2 : 3;
+  for (const sd of sides) {
+    const ox = H[0] * c - sd * H[1] * n,
+      oy = H[0] * n + sd * H[1] * c;
+    for (let i = 0; i < k; i++) {
+      const vx = -c * 2.5 + (Math.random() - 0.5) + s.vx * 0.3,
+        vy = -n * 2.5 + (Math.random() - 0.5) + s.vy * 0.3,
+        f = Math.random();
+      parts.push({ x: s.x + ox + vx * f, y: s.y + oy + vy * f, vx, vy, l: 22, L: 22, c: s.col });
+    }
+  }
+}
+// Crash: sparks in the ship's colour, starting from points all along the hull. Each piece keeps the ship's impact
+// velocity as a directed drift, with an isotropic explosion burst superimposed, and gravity acts on it.
+// The debris does not fade; it stays until the ship respawns.
+function boom(s) {
+  const c = Math.cos(s.a),
+    n = Math.sin(s.a);
+  const edges = HULL.map((p, i) => {
+    const q = HULL[(i + 1) % HULL.length],
+      dx = q[0] - p[0],
+      dy = q[1] - p[1];
+    return { p, dx, dy, len: Math.hypot(dx, dy) };
+  });
+  const perim = edges.reduce((sum, e) => sum + e.len, 0),
+    count = Math.max(0, Math.round(EXP.count)),
+    minV = EXP.minSpeed,
+    maxV = Math.max(minV, EXP.maxSpeed);
+  for (let i = 0; i < count; i++) {
+    let r = Math.random() * perim,
+      e = edges[edges.length - 1];
+    for (const q of edges) {
+      if (r <= q.len) {
+        e = q;
+        break;
+      }
+      r -= q.len;
+    }
+    const t = Math.random(),
+      lx = e.p[0] + e.dx * t,
+      ly = e.p[1] + e.dy * t;
+    const th = Math.random() * Math.PI * 2,
+      v = minV + Math.random() ** EXP.curve * (maxV - minV);
+    parts.push({
+      x: s.x + lx * c - ly * n,
+      y: s.y + lx * n + ly * c,
+      vx: Math.cos(th) * v,
+      vy: Math.sin(th) * v,
+      mx: s.vx * EXP.carry,
+      my: s.vy * EXP.carry,
+      l: 1,
+      L: 1,
+      c: s.col,
+      w: i % 3 ? EXP.thin : EXP.thick,
+      hold: 1,
+      owner: s,
+    });
+  }
+  if (EXP.flashFrames > 0)
+    parts.push({
+      x: s.x,
+      y: s.y,
+      vx: 0,
+      vy: 0,
+      mx: s.vx,
+      my: s.vy,
+      l: EXP.flashFrames,
+      L: EXP.flashFrames,
+      c: s.col,
+      flash: EXP.flashSize,
+    });
+}
+const camX = (x) => (WRAP ? x - W / 2 : Math.max(0, Math.min(WD - W, x - W / 2))),
+  camY = (y) => (TORUS ? y - H / 2 : Math.max(0, Math.min(WD - H, y - H / 2)));
+function step(s, l, r, t) {
+  const event = physics.step(s, l, r, t, state === "play");
+  if (event === "crash") {
+    boom(s);
+    if (s === P1) shake = 16;
+    s.cox = camX(s.x) - s.x;
+    s.coy = camY(s.y) - s.y;
+  }
+  if (event === "respawn") parts = parts.filter((p) => p.owner !== s);
+  if (event !== "flying") return;
+  if (state == "play")
+    for (const c of circ)
+      if (!c.t && Math.hypot(c.x - s.x, c.y - s.y) < 26) {
+        if (!mp) {
+          c.t = 1;
+          s.n++;
+          pop(c, s.col);
+        } else if (s === P1 && !c.pend) {
+          c.pend = 1;
+          send({ t: "take", i: circ.indexOf(c) });
+        }
+      }
+}
+const fmt = (f) => {
+    const s = f / 60;
+    return Math.floor(s / 60) + ":" + (s % 60).toFixed(1).padStart(4, "0");
+  },
+  best = () => +store.get("sa_best_" + NAMES[map]) || 0;
+// Best times are saved under the map's name. Older versions saved them under its position in the list: move those over once.
+if (!store.get("sa_best_byname")) {
+  NAMES.forEach((n, i) => {
+    const v = store.get("sa_best_" + i);
+    if (v && !store.get("sa_best_" + n)) store.set("sa_best_" + n, v);
+    try {
+      localStorage.removeItem("sa_best_" + i);
+    } catch (e) {}
+  });
+  store.set("sa_best_byname", "1");
+}
+function update() {
+  if (overlay && mode != "online") return;
+  if (shake > 0) shake--;
+  for (const p of parts) {
+    const ox = p.x,
+      oy = p.y;
+    p.x += p.vx;
+    p.y += p.vy;
+    if (p.dr && !p.hold) {
+      p.vx *= p.dr;
+      p.vy *= p.dr;
+    }
+    if (p.mx != null) {
+      const [gx, gy] = physics.gravAt(p.x, p.y);
+      p.mx += gx;
+      p.my += gy;
+      p.x += p.mx;
+      p.y += p.my;
+      if (!p.hold) {
+        p.mx *= 0.997;
+        p.my *= 0.997;
+      }
+    }
+    if (TORUS) {
+      p.x = ((p.x % WD) + WD) % WD;
+      p.y = ((p.y % WD) + WD) % WD;
+    }
+    if (physics.ghostHorizon(ox, oy, p.x, p.y)) {
+      p.gone = 1;
+      continue;
+    }
+    if (!p.hold) p.l--;
+  }
+  parts = parts.filter((p) => !p.gone && (p.hold || p.l > 0));
+  if (state != "play" || overlay || ctrl !== "stick") aim = null;
+  if (state != "play" && state != "over") return;
+  if (cd > 0) {
+    cd--;
+    return;
+  }
+  // Once a round is over, ships fly on as if nobody touched the controls (they may well crash).
+  const live = state == "play",
+    turn = live || state == "over";
+  let sl = 0,
+    sr = 0,
+    st = 0;
+  if (TOUCH && !overlay) {
+    if (live && ctrl === "stick" && aim) {
+      const { d, e, aligned } = aimDir(P1.a);
+      if (d > AIM_DEAD) {
+        sl = e < -0.05 ? 1 : 0;
+        sr = e > 0.05 ? 1 : 0;
+      }
+      if (aim.thrust) {
+        if (P1.land) aim.lift = AIM_LIFT;
+        if (aim.lift > 0) {
+          st = 1;
+          aim.lift--;
+        } else st = aligned ? 1 : 0;
+      } else aim.lift = 0;
+    } else if (ctrl === "slider") {
+      sl = TK.l;
+      sr = TK.r;
+      st = TK.t;
+    } else if (ctrl === "multi") {
+      sl = MT.l ? 1 : 0;
+      sr = MT.r ? 1 : 0;
+      st = MT.t ? 1 : 0;
+    }
+  }
+  const tl = turn ? K.l | sl : 0,
+    tr = turn ? K.r | sr : 0,
+    tt = live ? K.t | st : 0; // after the race: still turning, no thrust
+  step(P1, tl, tr, tt);
+  if (mode == "online") {
+    interpolateShip(P2, WRAP, TORUS);
+    if (P2.th && !P2.dead) thrustFx(P2);
+    if (++tick % 3 == 0)
+      send({
+        t: "s",
+        x: P1.x | 0,
+        y: P1.y | 0,
+        vx: +P1.vx.toFixed(2),
+        vy: +P1.vy.toFixed(2),
+        a: +P1.a.toFixed(2),
+        d: P1.dead ? 1 : 0,
+        th: tt && !P1.dead ? 1 : 0,
+      });
+  } else if (mode == "bot") {
+    const [l, r, t] = live ? bot(P2) : [0, 0, 0];
+    step(P2, l, r, t);
+  } else if (live) tm++;
+  if (!live) return;
+  if (mode == "time") {
+    if (P1.n >= circ.length) {
+      state = "over";
+      const b = best();
+      msg = `All ${circ.length} in ${fmt(tm)}`;
+      if (!b || tm < b) {
+        store.set("sa_best_" + NAMES[map], tm);
+        msg2 = b ? "New best time!" : "Best time saved";
+      } else msg2 = "Your best: " + fmt(b);
+    }
+  } else if (mode == "bot" && (P1.n >= need || P2.n >= need)) {
+    state = "over";
+    msg2 = "";
+    if (P1.n > P2.n) {
+      wins[0]++;
+      msg = "You Win!";
+    } else if (P1.n < P2.n) {
+      wins[1]++;
+      msg = "You Lose";
+    } else msg = "Draw";
+  }
+}
+// Where world x lands on screen; on a wraparound map, the copy nearest the view.
+const sx = (x) => {
+  let d = x - camx;
+  if (TORUS) {
+    d = ((((d - W / 2 + WD / 2) % WD) + WD) % WD) - WD / 2 + W / 2;
+  } else if (WRAP) {
+    if (d < W / 2 - WD / 2) d += WD;
+    else if (d > W / 2 + WD / 2) d -= WD;
+  }
+  return d;
+};
+const sy = (y) => {
+  let d = y - camy;
+  if (TORUS) {
+    d = ((((d - H / 2 + WD / 2) % WD) + WD) % WD) - WD / 2 + H / 2;
+  }
+  return d;
+};
+function shipDraw(s) {
+  if (s.dead) return;
+  g.save();
+  g.translate(sx(s.x), sy(s.y));
+  g.rotate(s.a);
+  g.strokeStyle = s.col;
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(22, 0);
+  g.lineTo(-16, 13);
+  g.lineTo(-8, 0);
+  g.lineTo(-16, -13);
+  g.closePath();
+  g.stroke();
+  g.restore();
+}
+// Big text (24px and up) in the arcade face, a little smaller since it runs wide; small text stays in Georgia.
+function txt(t, x, y, sz, col, al) {
+  g.font = sz >= 24 ? `${Math.round(sz * 0.82)}px Audiowide,Georgia,serif` : `italic ${sz}px Georgia,serif`;
+  g.fillStyle = col;
+  g.textAlign = al || "center";
+  g.fillText(t, x, y);
+}
+function drawAim() {
+  if (!TOUCH || ctrl !== "stick" || overlay || (state != "play" && state != "over")) return;
+  const [ax, ay] = aimBase(),
+    active = !!aim;
+  let dx = 0,
+    dy = 0,
+    d = 0,
+    thrust = false;
+  if (active) {
+    dx = aim.x - ax;
+    dy = aim.y - ay;
+    d = Math.hypot(dx, dy);
+    thrust = aim.thrust && (aim.lift > 0 || aimDir(P1.a).aligned);
+  }
+  const ux = d ? dx / d : 0,
+    uy = d ? dy / d : 0,
+    shown = active && d > AIM_DEAD ? Math.min(d, AIM_R * 1.35) : 0,
+    col = thrust ? "#ffdc3c" : "#cfd2ff";
+  g.save();
+  g.strokeStyle = col;
+  g.fillStyle = col;
+  g.lineWidth = 2.5;
+  g.globalAlpha = active ? 0.6 : 0.32;
+  g.beginPath();
+  g.arc(ax, ay, AIM_R, 0, 6.283);
+  g.stroke();
+  if (shown) {
+    g.globalAlpha = 0.75;
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(ax, ay);
+    g.lineTo(ax + ux * shown, ay + uy * shown);
+    g.stroke();
+  } else {
+    g.globalAlpha = 0.25;
+    g.beginPath();
+    g.arc(ax, ay, 4, 0, 6.283);
+    g.fill();
+  }
+  g.globalAlpha = active ? 0.95 : 0.5;
+  g.beginPath();
+  g.arc(ax + ux * shown, ay + uy * shown, thrust ? 9 : 7, 0, 6.283);
+  g.fill();
+  g.restore();
+}
+function controlHint() {
+  return !TOUCH
+    ? "Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · P/M menu · F fullscreen"
+    : ctrl === "slider"
+      ? "Slide along the buttons · the striped bands turn and thrust at once"
+      : ctrl === "multi"
+        ? "Left thumb thrusts · right thumb turns · land gently, upright"
+        : "Touch to aim · outside the ring thrusts · land gently, thumb up";
+}
+function drawOverlay() {
+  const b = overlayBox();
+  g.save();
+  g.fillStyle = "rgba(0,0,0,.62)";
+  g.fillRect(0, 0, W, H);
+  g.fillStyle = "#0b0b14";
+  g.strokeStyle = "#556";
+  g.lineWidth = 2;
+  g.beginPath();
+  g.roundRect(b.x, b.y, b.w, b.h, 16);
+  g.fill();
+  g.stroke();
+  const frame = (y, h, col) => {
+    const fw = Math.min(480, b.w - 28);
+    g.save();
+    g.strokeStyle = col;
+    g.globalAlpha = 0.7;
+    g.lineWidth = 2;
+    g.beginPath();
+    g.roundRect(W / 2 - fw / 2, y, fw, h, 12);
+    g.stroke();
+    g.restore();
+  };
+  if (overlay == "main") {
+    txt(state == "play" && mode != "online" ? "Paused" : "Menu", W / 2, b.y + 56, 34, "#b9bdff");
+    const opts = overlayMainOpts();
+    opts.forEach((s, i) => {
+      const y = b.y + 140 + i * 56,
+        exit = s == "Exit to Main Menu",
+        col = exit ? "#ff8a8a" : omSel === i ? "#7dff9a" : "#cfd2ff";
+      if (omSel === i) frame(y - 36, 52, exit ? "#ff8a8a" : "#7dff9a");
+      txt(s, W / 2, y, 26, col);
+    });
+    txt("Tap outside or press P or M to resume", W / 2, b.y + b.h - 22, 14, "#8f93c8");
+  } else if (overlay == "controls") {
+    txt("Change Controls", W / 2, b.y + 56, 30, "#b9bdff");
+    if (TOUCH) {
+      CTRLS.forEach((id, i) => {
+        const y = b.y + 130 + i * 52,
+          cur = ctrl === id;
+        if (omSel === i) frame(y - 31, 44, "#7dff9a");
+        txt((cur ? "● " : "○ ") + CTRL_NAMES[id], W / 2, y, 24, omSel === i || cur ? "#7dff9a" : "#cfd2ff");
+      });
+      if (omSel === 3) frame(b.y + b.h - 65, 44, "#7dff9a");
+      txt("Back", W / 2, b.y + b.h - 34, 22, omSel === 3 ? "#7dff9a" : "#cfd2ff");
+    } else {
+      KEYBINDS.forEach((s, i) => txt(s, W / 2, b.y + 122 + i * 31, 17, "#cfd2ff"));
+      if (omSel === 0) frame(b.y + b.h - 65, 44, "#7dff9a");
+      txt("Back", W / 2, b.y + b.h - 34, 22, omSel === 0 ? "#7dff9a" : "#cfd2ff");
+    }
+  } else if (overlay == "maps") {
+    txt("Change Map", W / 2, b.y + 48, 30, "#b9bdff");
+    const x0 = b.x + 16,
+      y0 = b.y + 80,
+      cw = (b.w - 32) / b.cols,
+      rh = 34;
+    MAP_ORDER.forEach((mi, k) => {
+      const col = k % b.cols,
+        row = Math.floor(k / b.cols),
+        x = x0 + col * cw,
+        y = y0 + row * rh + 24;
+      if (omSel === k || map === mi) {
+        g.fillStyle = omSel === k ? "rgba(255,220,60,.15)" : "rgba(125,255,154,.12)";
+        g.fillRect(x + 2, y - 20, cw - 4, 28);
+      }
+      if (omSel === k) {
+        g.save();
+        g.strokeStyle = "#ffdc3c";
+        g.globalAlpha = 0.7;
+        g.lineWidth = 2;
+        g.beginPath();
+        g.roundRect(x + 2, y - 21, cw - 6, 30, 8);
+        g.stroke();
+        g.restore();
+      }
+      txt(NAMES[mi], x + 6, y, 15, omSel === k ? "#ffdc3c" : map === mi ? "#7dff9a" : "#cfd2ff", "left");
+    });
+    if (omSel === MAP_ORDER.length) frame(b.y + b.h - 47, 44, "#7dff9a");
+    txt("Back", W / 2, b.y + b.h - 16, 20, omSel === MAP_ORDER.length ? "#7dff9a" : "#cfd2ff");
+  }
+  g.restore();
+}
+function draw() {
+  syncSel();
+  if (tg) tgSync();
+  if (TOUCH && ctrl === "slider") padEl.style.visibility = overlay ? "hidden" : "visible";
+  multiEl.style.display =
+    TOUCH && ctrl === "multi" && !overlay && (state == "play" || state == "over") ? "block" : "none";
+  g.setTransform(S, 0, 0, S, 0, 0);
+  g.globalAlpha = 1;
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, W, H);
+  const o = oy();
+  if (state == "lobby") {
+    txt("Play a friend", W / 2, o + 200, 40, "#b79bff");
+    if (mp && mp.open && mp.n >= 2) {
+      if (!mp.me) {
+        txt((oppN || "Your friend") + " is here!", W / 2, o + 300, 36, "#7dff9a");
+        txt("Tap to start the race", W / 2, o + 370, 26, "#ffdc3c");
+      } else txt("Waiting for " + (oppN || "your friend") + " to start the race…", W / 2, o + 300, 20, "#cfd2ff");
+    } else {
+      txt(lmsg, W / 2, o + 270, 19, "#cfd2ff");
+      txt("Room " + room, W / 2, o + 335, 38, "#7dff9a");
+      if (mp && mp.open) txt("Tap to share the invite link", W / 2, o + 405, 22, "#ffdc3c");
+      else if (mp && mp.closed && !mp.full) txt("Tap to reconnect", W / 2, o + 405, 22, "#ffdc3c");
+      if (mp && mp.open && mp.tgok && tgWrite !== false)
+        txt("We\u2019ll message you in Telegram when your friend joins", W / 2, o + 445, 16, "#8f93c8");
+    }
+    txt("Tap down here to leave", W / 2, H - 60, 16, "#8f93c8");
+    fsIcon();
+    return;
+  }
+  if (state == "join") {
+    txt("Space Ace", W / 2, o + 150, 64, "#b9bdff");
+    txt("You\u2019re invited to room " + room, W / 2, o + 230, 22, "#cfd2ff");
+    txt("▶ Join the race", W / 2, o + 378, 32, "#7dff9a");
+    txt("or go to the menu", W / 2, o + 560, 16, "#8f93c8");
+    fsIcon();
+    return;
+  }
+  if (state == "settings") {
+    txt("Settings", W / 2, o + 150, 56, "#b9bdff");
+    txt("Country", W / 2, o + 232, 15, "#8f93c8");
+    txt(flag(myC) + " " + cname(myC) + " ▾", W / 2, o + 282, 26, "#ffdc3c");
+    if (TOUCH) {
+      txt("Controls", W / 2, o + 342, 15, "#8f93c8");
+      const L = ctrlLayout(o + 360);
+      CTRLS.forEach((id, i) => {
+        const x = L.x + i * L.cw,
+          sel = ctrl === id;
+        g.strokeStyle = sel ? "#7dff9a" : "#556";
+        g.fillStyle = sel ? "rgba(125,255,154,.12)" : "rgba(22,22,40,.6)";
+        g.lineWidth = sel ? 2.5 : 1.5;
+        g.beginPath();
+        g.roundRect(x + 3, L.y, L.cw - 6, L.h, 12);
+        g.fill();
+        g.stroke();
+        txt(CTRL_NAMES[id], x + L.cw / 2, L.y + 31, 18, sel ? "#7dff9a" : "#cfd2ff");
+      });
+    } else {
+      txt("Controls", W / 2, o + 342, 15, "#8f93c8");
+      KEYBINDS.forEach((s, i) => txt(s, W / 2, o + 375 + i * 23, 15, "#cfd2ff"));
+    }
+    txt("Back", W / 2, o + 500, 26, "#cfd2ff");
+    txt("Touching a wall = crash. Land slowly, upright, on yellow pads.", W / 2, o + 560, 16, "#ffdc3c");
+    fsIcon();
+    return;
+  }
+  if (state == "menu") {
+    txt("Space Ace", W / 2, o + 150, 64, "#b9bdff");
+    txt("fly the caves · catch the circles", W / 2, o + 198, 17, "#8f93c8");
+    const cols = ["#7dff9a", "#ffb347", "#b79bff", "#cfd2ff"],
+      opts = ["▶ Race the bot", "⏱ Time trial: catch every circle", "◆ Play a friend online", "⚙ Settings"];
+    if (!TOUCH) {
+      g.strokeStyle = cols[msel];
+      g.globalAlpha = 0.7;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.roundRect(W / 2 - 240, o + 330 + msel * 60 - 36, 480, 52, 12);
+      g.stroke();
+      g.globalAlpha = 1;
+    }
+    opts.forEach((s, i) => txt(s, W / 2, o + 330 + i * 60, 26, cols[i]));
+    txt(controlHint(), W / 2, o + 552, 16, "#8f93c8");
+    txt("Touching a wall = crash. Land slowly, upright, on yellow pads.", W / 2, o + 576, 16, "#ffdc3c");
+    fsIcon();
+    return;
+  }
+  const sj = shake * 0.7;
+  camx = (P1.dead && P1.gx != null ? P1.gx + P1.cox : camX(P1.x)) + (Math.random() - 0.5) * sj;
+  camy = (P1.dead && P1.gy != null ? P1.gy + P1.coy : camY(P1.y)) + (Math.random() - 0.5) * sj;
+  g.save();
+  g.translate(-camx, -camy);
+  g.fillStyle = TORUS ? "#000" : RK;
+  g.fillRect(camx, camy, W, H);
+  g.scale(2, 2);
+  const kxs = WRAP ? [-1, 0, 1].filter((k) => camx < (k + 1) * WD && camx + W > k * WD) : [0];
+  const kys = TORUS ? [-1, 0, 1].filter((k) => camy < (k + 1) * WD && camy + H > k * WD) : [0];
+  for (const ky of kys)
+    for (const kx of kxs) {
+      const off = kx || ky;
+      if (off) {
+        g.save();
+        g.translate(kx * WW, ky * WW);
+      } // a wraparound map is drawn again beside itself
+      g.fillStyle = "#000";
+      g.fill(WP, "evenodd");
+      g.strokeStyle = ED;
+      g.lineWidth = 0.75;
+      g.lineJoin = "miter";
+      g.miterLimit = 4;
+      g.stroke(WE);
+      g.strokeStyle = "#ffdc3c";
+      g.lineWidth = 1.25;
+      g.beginPath();
+      for (const p of pads) {
+        g.moveTo(p.mx - p.hw, p.my - 0.6 * GD);
+        g.lineTo(p.mx + p.hw, p.my - 0.6 * GD);
+      }
+      g.stroke();
+      if (off) g.restore();
+    }
+  g.restore();
+  g.strokeStyle = "#fff";
+  g.lineWidth = 1.5;
+  for (const c of circ)
+    if (!c.t) {
+      g.beginPath();
+      g.arc(sx(c.x), sy(c.y), 7, 0, 6.283);
+      g.stroke();
+    }
+  for (const p of parts) {
+    const a = p.hold ? 1 : p.l / p.L;
+    g.globalAlpha = a;
+    if (p.ring) {
+      g.strokeStyle = p.c;
+      g.lineWidth = 2 * a + 0.5;
+      g.beginPath();
+      g.arc(sx(p.x), sy(p.y), p.ring + (1 - a) * 26, 0, 6.283);
+      g.stroke();
+    } else if (p.flash) {
+      g.fillStyle = p.c;
+      g.globalAlpha = a * 0.7;
+      g.beginPath();
+      g.arc(sx(p.x), sy(p.y), p.flash * (1.2 - a * 0.6), 0, 6.283);
+      g.fill();
+    } else {
+      g.strokeStyle = p.c;
+      g.lineWidth = p.w || 1.5;
+      const pvx = p.vx + (p.mx || 0),
+        pvy = p.vy + (p.my || 0),
+        px = sx(p.x),
+        py = sy(p.y);
+      g.beginPath();
+      g.moveTo(px, py);
+      g.lineTo(px - pvx * EXP.trail, py - pvy * EXP.trail);
+      g.stroke();
+    }
+  }
+  g.globalAlpha = 1;
+  if (mode != "time") shipDraw(P2);
+  shipDraw(P1);
+  const mx = W - MW - 8,
+    my = 8,
+    k = MW / WD;
+  if (!mini) mini = buildMini();
+  g.globalAlpha = 0.85;
+  g.drawImage(mini, mx, my, MW, MW);
+  g.globalAlpha = 1;
+  g.lineWidth = 1;
+  g.strokeStyle = "#556";
+  g.strokeRect(mx, my, MW, MW);
+  g.save();
+  g.beginPath();
+  g.rect(mx, my, MW, MW);
+  g.clip();
+  g.strokeStyle = "rgba(255,255,255,.35)";
+  if (TORUS) {
+    for (const ox of [-WD, 0, WD])
+      for (const oy of [-WD, 0, WD]) {
+        const vx = camx + ox,
+          vy = camy + oy;
+        if (vx + W > 0 && vx < WD && vy + H > 0 && vy < WD) g.strokeRect(mx + vx * k, my + vy * k, W * k, H * k);
+      }
+  } else g.strokeRect(mx + camx * k, my + camy * k, W * k, H * k);
+  g.restore();
+  g.fillStyle = "#fff";
+  for (const c of circ)
+    if (!c.t) {
+      g.beginPath();
+      g.arc(mx + c.x * k, my + c.y * k, 1.8, 0, 6.283);
+      g.fill();
+    }
+  if (mode != "time") {
+    g.fillStyle = P2.col;
+    g.fillRect(mx + P2.x * k - 2, my + P2.y * k - 2, 4, 4);
+  }
+  g.fillStyle = P1.col;
+  g.fillRect(mx + P1.x * k - 2.5, my + P1.y * k - 2.5, 5, 5);
+  const me = flag(myC) + " You";
+  if (mode == "time") {
+    const b = best();
+    txt(`${me} ○ ${P1.n}/${circ.length}`, 12, 30, 24, P1.col, "left");
+    txt(`⏱ ${fmt(tm)}`, 12, 60, 24, "#ffdc3c", "left");
+    txt(`${b ? "best " + fmt(b) + " · " : ""}${NAMES[map]}`, 12, 86, 16, "#8f93c8", "left");
+  } else {
+    const them = mode == "bot" ? "🤖 Bot" : flag(oppC) + " " + (oppN || "Friend");
+    txt(`${me} ○ ${P1.n}/${need}`, 12, 30, 24, P1.col, "left");
+    txt(`${them} ○ ${P2.n}/${need}`, 12, 60, 24, P2.col, "left");
+    txt(`wins ${wins[0]}–${wins[1]} · ${NAMES[map]}`, 12, 86, 16, "#8f93c8", "left");
+  }
+  if (state == "over") {
+    txt(msg, W / 2, H / 2 - 14, mode == "time" ? 44 : 56, "#7dff9a");
+    if (msg2) txt(msg2, W / 2, H / 2 + 24, 22, "#ffdc3c");
+    txt("Tap or press Enter for the next map", W / 2, H / 2 + (msg2 ? 60 : 34), 20, "#cfd2ff");
+    txt("Press R or swipe left for a rematch on this map", W / 2, H / 2 + (msg2 ? 90 : 64), 18, "#cfd2ff");
+  } else if (P1.dead) txt("Crashed!", W / 2, H / 2 + 90, 44, "#ff8a8a");
+  if (cd > 0) {
+    txt(Math.ceil(cd / 60), W / 2, H / 2 - 40, 96, "#ffdc3c");
+    txt(NAMES[map], W / 2, H / 2 - 150, 30, "#cfd2ff");
+  }
+  drawAim();
+  menuIcon();
+  fsIcon();
+  if (overlay) drawOverlay();
+}
+let mp = null,
+  tick = 0,
+  cd = 0,
+  oppC = null,
+  oppN = "",
+  room = "",
+  lmsg = "";
+const send = (o) => mp?.send(o),
+  sendMe = () => send({ t: "me", c: myC, n: tgName }), // country, and first name in Telegram
+  sendTg = () => {
+    if (tg && tg.initData) send({ t: "tg", d: tg.initData });
+  }, // Telegram's signed launch data, so the bot can message you
+  baseTitle = document.title;
+function leave() {
+  mp?.leave();
+  mp = null;
+  oppC = null;
+  oppN = "";
+  cd = 0;
+  menuArm = 0;
+  overlay = null;
+  omSel = 0;
+  clearInputs();
+  syncControlDOM();
+  state = "menu";
+  document.title = baseTitle;
+}
+function share() {
+  const u = location.origin + location.pathname + "?r=" + room;
+  if (tg) {
+    try {
+      const l = TG_BOT ? `https://t.me/${TG_BOT}?startapp=${room}` : u; // Telegram's chat picker
+      tg.openTelegramLink(
+        "https://t.me/share/url?url=" +
+          encodeURIComponent(l) +
+          "&text=" +
+          encodeURIComponent("Race me in Space Ace! Room " + room),
+      );
+    } catch (e) {}
+  } else if (navigator.share)
+    navigator.share({ title: "Space Ace", text: "Race me in Space Ace!", url: u }).catch(() => {});
+  else if (navigator.clipboard) {
+    navigator.clipboard.writeText(u);
+    lmsg = "Invite link copied!";
+  }
+}
+// host: you opened a new room. In Telegram, Telegram then asks whether the bot may message you (once).
+function startMP(code, host) {
+  leave();
+  room = code;
+  mode = "online";
+  wins = [0, 0];
+  state = "lobby";
+  lmsg = "Connecting…";
+  if (host && tg && tgWrite == null) {
+    const u = (tg.initDataUnsafe || {}).user || {};
+    if (u.allows_write_to_pm) tgWrite = true;
+    else if (tgV("6.9"))
+      try {
+        tg.requestWriteAccess((ok) => {
+          tgWrite = !!ok;
+        });
+      } catch (e) {}
+  }
+  const ws = new WebSocket(roomUrl(location.origin, code, myPid, MAPS));
+  mp = connectRoom(ws, MAPS, {
+    onOpen() {
+      lmsg = "Waiting for your friend…";
+      sendMe();
+      sendTg();
+    },
+    onMessage: net,
+    onClose(reason) {
+      document.title = baseTitle;
+      state = "lobby";
+      overlay = null;
+      omSel = 0;
+      clearInputs();
+      lmsg = reason;
+    },
+  });
+}
+// Back in the app with the connection gone (the phone slept, or Telegram was in the background): reconnect.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState == "visible" && state == "lobby" && mp && mp.closed && !mp.full) startMP(room);
+});
+function net(m) {
+  const f = (v) => Math.max(-9999, Math.min(9999, +v || 0));
+  if (m.t == "me") {
+    if (/^[A-Z]{2}$/.test(m.c)) oppC = m.c;
+    oppN = clean(m.n);
+  } else if (m.t == "peer") {
+    document.title = m.n >= 2 && !m.me ? "▶ Your friend is here · " + baseTitle : baseTitle;
+    if (m.n < 2) {
+      oppC = null;
+      oppN = "";
+      if (state != "menu") {
+        state = "lobby";
+        overlay = null;
+        omSel = 0;
+        clearInputs();
+        lmsg = "Waiting for your friend…";
+      }
+    }
+  } else if (m.t == "result") {
+    wins = m.wins;
+    state = "over";
+    msg = m.winner === mp.slot ? "You Win!" : "You Lose";
+    msg2 = "";
+  } else if (m.t == "go") {
+    wins = m.wins;
+    document.title = baseTitle;
+    newRound(m.map);
+    P2.tx = P2.x;
+    P2.ty = P2.y;
+    P2.th = 0;
+    cd = 180;
+    state = "play";
+  } else if (m.t == "took") {
+    const c = circ && circ[m.i];
+    if (c && !c.t) {
+      c.t = 1;
+      const w = m.p == mp.slot ? P1 : P2;
+      w.n++;
+      pop(c, w.col);
+    }
+  } else if (m.t == "s" && (state == "play" || state == "over")) {
+    P2.tx = f(m.x);
+    P2.ty = f(m.y);
+    P2.vx = f(m.vx);
+    P2.vy = f(m.vy);
+    P2.a = f(m.a);
+    P2.th = m.th ? 1 : 0;
+    if (m.d && !P2.dead) boom(P2);
+    else if (!m.d && P2.dead) parts = parts.filter((p) => p.owner !== P2);
+    P2.dead = m.d ? 1 : 0;
+  }
+}
+let last = 0,
+  acc = 0;
+function loop(t) {
+  acc += Math.min(100, t - last);
+  last = t;
+  while (acc > 16.67) {
+    update();
+    acc -= 16.67;
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+// Invite links open a join screen first, so the friend can pick a country before the race: ?r=CODE on the web,
+// t.me/<bot>?startapp=CODE in Telegram (Telegram passes the code on as ?tgWebAppStartParam=CODE).
+// CODE_back comes from the bot's "your friend joined" message: that's you coming back, so it goes straight in.
+function openInvite(s) {
+  const [c, back] = String(s).split("_");
+  room = roomOf(c);
+  if (!room) return;
+  if (back == "back") startMP(room);
+  else state = "join";
+}
+if (typeof location != "undefined") {
+  const q = new URLSearchParams(location.search),
+    qr = q.get("r") || q.get("tgWebAppStartParam");
+  if (qr) openInvite(qr);
+}
+
+export { changeMap, update, draw, state, P2, need, circ };

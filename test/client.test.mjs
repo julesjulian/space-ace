@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createPhysics, WW, HH, WD } from "../public/physics.js";
+import { connectRoom, interpolateShip, roomUrl } from "../public/multiplayer.js";
+
+function world(options = {}) {
+  return createPhysics({ mask: new Uint8Array(WW * HH), pads: [], options });
+}
+
+test("a crash keeps the score and respawns at home only during play", () => {
+  const physics = world();
+  const ship = physics.spawn({ x: 200, py: 300, air: true }, "green");
+  ship.n = 2;
+  ship.x = 0;
+  assert.equal(physics.step(ship, 0, 0, 0), "crash");
+  assert.equal(physics.step(ship, 0, 0, 0, false), "dead");
+  assert.equal(ship.dead, 100);
+  for (let frame = 0; frame < 99; frame++) physics.step(ship, 0, 0, 0);
+  assert.ok(ship.gy > 300);
+  assert.equal(physics.step(ship, 0, 0, 0), "respawn");
+  assert.deepEqual([ship.x, ship.y, ship.n, ship.dead], [200, 300, 2, 0]);
+});
+
+test("local and remote ships take the short route across a torus seam", () => {
+  const physics = world({ torus: true });
+  const ship = physics.spawn({ x: WD - 1, py: WD - 1, air: true }, "green");
+  ship.vx = ship.vy = 2;
+  assert.equal(physics.step(ship, 0, 0, 0), "flying");
+  assert.ok(ship.x < 2 && ship.y < 2);
+  const remote = { x: WD - 1, y: WD - 1, tx: 1, ty: 1, vx: 0, vy: 0 };
+  interpolateShip(remote, true, true);
+  assert.ok(remote.x > WD - 1 && remote.y > WD - 1);
+});
+
+test("client sends ordered seeds, scopes commands and applies wins without a frame between rounds", () => {
+  const maps = [13, 7932].map((seed) => [0, 0, [], null, { seed }]);
+  const url = roomUrl("https://example.test", "TEST", "me", maps);
+  assert.equal(url.protocol, "wss:");
+  assert.equal(url.searchParams.get("catalog"), "1.13.7932");
+  const sent = [],
+    events = [];
+  const ws = { send: (data) => sent.push(JSON.parse(data)) };
+  const room = connectRoom(ws, maps, { onOpen() {}, onMessage: (m) => events.push(m) });
+  const receive = (m) => ws.onmessage({ data: JSON.stringify(m) });
+  ws.onopen();
+  receive({ t: "hello", slot: 1 });
+  receive({ t: "go", map: 0, rid: 7, wins: [0, 0] });
+  for (const t of ["take", "s", "next", "map"]) room.send({ t });
+  assert.deepEqual(
+    sent.map((m) => m.rid),
+    [7, 7, 7, 7],
+  );
+  receive({ t: "result", rid: 7, winner: 1, wins: [0, 1] });
+  receive({ t: "go", map: 1, rid: 8, wins: [0, 1] });
+  for (const t of ["s", "took", "result", "go"]) receive({ t, rid: 7, map: 0 });
+  assert.deepEqual(
+    events.map((m) => m.t),
+    ["go", "result", "go"],
+  );
+  assert.deepEqual(events[1].wins, [1, 0]);
+  assert.deepEqual(events[2].wins, [1, 0]);
+  assert.equal(room.rid, 8);
+});
+
+test("an unknown online map requires a refresh instead of wrapping to a local map", () => {
+  const ws = { close: (code) => ws.onclose({ code }) };
+  let reason;
+  const room = connectRoom(ws, [{}], {
+    onClose: (text) => {
+      reason = text;
+    },
+    onMessage: assert.fail,
+  });
+  ws.onmessage({ data: JSON.stringify({ t: "go", map: 1, rid: 1, wins: [0, 0] }) });
+  assert.match(reason, /refresh/i);
+  assert.ok(room.closed && room.full);
+});
