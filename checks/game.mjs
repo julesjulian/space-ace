@@ -39,6 +39,16 @@ try {
             }
           }
         }
+        if (NAMES[i] === "All Hallows") {
+          // The pumpkin should meet both ends of the strip without a vertical step.
+          for (const side of [-1, 1]) {
+            const x = pad.mx + side * (pad.hw + 0.5);
+            if (!probe.isPointInPath(openPath, x, pad.my - 0.25, "evenodd") ||
+                probe.isPointInPath(openPath, x, pad.my + 0.25, "evenodd")) {
+              throw new Error(label + " has a step at x=" + x);
+            }
+          }
+        }
         const ship = physics.spawn(pad, "green");
         const { x, y, a } = ship;
         for (let frame = 0; frame < 60 * 60; frame++) {

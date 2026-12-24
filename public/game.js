@@ -926,7 +926,7 @@ const rgb = (a) => "rgb(" + a.map(Math.round) + ")";
 
 // Flatten the last one-pixel steps on a nearly level rock, including the
 // shoulders outside the yellow strip. Keep the full ledge when tracing it.
-function levelLedges() {
+function levelLedges(extendPads = true) {
   const corners = new Set();
   for (const { mx, my, hw } of pads) {
     const rock = (GD > 0 ? my : my - 1) * WW;
@@ -942,8 +942,10 @@ function levelLedges() {
     };
     let left = mx - hw,
       right = mx + hw;
-    while (left > 0 && extend(left - 1, -1)) left--;
-    while (right < WW && extend(right, 1)) right++;
+    if (extendPads) {
+      while (left > 0 && extend(left - 1, -1)) left--;
+      while (right < WW && extend(right, 1)) right++;
+    }
     corners.add(my * (WW + 1) + left);
     corners.add(my * (WW + 1) + right);
   }
@@ -1294,7 +1296,7 @@ function newRound(n) {
     }
   }
   // Vectorize the walls, then rebuild the collision mask from those same polygons: what you see is what you hit.
-  const LP = trace(levelLedges());
+  const LP = trace(levelLedges(fx.extendPads));
   WP = wallPath(LP);
   WE = WRAP ? edgePath(LP) : WP;
   q.fillStyle = "#000";
