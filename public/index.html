@@ -162,8 +162,9 @@ function gravAt(x,y){
 let msel=0,WRAP=false,WE=null,dSg=null,state='menu',overlay=null,omSel=0,mode='bot',map=0,mask,Mt,WP,RK,ED,RKm,pads=[],need=7,circ,fields,P1,P2,parts=[],wins=[0,0],msg='',msg2='',camx=0,camy=0,tm=0,shake=0;
 addEventListener('keydown',e=>{
  if(overlay){
+  if(e.code=='KeyP'||e.code=='KeyM'){e.preventDefault();closeOverlay();return}
   if(e.code=='Escape'){e.preventDefault();if(overlay=='main')closeOverlay();else{overlay='main';omSel=0}return}
-  const n=overlay=='main'?overlayMainOpts().length:overlay=='controls'?4:NAMES.length;
+  const n=overlay=='main'?overlayMainOpts().length:overlay=='controls'?(TOUCH?4:1):NAMES.length;
   if(e.code=='ArrowUp'||e.code=='ArrowDown'||e.code=='ArrowLeft'||e.code=='ArrowRight'){
    e.preventDefault();
    if(overlay=='maps'){
@@ -178,11 +179,12 @@ addEventListener('keydown',e=>{
   if(e.code=='Enter'){e.preventDefault();activateOverlay();return}
   return;
  }
+ if((e.code=='KeyP'||e.code=='KeyM')&&(state=='play'||state=='over')){e.preventDefault();openOverlay();return}
  if(e.code=='Escape'){
   if(state=='settings'){state='menu';msel=3}
-  else if(state=='play'||state=='over')openOverlay();
+  else if((state=='play'||state=='over')&&!isFS())openOverlay();
   else if(state=='join')back();
-  else leave();
+  else if(state!='play'&&state!='over')leave();
   return;
  }
  const k=KM[e.code];if(k&&(state=='play'||state=='over')){K[k]=1;e.preventDefault()}
@@ -238,7 +240,8 @@ function overlayBox(){
  const bw=Math.min(W-40,440),bh=overlay=='controls'?330:310;
  return{x:(W-bw)/2,y:(H-bh)/2,w:bw,h:bh};
 }
-const overlayMainOpts=()=>TOUCH?['Change Map','Change Controls','Exit to Main Menu']:['Change Map','Exit to Main Menu'];
+const overlayMainOpts=()=>['Change Map','Change Controls','Exit to Main Menu'];
+const KEYBINDS=['Turn: ← → or A / D','Thrust: ↑ / W / Space / Ctrl','Menu: P or M · Fullscreen: F','Restart map: F2 · Select / next: Enter','Esc: back / close menu (exits fullscreen)'];
 function ctrlLayout(y){const cw=Math.min(150,(W-80)/3);return{x:W/2-cw*1.5,y,cw,h:48}}
 function ctrlHit(mx,my,L){for(let i=0;i<3;i++){const x=L.x+i*L.cw;if(mx>=x+3&&mx<x+L.cw-3&&my>=L.y&&my<L.y+L.h)return i}return -1}
 function changeMap(i){
@@ -250,8 +253,10 @@ function activateOverlay(){
  if(overlay=='main'){
   const act=overlayMainOpts()[omSel];
   if(act=='Change Map'){overlay='maps';omSel=0}else if(act=='Change Controls'){overlay='controls';omSel=0}else leave();
- }else if(overlay=='controls'){if(omSel<3){setCtrl(CTRLS[omSel]);closeOverlay()}else{overlay='main';omSel=0}}
- else if(overlay=='maps'){if(omSel===MAP_ORDER.length){overlay='main';omSel=0}else changeMap(MAP_ORDER[omSel])}
+ }else if(overlay=='controls'){
+  if(TOUCH){if(omSel<3){setCtrl(CTRLS[omSel]);closeOverlay()}else{overlay='main';omSel=0}}
+  else{overlay='main';omSel=0}
+ }else if(overlay=='maps'){if(omSel===MAP_ORDER.length){overlay='main';omSel=0}else changeMap(MAP_ORDER[omSel])}
 }
 function overlayClick(mx,my){
  const b=overlayBox();
@@ -261,7 +266,7 @@ function overlayClick(mx,my){
   for(let i=0;i<opts.length;i++)if(my>=b.y+140+i*56-34&&my<b.y+140+i*56+12){
    if(opts[i]=='Change Map'){overlay='maps';omSel=0}else if(opts[i]=='Change Controls'){overlay='controls';omSel=0}else leave();return}
  }else if(overlay=='controls'){
-  for(let i=0;i<3;i++)if(my>=b.y+130+i*52-30&&my<b.y+130+i*52+12){setCtrl(CTRLS[i]);closeOverlay();return}
+  if(TOUCH)for(let i=0;i<3;i++)if(my>=b.y+130+i*52-30&&my<b.y+130+i*52+12){setCtrl(CTRLS[i]);closeOverlay();return}
   if(my>=b.y+b.h-56&&my<=b.y+b.h){overlay='main';omSel=0;return}
  }else if(overlay=='maps'){
   if(my>=b.y+b.h-46&&my<=b.y+b.h){overlay='main';omSel=0;return}
@@ -575,7 +580,7 @@ function drawAim(){
  g.restore();
 }
 function controlHint(){
- return !TOUCH?'Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · Esc menu · F fullscreen':
+ return !TOUCH?'Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · P/M menu · F fullscreen':
   ctrl==='slider'?'Slide along the buttons · the striped bands turn and thrust at once':
   ctrl==='multi'?'Left thumb thrusts · right thumb turns · land gently, upright':
   'Touch to aim · outside the ring thrusts · land gently, thumb up';
@@ -591,14 +596,20 @@ function drawOverlay(){
   opts.forEach((s,i)=>{const y=b.y+140+i*56,exit=s=='Exit to Main Menu',col=exit?'#ff8a8a':omSel===i?'#7dff9a':'#cfd2ff';
    if(omSel===i)frame(y-36,52,exit?'#ff8a8a':'#7dff9a');
    txt(s,W/2,y,26,col)});
-  txt('Tap outside or press Esc to resume',W/2,b.y+b.h-22,14,'#8f93c8');
+  txt('Tap outside or press P or M to resume',W/2,b.y+b.h-22,14,'#8f93c8');
  }else if(overlay=='controls'){
   txt('Change Controls',W/2,b.y+56,30,'#b9bdff');
-  CTRLS.forEach((id,i)=>{const y=b.y+130+i*52,cur=ctrl===id;
-   if(omSel===i)frame(y-31,44,'#7dff9a');
-   txt((cur?'● ':'○ ')+CTRL_NAMES[id],W/2,y,24,omSel===i||cur?'#7dff9a':'#cfd2ff')});
-  if(omSel===3)frame(b.y+b.h-65,44,'#7dff9a');
-  txt('Back',W/2,b.y+b.h-34,22,omSel===3?'#7dff9a':'#cfd2ff');
+  if(TOUCH){
+   CTRLS.forEach((id,i)=>{const y=b.y+130+i*52,cur=ctrl===id;
+    if(omSel===i)frame(y-31,44,'#7dff9a');
+    txt((cur?'● ':'○ ')+CTRL_NAMES[id],W/2,y,24,omSel===i||cur?'#7dff9a':'#cfd2ff')});
+   if(omSel===3)frame(b.y+b.h-65,44,'#7dff9a');
+   txt('Back',W/2,b.y+b.h-34,22,omSel===3?'#7dff9a':'#cfd2ff');
+  }else{
+   KEYBINDS.forEach((s,i)=>txt(s,W/2,b.y+122+i*31,17,'#cfd2ff'));
+   if(omSel===0)frame(b.y+b.h-65,44,'#7dff9a');
+   txt('Back',W/2,b.y+b.h-34,22,omSel===0?'#7dff9a':'#cfd2ff');
+  }
  }else if(overlay=='maps'){
   txt('Change Map',W/2,b.y+48,30,'#b9bdff');
   const x0=b.x+16,y0=b.y+80,cw=(b.w-32)/b.cols,rh=34;
@@ -636,6 +647,9 @@ function draw(){
     g.strokeStyle=sel?'#7dff9a':'#556';g.fillStyle=sel?'rgba(125,255,154,.12)':'rgba(22,22,40,.6)';g.lineWidth=sel?2.5:1.5;
     g.beginPath();g.roundRect(x+3,L.y,L.cw-6,L.h,12);g.fill();g.stroke();
     txt(CTRL_NAMES[id],x+L.cw/2,L.y+31,18,sel?'#7dff9a':'#cfd2ff')});
+  }else{
+   txt('Controls',W/2,o+342,15,'#8f93c8');
+   KEYBINDS.forEach((s,i)=>txt(s,W/2,o+375+i*23,15,'#cfd2ff'));
   }
   txt('Back',W/2,o+500,26,'#cfd2ff');
   txt('Touching a wall = crash. Land slowly, upright, on yellow pads.',W/2,o+560,16,'#ffdc3c');fsIcon();return}
