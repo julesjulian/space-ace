@@ -117,7 +117,7 @@ test("ship updates relay only to the other player with clamped values", async ()
 
 test("a circle can only be taken once per round and only while live", async () => {
   const { room, ctx } = await makeRoom();
-  room.st.live = true;
+  room.go(0);
   const a = join(ctx, { slot: 0, pid: "a", room: "TEST" });
   const b = join(ctx, { slot: 1, pid: "b", room: "TEST" });
   a.sent = [];
@@ -338,4 +338,32 @@ test("only the first rematch wins and late messages cannot affect the next race"
   assert.equal(room.st.rid, 2);
   assert.deepEqual(room.st.taken, {});
   assert.deepEqual(a.sent.map(m => m.t), ["go", "go"]);
+});
+
+test("one authoritative result survives an immediate rematch and reconnect, but not a new opponent", async (t) => {
+  const connect = mockUpgrades(t);
+  const { room } = await makeRoom();
+  const a = await connect(room, "a");
+  const b = await connect(room, "b");
+  const genesis = MAPS.findIndex(([, count]) => count === 3);
+  room.go(genesis);
+  const rid = room.st.rid;
+  for (const i of [3, 0, 1, 2]) await send(room, b, { t: "take", rid, i });
+  assert.deepEqual(room.st.taken, { 0: 1, 1: 1 });
+  const result = { t: "result", rid, winner: 1, wins: [0, 1] };
+  assert.deepEqual(a.sent.at(-1), result);
+  assert.deepEqual(b.sent.at(-1), result);
+  assert.equal(b.sent.filter(m => m.t === "result").length, 1);
+  await send(room, a, { t: "map", rid, i: genesis });
+  assert.deepEqual(a.sent.at(-1).wins, [0, 1]);
+  assert.equal(room.st.winner, null);
+  room.webSocketClose(b, 1000);
+  const rejoined = await connect(room, "b");
+  await send(room, a, { t: "start" });
+  assert.deepEqual(rejoined.sent.at(-1).wins, [0, 1]);
+  room.webSocketClose(rejoined, 1000);
+  const other = await connect(room, "c");
+  await send(room, a, { t: "start" });
+  assert.deepEqual(other.sent.at(-1).wins, [0, 0]);
+  assert.deepEqual(a.sent.at(-1), other.sent.at(-1));
 });

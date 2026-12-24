@@ -53,10 +53,10 @@ const catalog = "1." + MAPS.map(([seed]) => seed).join(".");
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.st = { map: -1, rid: 0, taken: {}, live: false, catalog, bag: [] };
+    this.st = { map: -1, rid: 0, taken: {}, live: false, catalog, bag: [], wins: [0, 0], players: [] };
     ctx.blockConcurrencyWhile(async () => {
       const s = await ctx.storage.get("st");
-      if (s?.catalog === catalog) this.st = s;
+      if (s?.catalog === catalog) Object.assign(this.st, s);
       else if (s) this.st.rid = s.rid;
       for (const ws of this.socks()) {
         if (this.att(ws).catalog !== catalog) {
@@ -98,9 +98,29 @@ export class Room extends DurableObject {
     return st.bag.pop();
   }
   go(map) {
-    this.st = { ...this.st, map, rid: this.st.rid + 1, taken: {}, live: true };
+    const players = [];
+    for (const ws of this.socks()) {
+      const { slot, pid } = this.att(ws);
+      players[slot] = pid;
+    }
+    // Keep the score across reconnects, but start fresh for a different pairing.
+    if (players.some((pid, i) => pid !== this.st.players[i])) this.st.wins = [0, 0];
+    this.st = { ...this.st, players, winner: null, map, rid: this.st.rid + 1, taken: {}, live: true };
     this.save();
-    this.all({ t: "go", map, rid: this.st.rid });
+    this.all({ t: "go", map, rid: this.st.rid, wins: this.st.wins });
+  }
+  take(slot, i) {
+    const st = this.st;
+    const count = MAPS[st.map][1];
+    if (st.winner != null || !Number.isInteger(i) || i < 0 || i >= count || st.taken[i] !== undefined) return;
+    st.taken[i] = slot;
+    if (Object.values(st.taken).filter(p => p === slot).length > count / 2) {
+      st.winner = slot;
+      st.wins[slot]++;
+    }
+    this.save();
+    this.all({ t: "took", rid: st.rid, i, p: slot });
+    if (st.winner != null) this.all({ t: "result", rid: st.rid, winner: slot, wins: st.wins });
   }
   async notify(w, name) {
     const a = this.att(w), env = this.env;
@@ -140,6 +160,11 @@ export class Room extends DurableObject {
       server.accept(); server.send(j({ t: "full" })); server.close(1000, "full");
       return new Response(null, { status: 101, webSocket: client });
     }
+    if (!old && !socks.length) {
+      this.st.players = [];
+      this.st.wins = [0, 0];
+      this.save();
+    }
     if (slot === undefined) slot = socks.map((w) => this.att(w).slot).includes(0) ? 1 : 0;
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ slot, pid, room, catalog, ready: socks.length > 0 });
@@ -157,8 +182,8 @@ export class Room extends DurableObject {
     if (["s", "take", "next", "map"].includes(m.t) && (!st.live || m.rid !== st.rid)) return;
     if (m.t === "s") {
       this.all({ t: "s", rid: st.rid, x: n(m.x), y: n(m.y), vx: n(m.vx), vy: n(m.vy), a: n(m.a), d: m.d ? 1 : 0, th: m.th ? 1 : 0 }, ws);
-    } else if (m.t === "take" && Number.isInteger(m.i) && m.i >= 0 && m.i < 64 && st.taken[m.i] === undefined) {
-      st.taken[m.i] = a.slot; this.save(); this.all({ t: "took", rid: st.rid, i: m.i, p: a.slot });
+    } else if (m.t === "take") {
+      this.take(a.slot, m.i);
     } else if (m.t === "next") {
       this.go(this.nextMap());
     } else if (m.t === "map" && Number.isInteger(m.i) && m.i >= 0 && m.i < MAPS.length) {

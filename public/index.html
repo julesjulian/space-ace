@@ -608,7 +608,7 @@ function update(){
  if(!live)return;
  if(mode=='time'){if(P1.n>=circ.length){state='over';const b=best();msg=`All ${circ.length} in ${fmt(tm)}`;
   if(!b||tm<b){store.set('sa_best_'+NAMES[map],tm);msg2=b?'New best time!':'Best time saved'}else msg2='Your best: '+fmt(b)}}
- else if(P1.n>=need||P2.n>=need){state='over';msg2='';
+ else if(mode=='bot'&&(P1.n>=need||P2.n>=need)){state='over';msg2='';
   if(P1.n>P2.n){wins[0]++;msg='You Win!'}else if(P1.n<P2.n){wins[1]++;msg='You Lose'}else msg='Draw'}}
 // Where world x lands on screen; on a wraparound map, the copy nearest the view.
 const sx=x=>{let d=x-camx;if(TORUS){d=((d-W/2+WD/2)%WD+WD)%WD-WD/2+W/2}else if(WRAP){if(d<W/2-WD/2)d+=WD;else if(d>W/2+WD/2)d-=WD}return d};
@@ -770,7 +770,7 @@ function startMP(code,host){leave();room=code;mode='online';wins=[0,0];state='lo
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible'&&state=='lobby'&&mp&&mp.closed&&!mp.full)startMP(room)});
 function net(m){
  const f=v=>Math.max(-9999,Math.min(9999,+v||0));
- if((m.t=='took'||m.t=='s')&&m.rid!==mp.rid)return;
+ if((m.t=='took'||m.t=='s'||m.t=='result')&&m.rid!==mp.rid)return;
  if(m.t=='hello')mp.slot=m.slot;
  else if(m.t=='refresh'){mp.full=1;lmsg='Map list changed. Refresh this page to play.'}
  else if(m.t=='full'){mp.full=1;lmsg='That room already has two players.'}
@@ -778,7 +778,11 @@ function net(m){
  else if(m.t=='tgok')mp.tgok=1;// the server checked your Telegram identity and can message you
  else if(m.t=='peer'){mp.n=m.n;mp.me=!!m.me;document.title=m.n>=2&&!m.me?'▶ Your friend is here · '+baseTitle:baseTitle;
   if(m.n<2){oppC=null;oppN='';if(state!='menu'){state='lobby';overlay=null;omSel=0;clearInputs();lmsg='Waiting for your friend…'}}}
- else if(m.t=='go'){mp.rid=m.rid;document.title=baseTitle;if(!MAPS[m.map]){mp.ws.close(4001,'refresh required');mp.full=1;lmsg='Map list changed. Refresh this page to play.';return}newRound(m.map);P2.tx=P2.x;P2.ty=P2.y;P2.th=0;cd=180;state='play'}
+ else if(m.t=='result'){
+  wins=[m.wins[mp.slot],m.wins[1-mp.slot]];
+  state='over';msg=m.winner===mp.slot?'You Win!':'You Lose';msg2='';
+ }
+ else if(m.t=='go'){mp.rid=m.rid;wins=[m.wins[mp.slot],m.wins[1-mp.slot]];document.title=baseTitle;if(!MAPS[m.map]){mp.ws.close(4001,'refresh required');mp.full=1;lmsg='Map list changed. Refresh this page to play.';return}newRound(m.map);P2.tx=P2.x;P2.ty=P2.y;P2.th=0;cd=180;state='play'}
  else if(m.t=='took'){const c=circ&&circ[m.i];if(c&&!c.t){c.t=1;const w=m.p==mp.slot?P1:P2;w.n++;pop(c,w.col)}}
  else if(m.t=='s'&&(state=='play'||state=='over')){P2.tx=f(m.x);P2.ty=f(m.y);P2.vx=f(m.vx);P2.vy=f(m.vy);P2.a=f(m.a);P2.th=m.th?1:0;
   if(m.d&&!P2.dead)boom(P2);else if(!m.d&&P2.dead)parts=parts.filter(p=>p.owner!==P2);P2.dead=m.d?1:0}}
