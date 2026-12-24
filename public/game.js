@@ -910,9 +910,36 @@ const hs = (h, s, l) => {
   return [f(0) * 255, f(8) * 255, f(4) * 255];
 };
 const rgb = (a) => "rgb(" + a.map(Math.round) + ")";
+
+// Flatten the last one-pixel steps on a nearly level rock, including the
+// shoulders outside the yellow strip. Keep the full ledge when tracing it.
+function levelLedges() {
+  const corners = new Set();
+  for (const { mx, my, hw } of pads) {
+    const rock = (GD > 0 ? my : my - 1) * WW;
+    const air = rock - GD * WW;
+    const extend = (x, direction) => {
+      if (mask[air - GD * WW + x]) return false;
+      // Leave the first pixel of a descending slope on the slope.
+      const below = rock + GD * WW + x;
+      if (!mask[rock + x] && (!mask[below] || !mask[below + direction])) return false;
+      mask[air + x] = 0;
+      mask[rock + x] = 1;
+      return true;
+    };
+    let left = mx - hw,
+      right = mx + hw;
+    while (left > 0 && extend(left - 1, -1)) left--;
+    while (right < WW && extend(right, 1)) right++;
+    corners.add(my * (WW + 1) + left);
+    corners.add(my * (WW + 1) + right);
+  }
+  return corners;
+}
+
 // Walls as vectors: walk the boundary between rock and open pixels, then keep only its corners
 // (Douglas-Peucker), so every wall runs in a straight line from corner to corner.
-function trace() {
+function trace(ledgeCorners) {
   const VW = WW + 1,
     B = new Uint8Array(VW * (HH + 1)),
     STEP = [1, VW, -1, -VW],
@@ -933,7 +960,8 @@ function trace() {
       B[v0] &= ~(1 << d0);
       let v = v0,
         d = d0;
-      const p = [];
+      const p = [],
+        fixed = [];
       for (;;) {
         v += STEP[d];
         let nd = -1,
@@ -950,17 +978,19 @@ function trace() {
           }
         } // prefer turning right: diagonal gaps stay closed
         if (nd < 0) break;
-        if (nd != d) p.push(v % VW, (v / VW) | 0);
+        const pinned = ledgeCorners.has(v);
+        if (pinned) fixed.push(p.length / 2);
+        if (nd != d || pinned) p.push(v % VW, (v / VW) | 0);
         if (end) break;
         B[v] &= ~(1 << nd);
         d = nd;
       }
-      const s = simp(p, 1.3);
+      const s = simp(p, 1.3, fixed);
       if (s.length >= 6 && Math.abs(area(s)) >= 24) loops.push(s);
     }
   return loops;
 }
-function simp(p, eps) {
+function simp(p, eps, fixed) {
   const n = p.length / 2;
   if (n < 4) return p;
   let far = 0,
@@ -1000,6 +1030,13 @@ function simp(p, eps) {
       st.push([a, m], [m, b]);
     }
   }
+  // Keep the ledge horizontal and merge any adjacent pixel step into its corner.
+  for (const i of fixed) {
+    for (const j of [(i + n - 1) % n, (i + 1) % n]) {
+      if (Math.hypot(p[2 * j] - p[2 * i], p[2 * j + 1] - p[2 * i + 1]) <= eps) keep[j] = 0;
+    }
+  }
+  for (const i of fixed) keep[i] = 1;
   const o = [];
   for (let i = 0; i < n; i++) if (keep[i]) o.push(p[2 * i], p[2 * i + 1]);
   return o;
@@ -1212,15 +1249,10 @@ function newRound(n) {
       x = (l + rr + 1) >> 1;
       hw = (rr - l - 1) >> 1;
     }
-    for (let py = f - 40; py < f + 40; py++)
-      for (let px = x - hw; px < x + hw; px++)
-        if (GD > 0) {
-          if (py >= f) mask[py * WW + px] = 1;
-          else if (Math.abs(px - x) < Math.max(fx.padw || 35, hw)) mask[py * WW + px] = 0;
-        } else {
-          if (py <= f) mask[py * WW + px] = 1;
-          else if (Math.abs(px - x) < Math.max(fx.padw || 35, hw)) mask[py * WW + px] = 0;
-        }
+    for (let py = f - 40; py < f + 40; py++) {
+      const solid = (py - f) * GD >= 0;
+      mask.fill(solid ? 1 : 0, py * WW + x - hw, py * WW + x + hw);
+    }
     if (GD < 0) f++; // upside down, the pad's surface is the underside of the rock
     pads.push({ mx: x, my: f, hw, x: x * 2, py: f * 2, x0: (x - hw) * 2, x1: (x + hw) * 2 });
     return 1;
@@ -1249,7 +1281,7 @@ function newRound(n) {
     }
   }
   // Vectorize the walls, then rebuild the collision mask from those same polygons: what you see is what you hit.
-  const LP = trace();
+  const LP = trace(levelLedges());
   WP = wallPath(LP);
   WE = WRAP ? edgePath(LP) : WP;
   q.fillStyle = "#000";
@@ -1274,6 +1306,16 @@ function newRound(n) {
   ({ circ, bot } = createNavigation(physics, fx, p0, r));
   need = Math.floor(circ.length / 2) + 1;
 }
+function drawPads(ctx, width) {
+  ctx.strokeStyle = "#ffdc3c";
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  for (const p of pads) {
+    ctx.moveTo(p.mx - p.hw, p.my);
+    ctx.lineTo(p.mx + p.hw, p.my);
+  }
+  ctx.stroke();
+}
 function buildMini() {
   const n = Math.max(1, Math.round(MW * S)),
     c = document.createElement("canvas");
@@ -1289,14 +1331,7 @@ function buildMini() {
   m.lineWidth = S / k;
   m.lineJoin = "round";
   m.stroke(WE);
-  m.strokeStyle = "#ffdc3c";
-  m.lineWidth = (2 * S) / k;
-  m.beginPath();
-  for (const p of pads) {
-    m.moveTo(p.mx - p.hw, p.my);
-    m.lineTo(p.mx + p.hw, p.my);
-  }
-  m.stroke();
+  drawPads(m, (2 * S) / k);
   return c;
 }
 // Bubble pop when a circle is caught: the circle's ring bursts outward and fades, flinging a few droplets
@@ -1842,14 +1877,7 @@ function draw() {
       g.lineJoin = "miter";
       g.miterLimit = 4;
       g.stroke(WE);
-      g.strokeStyle = "#ffdc3c";
-      g.lineWidth = 1.25;
-      g.beginPath();
-      for (const p of pads) {
-        g.moveTo(p.mx - p.hw, p.my - 0.6 * GD);
-        g.lineTo(p.mx + p.hw, p.my - 0.6 * GD);
-      }
-      g.stroke();
+      drawPads(g, 1.25);
       if (off) g.restore();
     }
   g.restore();
@@ -2123,4 +2151,4 @@ if (typeof location != "undefined") {
   if (qr) openInvite(qr);
 }
 
-export { changeMap, update, draw, state, P2, need, circ };
+export { changeMap, update, draw, state, P2, need, circ, pads, physics, WP as openPath };

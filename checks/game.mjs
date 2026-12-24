@@ -21,12 +21,29 @@ try {
   assert.deepEqual(errors, []);
   const races = await page.evaluate(async () => {
     const game = await import("/game.js");
+    const probe = document.createElement("canvas").getContext("2d");
     return MAPS.map((map, i) => {
       game.changeMap(i);
       game.draw();
+      const { physics, pads, openPath } = game;
+      for (const pad of pads) {
+        const label = NAMES[i] + " pad " + pad.mx + "," + pad.my;
+        // Sample both sides of the visible edge and the rebuilt collision mask,
+        // including the first and last columns and the upside-down pads.
+        for (let x = pad.mx - pad.hw + 0.5; x < pad.mx + pad.hw; x++) {
+          for (const side of [-1, 1]) {
+            const y = pad.my + side * physics.GD * 0.05;
+            const open = probe.isPointInPath(openPath, x, y, "evenodd");
+            if (open !== (side < 0) || Boolean(physics.solid(x * 2, y * 2)) !== (side > 0)) {
+              throw new Error(label + " is uneven at x=" + x);
+            }
+          }
+        }
+      }
       for (let frame = 0; frame < 6 * 60 * 60 && game.state === "play"; frame++) game.update();
       return {
         name: NAMES[i],
+        pads: pads.length,
         score: game.P2.n,
         need: game.need,
         circles: game.circ.length,
@@ -40,6 +57,7 @@ try {
     assert.ok(race.score >= race.need, `${race.name}: bot stalled at ${race.score}/${race.need}`);
   }
   assert.deepEqual(errors, []);
+  console.log(`Checked ${races.reduce((total, race) => total + race.pads, 0)} landing pads.`);
   console.log(`Bot finished all ${races.length} races against an idle player.`);
 } finally {
   await browser.close();
