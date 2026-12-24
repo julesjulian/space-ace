@@ -64,7 +64,7 @@ const MAPS=[],NAMES=[],addMap=(name,m)=>{NAMES.push(name);MAPS.push(m)};
 <script>
 let W=800,H=600,S=1,mini=null,selKey='',tg=null,tgName='',tgWrite=null;
 const T=64,GW=63,GH=63,cv=document.getElementById('c'),g=cv.getContext('2d'),cs=document.getElementById('cs'),padEl=document.getElementById('pad'),multiEl=document.getElementById('multi'),TOUCH=matchMedia('(any-pointer: coarse)').matches,AIM_R=64,AIM_DEAD=10,AIM_BOTTOM_FRAC=0.2,AIM_FIRE=60*Math.PI/180,AIM_LIFT=20;
-let aim=null,aimSilence=0;
+let aim=null,aimSilence=0,swipe=null;
 const EXP={count:300,carry:1,minSpeed:0,maxSpeed:4,curve:1.6,trail:2,thin:1.5,thick:2.5,flashSize:46,flashFrames:10};
 const MAP_ORDER=NAMES.map((_,i)=>i).sort((a,b)=>NAMES[a].localeCompare(NAMES[b]));
 // Fill the window. W x H is the visible world in game pixels: the short side shows 600-900 of them, so phones see
@@ -181,6 +181,7 @@ addEventListener('keydown',e=>{
   if(e.code=='Enter'){e.preventDefault();activateOverlay();return}
   return;
  }
+ if(e.code=='KeyR'&&state=='over'){e.preventDefault();rematchMap();return}
  if((e.code=='KeyP'||e.code=='KeyM')&&(state=='play'||state=='over')){e.preventDefault();openOverlay();return}
  if(e.code=='Escape'){
   if(state=='settings'){state='menu';msel=3}
@@ -222,7 +223,7 @@ for(const key of['t','l','r']){const el=mBtn[key];
   e.preventDefault();try{el.setPointerCapture(e.pointerId)}catch(x){}mFingers.set(e.pointerId,key);mSync()});
  for(const t of['pointerup','pointercancel','lostpointercapture'])el.addEventListener(t,e=>{if(mFingers.delete(e.pointerId))mSync()})}
 function clearInputs(){
- aim=null;aimSilence=0;for(const k in K)K[k]=0;
+ aim=null;aimSilence=0;swipe=null;for(const k in K)K[k]=0;
  TK.l=TK.r=TK.t=0;fingers.clear();cells.forEach(c=>c.classList.remove('on'));
  MT.l=MT.r=MT.t=0;mFingers.clear();for(const k in mBtn)mBtn[k].classList.remove('on');
 }
@@ -243,7 +244,7 @@ function overlayBox(){
  return{x:(W-bw)/2,y:(H-bh)/2,w:bw,h:bh};
 }
 const overlayMainOpts=()=>['Change Map','Change Controls','Exit to Main Menu'];
-const KEYBINDS=['Turn: ← → or A / D','Thrust: ↑ / W / Space / Ctrl','Menu: P or M · Fullscreen: F','Restart map: F2 · Select / next: Enter','Esc: back / close menu (exits fullscreen)'];
+const KEYBINDS=['Turn: ← → or A / D','Thrust: ↑ / W / Space / Ctrl','Menu: P or M · Fullscreen: F','Restart map: F2 · Rematch: R · Select / next: Enter','Esc: back / close menu (exits fullscreen)'];
 function ctrlLayout(y){const cw=Math.min(150,(W-80)/3);return{x:W/2-cw*1.5,y,cw,h:48}}
 function ctrlHit(mx,my,L){for(let i=0;i<3;i++){const x=L.x+i*L.cw;if(mx>=x+3&&mx<x+L.cw-3&&my>=L.y&&my<L.y+L.h)return i}return -1}
 function changeMap(i){
@@ -277,6 +278,17 @@ function overlayClick(mx,my){
    if(mx>=x0+col*cw&&mx<x0+(col+1)*cw&&my>=y0+row*rh&&my<y0+(row+1)*rh){changeMap(MAP_ORDER[k]);return}}
  }
 }
+const SWIPE_MIN=60,TAP_SLOP=18;
+function advanceMap(){if(mp)send({t:'next',rid:mp.rid});else{newRound(nextMap());state='play';cd=180}}
+function rematchMap(){if(mp)send({t:'map',i:map});else{newRound(map);state='play';cd=180}}
+function swipeEnd(e){
+ if(!swipe||e.pointerId!==swipe.id)return;
+ const sw=swipe;swipe=null;
+ if(e.type!=='pointerup'||state!='over')return;
+ const[x,y]=cpos(e),dx=x-sw.x0,dy=y-sw.y0;
+ if(dx<=-SWIPE_MIN&&Math.abs(dx)>Math.abs(dy)*1.15)rematchMap();
+ else if(Math.hypot(dx,dy)<=TAP_SLOP)advanceMap();
+}
 cv.addEventListener('pointerdown',e=>{
  if(onFSButton(e))return;
  if(state=='play'&&TOUCH&&!overlay&&ctrl==='stick'&&!onMenuButton(e)){
@@ -286,10 +298,17 @@ cv.addEventListener('pointerdown',e=>{
   try{cv.setPointerCapture(e.pointerId)}catch(x){}
   return;
  }
+ if(state=='over'&&!overlay&&!onMenuButton(e)){
+  e.preventDefault();
+  if(swipe)return;
+  const[x,y]=cpos(e);swipe={id:e.pointerId,x0:x,y0:y};
+  try{cv.setPointerCapture(e.pointerId)}catch(x){}
+  return;
+ }
  click(e);
 });
 cv.addEventListener('pointermove',e=>{if(aim&&e.pointerId===aim.id){e.preventDefault();aimUpdate(e)}});
-for(const t of['pointerup','pointercancel','lostpointercapture'])cv.addEventListener(t,e=>aimEnd(e.pointerId));
+for(const t of['pointerup','pointercancel','lostpointercapture'])cv.addEventListener(t,e=>{aimEnd(e.pointerId);swipeEnd(e)});
 addEventListener('blur',()=>{clearInputs()});
 addEventListener('contextmenu',e=>e.preventDefault());
 function click(e){
@@ -305,7 +324,7 @@ function click(e){
   if(y>=470&&y<530){state='menu';msel=3}
  }
  else if(state=='join'){if(!e||y>=330&&y<410)startMP(room);else if(y>=520)back()}
- else if(state=='over'){if(mp)send({t:'next',rid:mp.rid});else{newRound(nextMap());state='play';cd=180}}
+ else if(state=='over')advanceMap()
  else if(state=='lobby'){if(y+oy()>H-140)leave();else if(!mp)return;
   else if(mp.open&&mp.n>=2){if(!mp.me)send({t:'start'})}// your friend is here: start the race
   else if(mp.open)share();else if(mp.closed&&!mp.full)startMP(room)}}
@@ -714,7 +733,7 @@ function draw(){
  else{const them=mode=='bot'?'🤖 Bot':flag(oppC)+' '+(oppN||'Friend');
   txt(`${me} ○ ${P1.n}/${need}`,12,30,24,P1.col,'left');txt(`${them} ○ ${P2.n}/${need}`,12,60,24,P2.col,'left');
   txt(`wins ${wins[0]}–${wins[1]} · ${NAMES[map]}`,12,86,16,'#8f93c8','left')}
- if(state=='over'){txt(msg,W/2,H/2-14,mode=='time'?44:56,'#7dff9a');if(msg2)txt(msg2,W/2,H/2+24,22,'#ffdc3c');txt('Tap or press Enter for the next map',W/2,H/2+(msg2?60:34),20,'#cfd2ff')}
+ if(state=='over'){txt(msg,W/2,H/2-14,mode=='time'?44:56,'#7dff9a');if(msg2)txt(msg2,W/2,H/2+24,22,'#ffdc3c');txt('Tap or press Enter for the next map',W/2,H/2+(msg2?60:34),20,'#cfd2ff');txt('Press R or swipe left for a rematch on this map',W/2,H/2+(msg2?90:64),18,'#cfd2ff')}
  else if(P1.dead)txt('Crashed!',W/2,H/2+90,44,'#ff8a8a');
  if(cd>0){txt(Math.ceil(cd/60),W/2,H/2-40,96,'#ffdc3c');txt(NAMES[map],W/2,H/2-150,30,'#cfd2ff')}
  drawAim();menuIcon();fsIcon();if(overlay)drawOverlay()}
