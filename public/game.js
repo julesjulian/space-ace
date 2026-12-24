@@ -772,7 +772,7 @@ function endRound(text, extra = "") {
   overAt = performance.now();
   clearInputs();
 }
-const resultReady = () => state == "over" && performance.now() >= overAt + 250;
+const resultReady = () => state == "over" && performance.now() >= overAt + 1000;
 function advanceMap() {
   if (!resultReady()) return;
   if (mp) send({ t: "next" });
