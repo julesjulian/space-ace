@@ -413,7 +413,7 @@ const menuSceneInit = () => {
     }
   }
   menuPhysics = createPhysics({ mask, pads: [], options: { wrap: true, inv: false }, onThrust: thrustFx });
-  menuShip = menuPhysics.spawn({ x: 500, py: 300, hw: 0, air: true }, "#7dff9a");
+  menuShip = menuPhysics.spawn({ x: 1000, py: 600, hw: 0, air: true }, "#7dff9a");
   menuShip.target = 0;
 };
 function menuMod(x, m) { return ((x % m) + m) % m; }
@@ -429,48 +429,59 @@ function updateMenuScene() {
 
   if (ship.target == null) ship.target = 0;
   let c = menuCircles[ship.target];
-  let tx = menuCopyNear(c.x, ship.x, 2016),
-    ty = c.y;
+  let tx = menuCopyNear(c.x * 2, ship.x, WD) - ship.x,
+    ty = c.y * 2 - ship.y;
 
-  // Real rock avoidance, with short, gradual steering rather than a path reset.
+  // Physics coordinates are doubled; convert rocks into that same space.
   for (const [rx, ry, rr] of menuRocks) {
-    const x = menuCopyNear(rx, ship.x, 2016),
+    const x = menuCopyNear(rx * 2, ship.x, WD),
       dx = ship.x - x,
-      dy = ship.y - ry,
+      dy = ship.y - ry * 2,
       d = Math.hypot(dx, dy);
-    if (d < rr + 75) {
-      const k = (rr + 75 - d) / (rr + 75);
-      tx += (dx / (d || 1)) * k * 180;
-      ty += (dy / (d || 1)) * k * 180;
+    if (d < rr * 2 + 110) {
+      const k = (rr * 2 + 110 - d) / (rr * 2 + 110);
+      tx += (dx / (d || 1)) * k * 360;
+      ty += (dy / (d || 1)) * k * 360;
     }
   }
 
-  const want = Math.atan2(ty - ship.y, tx - ship.x),
+  const want = Math.atan2(ty, tx),
     err = Math.atan2(Math.sin(want - ship.a), Math.cos(want - ship.a));
   const l = err < -0.08 ? 1 : 0,
     r = err > 0.08 ? 1 : 0,
-    thrust = Math.abs(err) < 0.55 ? 1 : 0;
+    thrust = Math.abs(err) < 0.75 ? 1 : 0;
   const event = menuPhysics.step(ship, l, r, thrust, true);
   if (event === "crash") {
-    ship.vx = ship.vx * 0.15;
-    ship.vy = ship.vy * 0.15;
+    // No respawn teleport: push the ship out of the rock and continue from there.
+    ship.dead = 0;
+    let rx = null, ry = null, rr = 0;
+    for (const rock of menuRocks) {
+      const x = menuCopyNear(rock[0] * 2, ship.x, WD);
+      if (rx == null || Math.hypot(ship.x - x, ship.y - rock[1] * 2) < Math.hypot(ship.x - rx, ship.y - ry)) {
+        rx = x; ry = rock[1] * 2; rr = rock[2] * 2;
+      }
+    }
+    if (rx != null) {
+      const dx = ship.x - rx || 1, dy = ship.y - ry || -1,
+        d = Math.hypot(dx, dy) || 1;
+      ship.x = rx + (dx / d) * (rr + 34);
+      ship.y = ry + (dy / d) * (rr + 34);
+      ship.vx = (dx / d) * 1.1;
+      ship.vy = (dy / d) * 1.1;
+    }
   }
 
-  // Circle interception and collection, with no invisible target left behind.
   for (let i = 0; i < menuCircles.length; i++) {
     const circle = menuCircles[i];
     if (circle.caught > 0) continue;
-    const cx = menuCopyNear(circle.x, ship.x, 2016);
-    if (Math.hypot(cx - ship.x, circle.y - ship.y) < 26) {
+    const cx = menuCopyNear(circle.x * 2, ship.x, WD);
+    if (Math.hypot(cx - ship.x, circle.y * 2 - ship.y) < 52) {
       circle.caught = 2800;
-      pop({ x: cx, y: circle.y }, ship.col);
+      pop({ x: cx, y: circle.y * 2 }, ship.col);
       ship.target = (i + 1) % menuCircles.length;
     }
   }
   for (const circle of menuCircles) if (circle.caught > 0) circle.caught--;
-
-  // Keep the demo pattern wrapped, but never forcibly place the ship in the middle.
-  ship.x = menuMod(ship.x, 2016);
 }
 addEventListener("keydown", (e) => {
   if (overlay) {
@@ -1967,10 +1978,10 @@ function drawMenuScene() {
     }
   }
   const ship = menuShip;
-  const shipX = sx0(ship.x);
+  const shipX = sx0(ship.x / 2);
   g.globalAlpha = 0.9;
   g.save();
-  g.translate(shipX, ship.y);
+  g.translate(shipX, ship.y / 2);
   g.rotate(ship.a);
   g.strokeStyle = ship.col;
   g.lineWidth = 2.5;
@@ -1980,8 +1991,8 @@ function drawMenuScene() {
   g.stroke();
   g.restore();
   for (const p of parts) {
-    const px = sx0(p.x),
-      py = p.y;
+    const px = sx0(p.x / 2),
+      py = p.y / 2;
     g.globalAlpha = p.hold ? 1 : p.l / p.L;
     if (p.ring) {
       g.strokeStyle = p.c;
@@ -1994,7 +2005,7 @@ function drawMenuScene() {
       g.lineWidth = p.w || 1.5;
       g.beginPath();
       g.moveTo(px, py);
-      g.lineTo(px - p.vx * 2.5, py - p.vy * 2.5);
+      g.lineTo(px - p.vx * 1.25, py - p.vy * 1.25);
       g.stroke();
     }
   }
