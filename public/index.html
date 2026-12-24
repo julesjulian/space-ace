@@ -54,6 +54,7 @@ canvas{background:#000;display:block;max-width:100vw}
 #pad{display:none;grid-template-columns:1fr .6fr 1.3fr .6fr 1fr;width:min(100vw,820px);padding:0 10px;box-sizing:border-box;-webkit-touch-callout:none}
 #pad div{display:flex;align-items:center;justify-content:center;height:56px;border:1px solid #556;border-radius:10px;background:#161628;font-size:18px}
 #pad div.mix{height:42px;margin:7px 0;border:0;border-radius:0;color:#778;font-size:15px;background:repeating-linear-gradient(135deg,#1b1b33 0 5px,#111122 5px 10px)}
+#pad svg{display:block;width:16px;height:16px;fill:currentColor}
 #pad div.on{background:#3a3a78;border-color:#99a;color:#cfd2ff}
 @media(orientation:landscape){#pad div{height:38px;font-size:15px}#pad div.mix{height:28px;margin:5px 0}}
 #multi{position:fixed;inset:0;display:none;grid-template-columns:1fr 1fr 1fr 1fr;grid-template-rows:1fr;pointer-events:none;z-index:2}
@@ -63,6 +64,7 @@ canvas{background:#000;display:block;max-width:100vw}
 #multi .mz.r{grid-column:4/5}
 #multi.pass .mz{pointer-events:none}
 #multi .mb{--sz:clamp(62px,15vmin,76px);font-variant-emoji:text;position:relative;display:flex;flex:0 0 auto;align-items:center;justify-content:center;pointer-events:none;box-sizing:border-box;border-radius:50%;--glow:143,163,255;color:#e6e9ff;font:18px Georgia,serif;border:2px solid rgba(var(--glow),.62);background:radial-gradient(circle at 50% 38%,rgba(255,255,255,.26) 0,rgba(var(--glow),.34) 22%,rgba(var(--glow),.13) 48%,rgba(12,12,30,.9) 78%);box-shadow:0 0 16px rgba(var(--glow),.28),inset 0 0 20px rgba(var(--glow),.42),inset 0 4px 9px rgba(255,255,255,.16),inset 0 -8px 14px rgba(0,0,0,.6);text-shadow:0 0 9px rgba(var(--glow),.8);transition:transform .08s,box-shadow .08s,border-color .08s,background .08s}
+#multi .mb svg{position:relative;width:42%;height:42%;fill:currentColor;filter:drop-shadow(0 0 6px rgba(var(--glow),.85))}
 #multi .mb::before{content:"";position:absolute;inset:9%;border-radius:50%;background:radial-gradient(circle at 50% 32%,rgba(255,255,255,.2),transparent 56%);pointer-events:none}
 #multi #mthrust{--sz:clamp(88px,24vmin,130px);width:var(--sz);height:var(--sz);font:14px Audiowide,Georgia,serif;--glow:79,232,200}
 #multi #mleft,#multi #mright{width:clamp(62px,15vmin,76px);height:clamp(62px,15vmin,76px)}
@@ -86,8 +88,8 @@ html.standalone #boot{display:flex}
 <canvas id="c"></canvas>
 <button id="join-alerts" type="button" hidden>Notify me when my friend joins</button>
 <select id="cs" aria-label="Your country"></select>
-<div id="pad"><div data-k="l">◀︎</div><div class="mix" data-k="lt">+</div><div data-k="t">THRUST</div><div class="mix" data-k="rt">+</div><div data-k="r">▶︎</div></div>
-<div id="multi"><div class="mz t" data-k="t"><div id="mthrust" class="mb">THRUST</div></div><div class="mz l" data-k="l"><div id="mleft" class="mb">◀︎</div></div><div class="mz r" data-k="r"><div id="mright" class="mb">▶︎</div></div></div>
+<div id="pad"><div data-k="l"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12 2 3 8l9 6z"/></svg></div><div class="mix" data-k="lt">+</div><div data-k="t">THRUST</div><div class="mix" data-k="rt">+</div><div data-k="r"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2l9 6-9 6z"/></svg></div></div>
+<div id="multi"><div class="mz t" data-k="t"><div id="mthrust" class="mb">THRUST</div></div><div class="mz l" data-k="l"><div id="mleft" class="mb"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12 2 3 8l9 6z"/></svg></div></div><div class="mz r" data-k="r"><div id="mright" class="mb"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2l9 6-9 6z"/></svg></div></div></div>
 <script>
 // Each file in maps/ calls addMap(name, [hue, coloured?, start seed, draw, options]). The order of the tags below is the map
 // order (online rooms pick maps by position, so both players need the same list). draw gets P=tunnel, C=open disc, K=solid disc,
