@@ -393,7 +393,6 @@ let msel = 0,
   menuShip = null,
   menuCircles = null,
   menuRocks = null,
-  menuPhysics = null,
   shake = 0;
 const menuSceneInit = () => {
   if (menuShip) return;
@@ -404,154 +403,62 @@ const menuSceneInit = () => {
   menuCircles = [
     [300, 260], [680, 390], [1040, 180], [1450, 350], [1840, 230],
   ].map(([x, y]) => ({ x, y, caught: 0 }));
-
-  const mask = new Uint8Array(WW * HH);
-  for (const [rx, ry, rr] of menuRocks) {
-    for (let py = Math.max(0, ry - rr); py < Math.min(HH, ry + rr); py++) {
-      for (let px = Math.max(0, rx - rr); px < Math.min(WW, rx + rr); px++) {
-        if ((px - rx) ** 2 + (py - ry) ** 2 < rr * rr) mask[py * WW + px] = 1;
-      }
-    }
-  }
-  // The menu uses the real physics engine, but its x position is kept in the visible
-  // camera window so the independent pan can never lose the ship.
-  menuPhysics = createPhysics({
-    mask,
-    pads: [],
-    options: { wrap: true, inv: false },
-    onThrust: (s, l, r) => {
-      const x = s.x, y = s.y;
-      s.x = menuShip.sx;
-      s.y = s.y / 2;
-      thrustFx(s, l, r);
-      s.x = x;
-      s.y = y;
-    },
-  });
-  menuShip = menuPhysics.spawn({ x: 200, py: 600, hw: 0, air: true }, "#7dff9a");
-  menuShip.sx = 120;
-  menuShip.target = 0;
+  menuShip = {
+    sx: 120,
+    sy: 300,
+    vx: 0,
+    vy: 0,
+    a: 0,
+    col: "#7dff9a",
+    phase: 0,
+  };
 };
 function menuMod(x, m) { return ((x % m) + m) % m; }
-function menuCopyNear(x, cam, m) {
-  let d = x - cam;
-  d = menuMod(d + m / 2, m) - m / 2;
-  return cam + d;
-}
 function menuScreenX(x) {
   return W / 2 + (menuMod(x - menuCam + 1008, 2016) - 1008);
-}
-function menuBoomAtScreen(ship) {
-  const x = ship.x, y = ship.y;
-  ship.x = ship.sx;
-  ship.y = ship.y / 2;
-  boom(ship);
-  ship.x = x;
-  ship.y = y;
 }
 function updateMenuScene() {
   menuSceneInit();
   menuCamTotal += 0.72;
   menuCam = menuMod(menuCamTotal, 2016);
   const ship = menuShip;
-  if (ship.sx == null) ship.sx = 120;
 
-  let targetX = W / 2,
-    targetY = H / 2,
-    bd = Infinity;
-  for (let i = 0; i < menuCircles.length; i++) {
-    const circle = menuCircles[i];
-    if (circle.caught > 0) continue;
-    for (const k of [-1, 0, 1]) {
-      const x = menuScreenX(circle.x + k * 2016);
-      if (x < -20 || x > W + 20) continue;
-      const d = Math.hypot(x - ship.sx, circle.y - ship.y / 2);
-      if (d < bd) {
-        bd = d;
-        targetX = x;
-        targetY = circle.y;
-        ship.target = i;
+  // Smooth, fixed flyover: no steering controller, no edge force, no wall collision.
+  // It remains within the screen and never targets a circle twice in succession.
+  ship.phase = (ship.phase + 0.012) % (Math.PI * 2);
+  ship.sx = 120 + (W - 240) * (0.5 + 0.5 * Math.sin(ship.phase));
+  ship.sy = H * 0.44 + 85 * Math.sin(ship.phase * 2 + 0.7);
+  const prev = ship.phase - 0.012;
+  const px = 120 + (W - 240) * (0.5 + 0.5 * Math.sin(prev));
+  const py = H * 0.44 + 85 * Math.sin(prev * 2 + 0.7);
+  ship.a = Math.atan2(ship.sy - py, ship.sx - px);
+  ship.vx = ship.sx - px;
+  ship.vy = ship.sy - py;
+
+  // Exhaust is drawn by the real thrust-particle function, in two parallel rear streams.
+  const dummy = { x: ship.sx, y: ship.sy, a: ship.a, vx: ship.vx, vy: ship.vy, col: ship.col };
+  if (parts.length < 260) thrustFx(dummy, 0, 0);
+
+  // Intercept visible circles only once; hide for an exact full lap of the camera.
+  for (const circle of menuCircles) {
+    if (circle.caught > 0) {
+      const copyScreen = W / 2 + circle.x + (circle.caughtCopy || 0) * 2016 - menuCamTotal;
+      if (copyScreen < -80 || copyScreen > W + 80) {
+        circle.caught = 0;
+        circle.caughtCopy = 0;
       }
+      continue;
     }
-  }
-  for (const [rx, ry, rr] of menuRocks) {
-    const bx = menuScreenX(rx);
-    const dx = ship.sx - bx,
-      dy = ship.y / 2 - ry,
-      d = Math.hypot(dx, dy);
-    if (d < rr + 75) {
-      const k = (rr + 75 - d) / (rr + 75);
-      targetX += (dx / (d || 1)) * k * 180;
-      targetY += (dy / (d || 1)) * k * 180;
-    }
-  }
-
-  const dx = targetX - ship.sx,
-    dy = targetY - ship.y / 2,
-    dist = Math.hypot(dx, dy) || 1,
-    wantSpeed = Math.min(2.2, Math.max(0.4, dist * 0.035));
-  let dvx = (dx / dist) * wantSpeed,
-    dvy = (dy / dist) * wantSpeed;
-  if (ship.sx < 70) dvx += (70 - ship.sx) * 0.04;
-  else if (ship.sx > W - 70) dvx -= (ship.sx - (W - 70)) * 0.04;
-
-  const vx = ship.vx / 2,
-    vy = ship.vy / 2,
-    ax = (dvx - vx) * 0.22,
-    ay = (dvy - vy) * 0.22,
-    want = Math.atan2(ay, ax),
-    err = Math.atan2(Math.sin(want - ship.a), Math.cos(want - ship.a));
-  const l = err < -0.08 ? 1 : 0,
-    r = err > 0.08 ? 1 : 0,
-    thrust = Math.abs(err) < 0.6 && Math.hypot(vx, vy) < 2.7 ? 1 : 0;
-
-  // Keep the physics instance centered on the current camera before moving.
-  const camPhys = menuCam * 2;
-  ship.x = camPhys + (ship.sx - W / 2) * 2;
-  ship.y = Math.max(80, Math.min(H * 2 - 80, ship.y));
-  const event = menuPhysics.step(ship, l, r, thrust, true);
-  const sp = Math.hypot(ship.vx, ship.vy);
-  if (sp > 4.5) {
-    ship.vx *= 4.5 / sp;
-    ship.vy *= 4.5 / sp;
-  }
-
-  if (event === "crash") {
-    menuBoomAtScreen(ship);
-    ship.dead = 0;
-    ship.land = 0;
-    ship.vx *= -0.15;
-    ship.vy *= -0.15;
-  }
-
-  ship.sx = Math.max(35, Math.min(W - 35, menuScreenX(ship.x / 2)));
-  ship.y = Math.max(80, Math.min(H * 2 - 80, ship.y));
-  if (ship.sx === 35 || ship.sx === W - 35) ship.vx *= 0.5;
-
-  for (let i = 0; i < menuCircles.length; i++) {
-    const circle = menuCircles[i];
-    if (circle.caught > 0) continue;
     let best = null;
     for (const k of [-1, 0, 1]) {
       const x = menuScreenX(circle.x + k * 2016);
       if (x < -20 || x > W + 20) continue;
-      if (!best || Math.abs(x - ship.sx) < Math.abs(best.x - ship.sx)) best = { x, y: circle.y, i, copy: k };
+      if (!best || Math.abs(x - ship.sx) < Math.abs(best.x - ship.sx)) best = { x, y: circle.y, copy: k };
     }
-    if (best && Math.hypot(best.x - ship.sx, best.y - ship.y / 2) < 24) {
+    if (best && Math.hypot(best.x - ship.sx, best.y - ship.sy) < 28) {
       circle.caught = 1;
       circle.caughtCopy = best.copy;
       pop({ x: best.x, y: best.y }, ship.col);
-      ship.target = (i + 1) % menuCircles.length;
-    }
-  }
-  for (const circle of menuCircles) {
-    if (circle.caught <= 0) continue;
-    // Follow the exact copy that was collected; once it leaves the screen, it is
-    // ready to be drawn again on the next pass.
-    const x = W / 2 + circle.x + (circle.caughtCopy || 0) * 2016 - menuCamTotal;
-    if (x < -80 || x > W + 80) {
-      circle.caught = 0;
-      circle.caughtCopy = 0;
     }
   }
 }
@@ -2053,7 +1960,7 @@ function drawMenuScene() {
   const shipX = ship.sx;
   g.globalAlpha = 0.9;
   g.save();
-  g.translate(shipX, ship.y / 2);
+  g.translate(shipX, ship.sy);
   g.rotate(ship.a);
   g.strokeStyle = ship.col;
   g.lineWidth = 2.5;
