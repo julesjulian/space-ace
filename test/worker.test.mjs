@@ -37,6 +37,7 @@ class FakeCtx {
   }
   get storage() {
     return {
+      transaction: async (fn) => fn(this.storage),
       get: async (key) => this.data.get(key),
       put: async (key, value) => { this.puts++; this.data.set(key, value); },
     };
@@ -218,30 +219,30 @@ test("closing one connection makes the remaining player wait again", async () =>
   assert.deepEqual(b.sent.at(-1), { t: "peer", n: 1, me: false, them: false });
 });
 
+const enc = new TextEncoder();
+const hmac = async (key, data) => {
+  const k = await crypto.subtle.importKey(
+    "raw", typeof key === "string" ? enc.encode(key) : key,
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(data)));
+};
+const hex = (bytes) => [...bytes].map((x) => x.toString(16).padStart(2, "0")).join("");
+async function initData(user, token, authDate = Math.floor(Date.now() / 1000)) {
+  const params = new URLSearchParams({
+    auth_date: String(authDate),
+    query_id: "AA",
+    user: JSON.stringify(user),
+  });
+  const secret = await hmac("WebAppData", token);
+  const check = [...params].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([k, v]) => `${k}=${v}`).join("\n");
+  params.set("hash", hex(await hmac(secret, check)));
+  return params.toString();
+}
+
 test("Telegram launch data must have a fresh valid signature", async () => {
   const token = "123456:test-token";
-  const enc = new TextEncoder();
-  const hmac = async (key, data) => {
-    const k = await crypto.subtle.importKey(
-      "raw", typeof key === "string" ? enc.encode(key) : key,
-      { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
-    );
-    return new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(data)));
-  };
-  const hex = (bytes) => [...bytes].map((x) => x.toString(16).padStart(2, "0")).join("");
-  async function initData(user, token, authDate = Math.floor(Date.now() / 1000)) {
-    const params = new URLSearchParams({
-      auth_date: String(authDate),
-      query_id: "AA",
-      user: JSON.stringify(user),
-    });
-    const secret = await hmac("WebAppData", token);
-    const check = [...params].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([k, v]) => `${k}=${v}`).join("\n");
-    params.set("hash", hex(await hmac(secret, check)));
-    return params.toString();
-  }
-
   const { room, ctx } = await makeRoom({ TG_BOT_TOKEN: token });
   const ws = join(ctx, { slot: 0, pid: "a", room: "TEST" });
 
@@ -366,4 +367,50 @@ test("one authoritative result survives an immediate rematch and reconnect, but 
   await send(room, a, { t: "start" });
   assert.deepEqual(other.sent.at(-1).wins, [0, 0]);
   assert.deepEqual(a.sent.at(-1), other.sent.at(-1));
+});
+
+test("Telegram joins wait for verification and share a per-user cooldown across rooms", async (t) => {
+  const token = "123456:test-token";
+  const calls = [];
+  const gates = new Map();
+  const env = {
+    TG_BOT_TOKEN: token,
+    ROOMS: {
+      idFromName: name => name,
+      get(id) {
+        if (!gates.has(id)) gates.set(id, new Room(new FakeCtx(), {}));
+        return gates.get(id);
+      },
+    },
+  };
+  t.mock.method(globalThis, "fetch", async (url, { body }) => {
+    if (url.endsWith("/sendMessage")) calls.push(JSON.parse(body));
+    return Response.json({ result: { username: "ExampleBot" } });
+  });
+
+  async function meet(id, verifyFirst, leaveFirst = false) {
+    const { room, ctx } = await makeRoom(env);
+    const host = join(ctx, { room: "TEST", ready: false });
+    const verify = async () => send(room, host, { t: "tg", d: await initData({ id }, token) });
+    if (verifyFirst) await verify();
+    const guest = join(ctx, { ready: true });
+    const profile = { t: "me", c: "DE", n: "Alice" };
+    await send(room, guest, profile);
+    if (leaveFirst) room.webSocketClose(guest, 1000);
+    if (!verifyFirst) await verify();
+    if (!leaveFirst) await send(room, guest, profile);
+  }
+
+  await meet(42, false, true);
+  assert.equal(calls.length, 0);
+  await meet(42, false);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].text, /Alice joined/);
+  await meet(42, true);
+  assert.equal(calls.length, 1);
+  await meet(43, true);
+  assert.deepEqual(calls.map(c => c.chat_id), [42, 43]);
+  gates.get("tg:42").ctx.data.set("lastNotification", Date.now() - 60000);
+  await meet(42, true);
+  assert.deepEqual(calls.map(c => c.chat_id), [42, 43, 42]);
 });

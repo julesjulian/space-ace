@@ -122,12 +122,34 @@ export class Room extends DurableObject {
     this.all({ t: "took", rid: st.rid, i, p: slot });
     if (st.winner != null) this.all({ t: "result", rid: st.rid, winner: slot, wins: st.wins });
   }
-  async notify(w, name) {
-    const a = this.att(w), env = this.env;
-    if (!env.TG_BOT_TOKEN || !a.tg || a.ready || Date.now() - (a.toldAt || 0) < 60000) return;
-    this.set(w, { toldAt: Date.now() });// at most one message a minute
+  // Internal RPC on a dedicated object per verified Telegram user. Invite codes
+  // cannot contain a colon, so these objects never host a race.
+  async reserveNotification() {
+    return this.ctx.storage.transaction(async tx => {
+      const last = await tx.get("lastNotification");
+      const now = Date.now();
+      if (last != null && now - last < 60000) return false;
+      await tx.put("lastNotification", now);
+      return true;
+    });
+  }
+  // Either the guest's profile or the host's verified identity can arrive first.
+  async notifyWaiting() {
+    const env = this.env;
+    if (!env.TG_BOT_TOKEN) return;
+    const sockets = this.socks();
+    const host = sockets.find(w => !this.att(w).ready);
+    const guest = sockets.find(w => this.att(w).ready);
+    if (!host || !guest) return;
+    const a = this.att(host), other = this.att(guest);
+    if (!a.tg || !other.c || other.told) return;
+    this.set(guest, { told: 1 });
+    const name = other.n;
     try {
       if (!botName) botName = (await tgApi(env, "getMe")).result?.username || null;
+      const gate = env.ROOMS.get(env.ROOMS.idFromName("tg:" + a.tg));
+      if (!await gate.reserveNotification()) return;
+      if (this.att(host).ready || !this.socks().includes(host) || !this.socks().includes(guest)) return;
       const body = { chat_id: a.tg, text: `${name || "Your friend"} joined your race in Space Ace (room ${a.room}).`, link_preview_options: { is_disabled: true } };
       if (botName) body.reply_markup = { inline_keyboard: [[{ text: "▶ Start the race", url: `https://t.me/${botName}?startapp=${a.room}_back` }]] };
       await tgApi(env, "sendMessage", body);
@@ -199,15 +221,14 @@ export class Room extends DurableObject {
         const o = this.att(w);
         if (o.c) ws.send(j({ t: "me", c: o.c, n: o.n || "" }));
       }
-      // The first word from someone who just joined: let the player waiting for them know, by a message from the bot.
-      if (!a.told) {
-        this.set(ws, { told: 1 });
-        const o = this.socks(ws)[0];
-        if (o) await this.notify(o, name);
-      }
+      await this.notifyWaiting();
     } else if (m.t === "tg" && typeof m.d === "string" && this.env.TG_BOT_TOKEN && !a.tg) {
       const u = await tgUser(m.d, this.env.TG_BOT_TOKEN);
-      if (u) { this.set(ws, { tg: u.id }); ws.send(j({ t: "tgok" })); }
+      if (u && this.socks().includes(ws) && !this.att(ws).tg) {
+        this.set(ws, { tg: u.id });
+        ws.send(j({ t: "tgok" }));
+        await this.notifyWaiting();
+      }
     }
   }
   webSocketClose(ws, code) {
