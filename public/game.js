@@ -588,6 +588,13 @@ for (const key of ["t", "l", "r"]) {
       click(e);
       return;
     }
+    if (state == "over") {
+      // Keep over-state controls active for rotation, but let the same pointer
+      // bubble to the canvas so taps/swipes can still advance or rematch.
+      mFingers.set(e.pointerId, key);
+      mSync();
+      return;
+    }
     e.preventDefault();
     try {
       el.setPointerCapture(e.pointerId);
