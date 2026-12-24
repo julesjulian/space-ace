@@ -547,23 +547,36 @@ for (const t of ["pointerup", "pointercancel", "lostpointercapture"])
   padEl.addEventListener(t, (e) => {
     if (fingers.delete(e.pointerId)) padSync();
   });
-// Multi-touch controls: big thrust button for the left thumb, two turn buttons for the right thumb.
+// Multi-touch controls: the left half of the screen is thrust, and the right half is split evenly between
+// turn-left and turn-right. The round arcade buttons are centered in those zones, except for the menu/fullscreen icons.
 const MT = { l: 0, r: 0, t: 0 },
   mFingers = new Map(),
   mBtn = {
     t: document.getElementById("mthrust"),
     l: document.getElementById("mleft"),
     r: document.getElementById("mright"),
-  };
+  },
+  mZone = {};
+for (const el of multiEl.querySelectorAll(".mz")) mZone[el.dataset.k] = el;
 function mSync() {
   MT.l = MT.r = MT.t = 0;
   for (const key of mFingers.values()) MT[key]++;
   for (const key of ["t", "l", "r"]) mBtn[key].classList.toggle("on", MT[key] > 0);
 }
 for (const key of ["t", "l", "r"]) {
-  const el = mBtn[key];
+  const el = mZone[key];
   el.addEventListener("pointerdown", (e) => {
-    if (!(TOUCH && ctrl === "multi" && !overlay && (state == "play" || state == "over"))) return;
+    if (!(TOUCH && ctrl === "multi" && !overlay && state == "play")) return;
+    if (onFSButton(e)) {
+      e.preventDefault();
+      toggleFS();
+      return;
+    }
+    if (onMenuButton(e)) {
+      e.preventDefault();
+      click(e);
+      return;
+    }
     e.preventDefault();
     try {
       el.setPointerCapture(e.pointerId);
@@ -1699,7 +1712,7 @@ function controlHint() {
     : ctrl === "slider"
       ? "Slide along the buttons · the striped bands turn and thrust at once"
       : ctrl === "multi"
-        ? "Left thumb thrusts · right thumb turns · land gently, upright"
+        ? "Left half thrusts · right half turns · land gently, upright"
         : "Touch to aim · outside the ring thrusts · land gently, thumb up";
 }
 function drawOverlay() {
@@ -1788,8 +1801,10 @@ function draw() {
   syncLobbyAndSettings();
   if (tg) tgSync();
   if (TOUCH && ctrl === "slider") padEl.style.visibility = overlay ? "hidden" : "visible";
-  multiEl.style.display =
-    TOUCH && ctrl === "multi" && !overlay && (state == "play" || state == "over") ? "block" : "none";
+  const control =
+    TOUCH && ctrl === "multi" && !overlay && (state == "play" || state == "over");
+  multiEl.style.display = control ? "grid" : "none";
+  multiEl.classList.toggle("pass", state != "play");
   g.setTransform(S, 0, 0, S, 0, 0);
   g.globalAlpha = 1;
   g.fillStyle = "#000";

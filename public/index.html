@@ -56,12 +56,17 @@ canvas{background:#000;display:block;max-width:100vw}
 #pad div.mix{height:42px;margin:7px 0;border:0;border-radius:0;color:#778;font-size:15px;background:repeating-linear-gradient(135deg,#1b1b33 0 5px,#111122 5px 10px)}
 #pad div.on{background:#3a3a78;border-color:#99a;color:#cfd2ff}
 @media(orientation:landscape){#pad div{height:38px;font-size:15px}#pad div.mix{height:28px;margin:5px 0}}
-#multi{position:fixed;inset:0;display:none;pointer-events:none;z-index:2}
-#multi div{position:absolute;display:flex;align-items:center;justify-content:center;pointer-events:auto;border:1px solid #556;border-radius:50%;background:rgba(22,22,40,.72);color:#cfd2ff;font:18px Georgia,serif;box-sizing:border-box;-webkit-touch-callout:none;touch-action:none}
-#multi #mthrust{left:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);width:clamp(88px,24vmin,130px);height:clamp(88px,24vmin,130px);font:14px Audiowide,Georgia,serif;background:rgba(38,38,82,.78)}
-#mleft{right:calc(18px + clamp(62px,15vmin,76px) + 12px);bottom:calc(env(safe-area-inset-bottom,0px) + 64px);width:clamp(62px,15vmin,76px);height:clamp(62px,15vmin,76px)}
-#mright{right:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 64px);width:clamp(62px,15vmin,76px);height:clamp(62px,15vmin,76px)}
-#multi div.on{background:#3a3a78;border-color:#99a;color:#cfd2ff}
+#multi{position:fixed;inset:0;display:none;grid-template-columns:1fr 1fr 1fr 1fr;grid-template-rows:1fr;pointer-events:none;z-index:2}
+#multi .mz{display:flex;align-items:center;justify-content:center;pointer-events:auto;touch-action:none;-webkit-touch-callout:none}
+#multi .mz.t{grid-column:1/3}
+#multi .mz.l{grid-column:3/4}
+#multi .mz.r{grid-column:4/5}
+#multi.pass .mz{pointer-events:none}
+#multi .mb{position:relative;display:flex;align-items:center;justify-content:center;pointer-events:none;box-sizing:border-box;border-radius:50%;--glow:143,163,255;color:#e6e9ff;font:18px Georgia,serif;border:2px solid rgba(var(--glow),.62);background:radial-gradient(circle at 50% 38%,rgba(255,255,255,.26) 0,rgba(var(--glow),.34) 22%,rgba(var(--glow),.13) 48%,rgba(12,12,30,.9) 78%);box-shadow:0 0 16px rgba(var(--glow),.28),inset 0 0 20px rgba(var(--glow),.42),inset 0 4px 9px rgba(255,255,255,.16),inset 0 -8px 14px rgba(0,0,0,.6);text-shadow:0 0 9px rgba(var(--glow),.8);transition:transform .08s,box-shadow .08s,border-color .08s,background .08s}
+#multi .mb::before{content:"";position:absolute;inset:9%;border-radius:50%;background:radial-gradient(circle at 50% 32%,rgba(255,255,255,.2),transparent 56%);pointer-events:none}
+#multi #mthrust{width:clamp(88px,24vmin,130px);height:clamp(88px,24vmin,130px);font:14px Audiowide,Georgia,serif;--glow:79,232,200}
+#multi #mleft,#multi #mright{width:clamp(62px,15vmin,76px);height:clamp(62px,15vmin,76px)}
+#multi .mb.on{border-color:rgba(var(--glow),.95);color:#fff;background:radial-gradient(circle at 50% 38%,rgba(255,255,255,.38) 0,rgba(var(--glow),.55) 25%,rgba(var(--glow),.24) 52%,rgba(24,26,66,.95) 78%);box-shadow:0 0 26px rgba(var(--glow),.68),inset 0 0 24px rgba(var(--glow),.62),inset 0 4px 9px rgba(255,255,255,.22),inset 0 -7px 12px rgba(0,0,0,.45);transform:scale(.94)}
 #join-alerts{position:fixed;z-index:2;transform:translate(-50%,-50%);border:1px solid #556;border-radius:10px;padding:.6em 1em;background:#161628;color:var(--fg);font:16px Georgia,serif;cursor:pointer;white-space:nowrap}
 #join-alerts[aria-pressed="true"]{border-color:#7dff9a;color:#7dff9a}
 #join-alerts:disabled{border-color:transparent;background:none;color:#a3a7d7;cursor:default}
@@ -81,7 +86,7 @@ html.standalone #boot{display:flex}
 <button id="join-alerts" type="button" hidden>Notify me when my friend joins</button>
 <select id="cs" aria-label="Your country"></select>
 <div id="pad"><div data-k="l">◀</div><div class="mix" data-k="lt">+</div><div data-k="t">THRUST</div><div class="mix" data-k="rt">+</div><div data-k="r">▶</div></div>
-<div id="multi"><div id="mthrust">THRUST</div><div id="mleft">◀</div><div id="mright">▶</div></div>
+<div id="multi"><div class="mz t" data-k="t"><div id="mthrust" class="mb">THRUST</div></div><div class="mz l" data-k="l"><div id="mleft" class="mb">◀</div></div><div class="mz r" data-k="r"><div id="mright" class="mb">▶</div></div></div>
 <script>
 // Each file in maps/ calls addMap(name, [hue, coloured?, start seed, draw, options]). The order of the tags below is the map
 // order (online rooms pick maps by position, so both players need the same list). draw gets P=tunnel, C=open disc, K=solid disc,
