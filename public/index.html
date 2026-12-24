@@ -161,6 +161,13 @@ function gravAt(x,y){
  const r2=dx*dx+dy*dy||1,r=Math.sqrt(r2),a=GM/r2;
  return[a*dx/r,a*dy/r];
 }
+function ghostHorizon(ox,oy,nx,ny){
+ if(!GR)return false;
+ let dx=nx-ox,dy=ny-oy,cx=GCX,cy=GCY;
+ if(TORUS){dx-=Math.round(dx/WD)*WD;dy-=Math.round(dy/WD)*WD;cx=ox+((GCX-ox+WD/2)%WD+WD)%WD-WD/2;cy=oy+((GCY-oy+WD/2)%WD+WD)%WD-WD/2}
+ const L2=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1,((cx-ox)*dx+(cy-oy)*dy)/L2)),px=ox+dx*t,py=oy+dy*t;
+ return(px-cx)**2+(py-cy)**2<GR*GR;
+}
 let msel=0,WRAP=false,WE=null,dSg=null,state='menu',overlay=null,omSel=0,mode='bot',map=0,mask,Mt,WP,RK,ED,RKm,pads=[],need=7,circ,fields,P1,P2,parts=[],wins=[0,0],msg='',msg2='',camx=0,camy=0,tm=0,shake=0;
 addEventListener('keydown',e=>{
  if(overlay){
@@ -503,8 +510,9 @@ const camX=x=>WRAP?x-W/2:Math.max(0,Math.min(WD-W,x-W/2)),camY=y=>TORUS?y-H/2:Ma
 function crash(s){boom(s);s.dead=100;s.fix=0;s.care=(s.care||0)+1;if(s===P1)shake=16;
  s.gx=s.x;s.gy=s.y;s.gvx=s.vx;s.gvy=s.vy;s.cox=camX(s.x)-s.x;s.coy=camY(s.y)-s.y}
  function step(s,l,r,t){
-  if(s.dead){if(state=='over')return;const[gx,gy]=gravAt(s.gx,s.gy);s.gvx+=gx;s.gvy+=gy;s.gvx*=.9995;s.gvy*=.9995;s.gx+=s.gvx;s.gy+=s.gvy;
+  if(s.dead){if(state=='over')return;const[gx,gy]=gravAt(s.gx,s.gy);s.gvx+=gx;s.gvy+=gy;s.gvx*=.9995;s.gvy*=.9995;const ox=s.gx,oy=s.gy;s.gx+=s.gvx;s.gy+=s.gvy;
    if(TORUS){s.gx=(s.gx%WD+WD)%WD;s.gy=(s.gy%WD+WD)%WD}else if(WRAP&&(s.gx<0||s.gx>=WD)){const k=s.gx<0?WD:-WD;s.gx+=k}
+   if(ghostHorizon(ox,oy,s.gx,s.gy)){s.gx=GCX;s.gy=GCY;s.gvx=s.gvy=0}
    if(--s.dead==0){parts=parts.filter(p=>p.owner!==s);const p=s.home;s.a=GD>0?-Math.PI/2:Math.PI/2;
     if(p.air){s.x=p.x;s.y=p.py;s.pad=p;s.vx=s.vy=0;s.land=0}else{s.x=p.x;s.y=GD>0?p.py-low(s.a)-1:p.py+hi(s.a)+1;s.pad=p;s.vx=s.vy=0;s.land=1}}return}
   if(s.land)l=r=0;
