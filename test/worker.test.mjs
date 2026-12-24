@@ -101,13 +101,14 @@ test("ship updates relay only to the other player with clamped values", async ()
   const b = join(ctx, { slot: 1, pid: "b", room: "TEST", ready: true });
   a.sent = [];
   b.sent = [];
+  room.st.live = true;
 
-  await send(room, a, { t: "s", x: 123456, y: -123456, vx: "5", vy: 20000, a: 0.5, d: 1, th: 1 });
+  await send(room, a, { t: "s", rid: room.st.rid, x: 123456, y: -123456, vx: "5", vy: 20000, a: 0.5, d: 1, th: 1 });
   assert.equal(a.sent.length, 0);
-  assert.deepEqual(b.sent.at(-1), { t: "s", x: 9999, y: -9999, vx: 5, vy: 9999, a: 0.5, d: 1, th: 1 });
+  assert.deepEqual(b.sent.at(-1), { t: "s", rid: room.st.rid, x: 9999, y: -9999, vx: 5, vy: 9999, a: 0.5, d: 1, th: 1 });
 
   b.sent = [];
-  await send(room, a, { t: "s", pad: "x".repeat(420) });
+  await send(room, a, { t: "s", rid: room.st.rid, pad: "x".repeat(420) });
   assert.equal(b.sent.length, 0, "oversized non-Telegram messages are ignored");
   await room.webSocketMessage(a, "not json");
   await room.webSocketMessage(a, 123);
@@ -122,18 +123,18 @@ test("a circle can only be taken once per round and only while live", async () =
   a.sent = [];
   b.sent = [];
 
-  await send(room, a, { t: "take", i: 4 });
-  assert.deepEqual(a.sent.at(-1), { t: "took", i: 4, p: 0 });
-  assert.deepEqual(b.sent.at(-1), { t: "took", i: 4, p: 0 });
+  await send(room, a, { t: "take", rid: room.st.rid, i: 4 });
+  assert.deepEqual(a.sent.at(-1), { t: "took", rid: room.st.rid, i: 4, p: 0 });
+  assert.deepEqual(b.sent.at(-1), { t: "took", rid: room.st.rid, i: 4, p: 0 });
 
   const before = [a.sent.length, b.sent.length];
-  for (const bad of [{ t: "take", i: 4 }, { t: "take", i: -1 }, { t: "take", i: 64 }, { t: "take", i: 1.5 }]) {
+  for (const bad of [{ t: "take", rid: room.st.rid, i: 4 }, { t: "take", rid: room.st.rid, i: -1 }, { t: "take", rid: room.st.rid, i: 64 }, { t: "take", rid: room.st.rid, i: 1.5 }]) {
     await send(room, b, bad);
   }
   assert.deepEqual([a.sent.length, b.sent.length], before);
 
   room.st.live = false;
-  await send(room, b, { t: "take", i: 5 });
+  await send(room, b, { t: "take", rid: room.st.rid, i: 5 });
   assert.deepEqual([a.sent.length, b.sent.length], before);
 });
 
@@ -164,20 +165,20 @@ test("a live room can jump to a chosen map, but invalid map indices are ignored"
   a.sent = [];
   b.sent = [];
 
-  await send(room, a, { t: "map", i: 4 });
+  await send(room, a, { t: "map", rid: room.st.rid, i: 4 });
   assert.equal(room.st.map, 4);
   assert.equal(room.st.rid, 3);
   assert.ok(a.sent.some((m) => m.t === "go" && m.map === 4 && m.rid === 3));
   assert.ok(b.sent.some((m) => m.t === "go" && m.map === 4 && m.rid === 3));
 
-  await send(room, a, { t: "map", i: MAPS.length });
-  await send(room, a, { t: "map", i: -1 });
-  await send(room, a, { t: "map", i: "2" });
+  await send(room, a, { t: "map", rid: room.st.rid, i: MAPS.length });
+  await send(room, a, { t: "map", rid: room.st.rid, i: -1 });
+  await send(room, a, { t: "map", rid: room.st.rid, i: "2" });
   assert.equal(room.st.map, 4);
   assert.equal(room.st.rid, 3);
 
   room.st.live = false;
-  await send(room, a, { t: "map", i: 2 });
+  await send(room, a, { t: "map", rid: room.st.rid, i: 2 });
   assert.equal(room.st.map, 4);
 });
 
@@ -318,4 +319,23 @@ test("stale and extra clients cannot replace a player or change the room", async
   assert.deepEqual(room.st, before);
   assert.equal(a.closed.length, 0);
   assert.equal(room.socks().length, 2);
+});
+
+test("only the first rematch wins and late messages cannot affect the next race", async () => {
+  const { room, ctx } = await makeRoom();
+  const a = join(ctx, { slot: 0 });
+  const b = join(ctx, { slot: 1 });
+  room.go(2);
+  const rematch = { t: "map", rid: 1, i: 2 };
+  await send(room, a, rematch);
+  await send(room, b, rematch);
+  for (const rid of [undefined, 1, 3]) {
+    await send(room, b, { t: "s", rid, x: 500 });
+    await send(room, b, { t: "take", rid, i: 1 });
+    await send(room, b, { t: "map", rid, i: 1 });
+    await send(room, b, { t: "next", rid });
+  }
+  assert.equal(room.st.rid, 2);
+  assert.deepEqual(room.st.taken, {});
+  assert.deepEqual(a.sent.map(m => m.t), ["go", "go"]);
 });

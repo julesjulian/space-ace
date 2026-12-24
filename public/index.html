@@ -257,7 +257,7 @@ function ctrlLayout(y){const cw=Math.min(150,(W-80)/3);return{x:W/2-cw*1.5,y,cw,
 function ctrlHit(mx,my,L){for(let i=0;i<3;i++){const x=L.x+i*L.cw;if(mx>=x+3&&mx<x+L.cw-3&&my>=L.y&&my<L.y+L.h)return i}return -1}
 function changeMap(i){
  if(!Number.isInteger(i)||i<0||i>=MAPS.length)return;
- if(mp){send({t:'map',i});closeOverlay();return}
+ if(mp){send({t:'map',rid:mp.rid,i});closeOverlay();return}
  newRound(i);state='play';cd=180;closeOverlay();
 }
 function activateOverlay(){
@@ -288,7 +288,7 @@ function overlayClick(mx,my){
 }
 const SWIPE_MIN=60,TAP_SLOP=18;
 function advanceMap(){if(mp)send({t:'next',rid:mp.rid});else{newRound(nextMap());state='play';cd=180}}
-function rematchMap(){if(mp)send({t:'map',i:map});else{newRound(map);state='play';cd=180}}
+function rematchMap(){if(mp)send({t:'map',rid:mp.rid,i:map});else{newRound(map);state='play';cd=180}}
 function swipeEnd(e){
  if(!swipe||e.pointerId!==swipe.id)return;
  const sw=swipe;swipe=null;
@@ -529,7 +529,7 @@ function crash(s){boom(s);s.dead=100;s.fix=0;s.care=(s.care||0)+1;if(s===P1)shak
    if(p&&Math.abs(s.vy)<1.5&&Math.abs(s.vx)<1.5&&(s.land||s.vy*GD<0||Math.abs(d)<.35)&&!hit(s.x,p.py-lo-GD,s.a)){
     s.y=p.py-lo-GD;
     if(GD>0?s.vy>=0:s.vy<=0){if(!s.land){s.fix=12;s.home=p}s.pad=p;s.vy=0;s.vx*=.7;s.land=1}}else return crash(s)}
- if(state=='play')for(const c of circ)if(!c.t&&Math.hypot(c.x-s.x,c.y-s.y)<26){if(!mp){c.t=1;s.n++;pop(c,s.col)}else if(s===P1&&!c.pend){c.pend=1;send({t:'take',i:circ.indexOf(c)})}}
+ if(state=='play')for(const c of circ)if(!c.t&&Math.hypot(c.x-s.x,c.y-s.y)<26){if(!mp){c.t=1;s.n++;pop(c,s.col)}else if(s===P1&&!c.pend){c.pend=1;send({t:'take',rid:mp.rid,i:circ.indexOf(c)})}}
 }
 // Can a ship fly from (x0,y0) to (x1,y1) in a straight line with r px to spare on both sides?
 function clearLine(x0,y0,x1,y1,r){const dx=x1-x0,dy=y1-y0,L=Math.hypot(dx,dy)||1,nx=-dy/L,ny=dx/L,N=Math.ceil(L/12);
@@ -602,7 +602,7 @@ function update(){
   let dX=P2.tx-P2.x,dY=P2.ty-P2.y;if(WRAP)dX-=Math.round(dX/WD)*WD;if(TORUS)dY-=Math.round(dY/WD)*WD;
   if(Math.abs(dX)>WD/4||TORUS&&Math.abs(dY)>WD/4){P2.x=P2.tx;P2.y=P2.ty}else{P2.x+=dX*.3;P2.y+=dY*.3}
   if(WRAP)P2.x=(P2.x%WD+WD)%WD;if(TORUS)P2.y=(P2.y%WD+WD)%WD;if(P2.th&&!P2.dead)thrustFx(P2);
-  if(++tick%3==0)send({t:'s',x:P1.x|0,y:P1.y|0,vx:+P1.vx.toFixed(2),vy:+P1.vy.toFixed(2),a:+P1.a.toFixed(2),d:P1.dead?1:0,th:tt&&!P1.dead?1:0})}
+  if(++tick%3==0)send({t:'s',rid:mp.rid,x:P1.x|0,y:P1.y|0,vx:+P1.vx.toFixed(2),vy:+P1.vy.toFixed(2),a:+P1.a.toFixed(2),d:P1.dead?1:0,th:tt&&!P1.dead?1:0})}
  else if(mode=='bot'){const[l,r,t]=live?bot(P2):[0,0,0];step(P2,l,r,t)}
  else if(live)tm++;
  if(!live)return;
@@ -770,6 +770,7 @@ function startMP(code,host){leave();room=code;mode='online';wins=[0,0];state='lo
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible'&&state=='lobby'&&mp&&mp.closed&&!mp.full)startMP(room)});
 function net(m){
  const f=v=>Math.max(-9999,Math.min(9999,+v||0));
+ if((m.t=='took'||m.t=='s')&&m.rid!==mp.rid)return;
  if(m.t=='hello')mp.slot=m.slot;
  else if(m.t=='refresh'){mp.full=1;lmsg='Map list changed. Refresh this page to play.'}
  else if(m.t=='full'){mp.full=1;lmsg='That room already has two players.'}

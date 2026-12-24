@@ -150,17 +150,18 @@ export class Room extends DurableObject {
   async webSocketMessage(ws, msg) {
     if (typeof msg !== "string" || msg.length > 4096) return;
     let m; try { m = JSON.parse(msg); } catch { return; }
-    if (msg.length > 400 && m.t !== "tg") return;
+    if (!m || typeof m !== "object" || (msg.length > 400 && m.t !== "tg")) return;
     const a = this.att(ws), st = this.st;
     if (a.gone) return;
     const n = (v) => Math.max(-9999, Math.min(9999, +v || 0));
+    if (["s", "take", "next", "map"].includes(m.t) && (!st.live || m.rid !== st.rid)) return;
     if (m.t === "s") {
-      this.all({ t: "s", x: n(m.x), y: n(m.y), vx: n(m.vx), vy: n(m.vy), a: n(m.a), d: m.d ? 1 : 0, th: m.th ? 1 : 0 }, ws);
-    } else if (m.t === "take" && st.live && Number.isInteger(m.i) && m.i >= 0 && m.i < 64 && st.taken[m.i] === undefined) {
-      st.taken[m.i] = a.slot; this.save(); this.all({ t: "took", i: m.i, p: a.slot });
-    } else if (m.t === "next" && st.live && m.rid === st.rid) {
+      this.all({ t: "s", rid: st.rid, x: n(m.x), y: n(m.y), vx: n(m.vx), vy: n(m.vy), a: n(m.a), d: m.d ? 1 : 0, th: m.th ? 1 : 0 }, ws);
+    } else if (m.t === "take" && Number.isInteger(m.i) && m.i >= 0 && m.i < 64 && st.taken[m.i] === undefined) {
+      st.taken[m.i] = a.slot; this.save(); this.all({ t: "took", rid: st.rid, i: m.i, p: a.slot });
+    } else if (m.t === "next") {
       this.go(this.nextMap());
-    } else if (m.t === "map" && st.live && Number.isInteger(m.i) && m.i >= 0 && m.i < MAPS.length) {
+    } else if (m.t === "map" && Number.isInteger(m.i) && m.i >= 0 && m.i < MAPS.length) {
       this.go(m.i);
     } else if (m.t === "start") {
       this.set(ws, { ready: true }); this.peers(); this.maybeGo();
