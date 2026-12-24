@@ -39,6 +39,20 @@ try {
             }
           }
         }
+        const ship = physics.spawn(pad, "green");
+        const { x, y, a } = ship;
+        for (let frame = 0; frame < 60 * 60; frame++) {
+          physics.step(ship, 0, 0, 0);
+          if (ship.dead || !ship.land || ship.x !== x || ship.y !== y || ship.a !== a || ship.vx || ship.vy) {
+            throw new Error(label + " moved or crashed while parked at frame " + frame);
+          }
+        }
+        for (let frame = 0; frame < 15; frame++) {
+          physics.step(ship, 0, 0, 1);
+          if (ship.dead || ship.land || ship.vy * physics.GD >= 0) {
+            throw new Error(label + " failed to lift off at frame " + frame);
+          }
+        }
       }
       for (let frame = 0; frame < 6 * 60 * 60 && game.state === "play"; frame++) game.update();
       return {
@@ -57,7 +71,7 @@ try {
     assert.ok(race.score >= race.need, `${race.name}: bot stalled at ${race.score}/${race.need}`);
   }
   assert.deepEqual(errors, []);
-  console.log(`Checked ${races.reduce((total, race) => total + race.pads, 0)} landing pads.`);
+  console.log(`Checked alignment, idle stability and takeoff on ${races.reduce((total, race) => total + race.pads, 0)} pads.`);
   console.log(`Bot finished all ${races.length} races against an idle player.`);
 } finally {
   await browser.close();

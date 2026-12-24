@@ -1445,7 +1445,7 @@ function step(s, l, r, t) {
     s.coy = camY(s.y) - s.y;
   }
   if (event === "respawn") parts = parts.filter((p) => p.owner !== s);
-  if (event !== "flying") return;
+  if (event !== "flying" && event !== "landed") return;
   if (state == "play")
     for (const c of circ)
       if (!c.t && Math.hypot(c.x - s.x, c.y - s.y) < 26) {
@@ -1555,11 +1555,12 @@ function update() {
     if (++tick % 3 == 0)
       send({
         t: "s",
-        x: P1.x | 0,
-        y: P1.y | 0,
+        // Preserve the exact parked pose the other player already sees at spawn.
+        x: P1.land ? P1.x : P1.x | 0,
+        y: P1.land ? P1.y : P1.y | 0,
         vx: +P1.vx.toFixed(2),
         vy: +P1.vy.toFixed(2),
-        a: +P1.a.toFixed(2),
+        a: P1.land ? P1.a : +P1.a.toFixed(2),
         d: P1.dead ? 1 : 0,
         th: tt && !P1.dead ? 1 : 0,
       });

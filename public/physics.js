@@ -163,18 +163,22 @@ export function createPhysics({ mask, pads, options, onThrust }) {
         s.a += --s.fix ? e * 0.3 : e;
       }
     }
-    if (s.land && s.pad) s.y = GD > 0 ? s.pad.py - low(s.a) - 1 : s.pad.py + hi(s.a) + 1;
+    // A landed ship is supported by its pad. Keep the hull seated as it
+    // straightens and start every takeoff from rest, regardless of idle time.
+    if (s.land) {
+      s.y = GD > 0 ? s.pad.py - low(s.a) - 1 : s.pad.py + hi(s.a) + 1;
+      s.vx = s.vy = 0;
+      if (!t) return "landed";
+    }
     if (t) {
       s.vx += Math.cos(s.a) * 0.13;
       s.vy += Math.sin(s.a) * 0.13;
       onThrust?.(s, l, r);
       s.land = 0;
     }
-    if (!(GM && s.land)) {
-      const [gx, gy] = gravAt(s.x, s.y);
-      s.vx += gx;
-      s.vy += gy;
-    }
+    const [gx, gy] = gravAt(s.x, s.y);
+    s.vx += gx;
+    s.vy += gy;
     s.vx *= 0.9995;
     s.vy *= 0.9995;
     s.x += s.vx;
@@ -202,18 +206,14 @@ export function createPhysics({ mask, pads, options, onThrust }) {
         p &&
         Math.abs(s.vy) < 1.5 &&
         Math.abs(s.vx) < 1.5 &&
-        (s.land || s.vy * GD < 0 || Math.abs(d) < 0.35) &&
+        (s.vy * GD < 0 || Math.abs(d) < 0.35) &&
         !hit(s.x, p.py - lo - GD, s.a)
       ) {
         s.y = p.py - lo - GD;
         if (GD > 0 ? s.vy >= 0 : s.vy <= 0) {
-          if (!s.land) {
-            s.fix = 12;
-            s.home = p;
-          }
-          s.pad = p;
-          s.vy = 0;
-          s.vx *= 0.7;
+          s.fix = 12;
+          s.home = s.pad = p;
+          s.vx = s.vy = 0;
           s.land = 1;
         }
       } else return crash(s);

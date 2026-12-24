@@ -75,3 +75,36 @@ test("an unknown online map requires a refresh instead of wrapping to a local ma
   assert.match(reason, /refresh/i);
   assert.ok(room.closed && room.full);
 });
+
+test("a one-pixel terrain discrepancy cannot crash a parked ship", () => {
+  const pad = { x: 1824, py: 1250, x0: 1780, x1: 1868 };
+  for (const shift of [-1, 1]) {
+    const mask = new Uint8Array(WW * HH);
+    mask.fill(1, (pad.py / 2 + shift) * WW);
+    const physics = createPhysics({ mask, pads: [pad], options: {} });
+    const ship = physics.spawn(pad, "green");
+    const parked = { ...ship };
+    for (let frame = 0; frame < 600; frame++) {
+      assert.equal(physics.step(ship, 0, 0, 0), "landed");
+    }
+    assert.deepEqual(ship, parked);
+  }
+});
+
+test("a gentle landing stops drift and relaunches from rest, while a fast impact still crashes", () => {
+  const pad = { x: 1824, py: 1250, x0: 1780, x1: 1868 };
+  const mask = new Uint8Array(WW * HH);
+  mask.fill(1, (pad.py / 2) * WW);
+  const physics = createPhysics({ mask, pads: [pad], options: {} });
+  const ship = physics.spawn(pad, "green");
+  Object.assign(ship, { land: 0, vx: 0.5, vy: 1.1 });
+  const fast = { ...ship, vy: 2 };
+  assert.equal(physics.step(fast, 0, 0, 0), "crash");
+  physics.step(ship, 0, 0, 0);
+  assert.ok(ship.land);
+  const { x, y } = ship;
+  for (let frame = 0; frame < 100; frame++) physics.step(ship, 0, 0, 0);
+  assert.deepEqual([ship.x, ship.y, ship.vx, ship.vy], [x, y, 0, 0]);
+  physics.step(ship, 0, 0, 1);
+  assert.ok(!ship.land && ship.y < y && ship.vy < 0);
+});

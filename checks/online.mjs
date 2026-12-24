@@ -83,6 +83,34 @@ try {
     assert.deepEqual(rounds[2].wins, [1, 0]);
     assert.equal(messages.filter((m) => m.t === "result").length, 1);
   }
+  // Alhambra starts the two players on separate ledges. The first network
+  // updates must leave both remote ships exactly where they were drawn.
+  await host.page.evaluate(() => game.changeMap(NAMES.indexOf("Alhambra")));
+  for (const { page } of players) {
+    await page.waitForFunction(() => game.pads.length === 6, null, { polling: 50, timeout: 5000 });
+  }
+  const positions = players.map(({ ws }) =>
+    ws.waitForEvent("framereceived", {
+      predicate: ({ payload }) => JSON.parse(payload).t === "s",
+      timeout: 5000,
+    }),
+  );
+  for (const { page } of players) {
+    await page.evaluate(() => {
+      const { x, y, a } = game.P2;
+      window.spawnPose = [x, y, a];
+      for (let i = 0; i < 183; i++) game.update();
+    });
+  }
+  await Promise.all(positions);
+  for (const { page } of players) {
+    const { spawn, current } = await page.evaluate(() => {
+      for (let i = 0; i < 60; i++) game.update();
+      const { x, y, a, dead } = game.P2;
+      return { spawn: window.spawnPose, current: [x, y, a, dead] };
+    });
+    assert.deepEqual(current, [...spawn, 0]);
+  }
   await guest.page.close();
   await waitForState(host.page, "lobby");
   assert.deepEqual(errors, []);
