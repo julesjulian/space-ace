@@ -1824,7 +1824,6 @@ function draw() {
   const control =
     TOUCH && ctrl === "multi" && !overlay && (state == "play" || state == "over");
   multiEl.style.display = control ? "grid" : "none";
-  multiEl.classList.toggle("pass", state != "play");
   g.setTransform(S, 0, 0, S, 0, 0);
   g.globalAlpha = 1;
   g.fillStyle = "#000";
