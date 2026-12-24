@@ -37,16 +37,33 @@ async function tgApi(env, method, body) {
   return r.json();
 }
 
+// Ordered [map seed, circle count] pairs. The map tests check these against the game.
+const MAPS = [
+  [13,13], [7932,13], [15851,13], [23770,9], [31689,13], [39608,7],
+  [47527,5], [55446,13], [63365,13], [71284,13], [79203,13], [87122,13],
+  [95041,13], [102960,13], [110879,3], [118798,5], [126717,7], [134636,7],
+  [142555,5], [150474,7], [158393,7], [166312,9], [174231,5], [182150,11],
+  [190069,7], [77331,9], [398200,9],
+];
+const catalog = "1." + MAPS.map(([seed]) => seed).join(".");
+
 // One Room per invite code. It relays ship positions, decides who touched each circle first, and picks the maps.
 // Everything else (drawing the maps, physics) runs on the phones. A race starts once both players are ready: whoever joins is ready at once;
 // whoever was waiting taps to start, since they may have gone off to send the invite.
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.st = { map: -1, rid: 0, taken: {}, live: false, maps: 13, bag: [] };
+    this.st = { map: -1, rid: 0, taken: {}, live: false, catalog, bag: [] };
     ctx.blockConcurrencyWhile(async () => {
       const s = await ctx.storage.get("st");
-      if (s) this.st = s;
+      if (s?.catalog === catalog) this.st = s;
+      else if (s) this.st.rid = s.rid;
+      for (const ws of this.socks()) {
+        if (this.att(ws).catalog !== catalog) {
+          this.set(ws, { gone: 1 });
+          ws.close(4001, "refresh required");
+        }
+      }
     });
   }
   save() { this.ctx.storage.put("st", this.st); }
@@ -71,7 +88,7 @@ export class Room extends DurableObject {
   // Maps come in a shuffled order: a random first map, then none again until the room has raced them all, and
   // never the same map twice in a row. The room picks, so both players always fly the same one.
   nextMap() {
-    const st = this.st, n = st.maps || 13;
+    const st = this.st, n = MAPS.length;
     if (!Array.isArray(st.bag) || !st.bag.length) {
       const b = [...Array(n).keys()];
       for (let i = n - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [b[i], b[k]] = [b[k], b[i]]; }
@@ -101,9 +118,14 @@ export class Room extends DurableObject {
     const u = new URL(req.url);
     const pid = (u.searchParams.get("pid") || "").replace(/[^a-z0-9]/gi, "").slice(0, 16);
     const room = (u.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
-    // How many maps the game has (the page knows): a new count starts a new shuffle.
-    const maps = +u.searchParams.get("maps");
-    if (Number.isInteger(maps) && maps >= 1 && maps <= 64 && maps !== this.st.maps) { this.st.maps = maps; this.st.bag = []; this.save(); }
+    const [client, server] = Object.values(new WebSocketPair());
+    // Reject a stale page before it can take over a seat or change the shuffle.
+    if (u.searchParams.get("catalog") !== catalog) {
+      server.accept();
+      server.send(j({ t: "refresh" }));
+      server.close(4001, "refresh required");
+      return new Response(null, { status: 101, webSocket: client });
+    }
     // The same player connecting again (a reload, or back from the bot's message) takes over their old seat.
     let slot;
     const old = pid && this.socks().find((w) => this.att(w).pid === pid);
@@ -114,14 +136,13 @@ export class Room extends DurableObject {
       this.st.live = false; this.save();
     }
     const socks = this.socks();
-    const [client, server] = Object.values(new WebSocketPair());
     if (socks.length >= 2) {
       server.accept(); server.send(j({ t: "full" })); server.close(1000, "full");
       return new Response(null, { status: 101, webSocket: client });
     }
     if (slot === undefined) slot = socks.map((w) => this.att(w).slot).includes(0) ? 1 : 0;
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ slot, pid, room, ready: socks.length > 0 });
+    server.serializeAttachment({ slot, pid, room, catalog, ready: socks.length > 0 });
     server.send(j({ t: "hello", slot }));
     this.peers(); this.maybeGo();
     return new Response(null, { status: 101, webSocket: client });
@@ -139,7 +160,7 @@ export class Room extends DurableObject {
       st.taken[m.i] = a.slot; this.save(); this.all({ t: "took", i: m.i, p: a.slot });
     } else if (m.t === "next" && st.live && m.rid === st.rid) {
       this.go(this.nextMap());
-    } else if (m.t === "map" && st.live && Number.isInteger(m.i) && m.i >= 0 && m.i < Math.min(st.maps || 13, 64)) {
+    } else if (m.t === "map" && st.live && Number.isInteger(m.i) && m.i >= 0 && m.i < MAPS.length) {
       this.go(m.i);
     } else if (m.t === "start") {
       this.set(ws, { ready: true }); this.peers(); this.maybeGo();

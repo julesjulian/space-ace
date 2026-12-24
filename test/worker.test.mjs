@@ -12,8 +12,8 @@ const testable = source.replace(
   'import { DurableObject } from "cloudflare:workers";',
   'class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }',
 );
-const moduleUrl = `data:text/javascript;base64,${Buffer.from(testable).toString("base64")}`;
-const { Room, default: worker } = await import(moduleUrl);
+const moduleUrl = `data:text/javascript;base64,${Buffer.from(testable + "\nexport { MAPS, catalog };").toString("base64")}`;
+const { Room, MAPS, catalog, default: worker } = await import(moduleUrl);
 
 class FakeSocket {
   constructor(attachment = {}) {
@@ -63,10 +63,10 @@ const send = (room, ws, payload) => room.webSocketMessage(ws, JSON.stringify(pay
 
 test("nextMap shuffles through every map without repeating across bags", async () => {
   const { room } = await makeRoom();
-  room.st.maps = 7;
+  const count = MAPS.length;
   for (let cycle = 0; cycle < 5; cycle++) {
-    const seen = Array.from({ length: 7 }, () => room.nextMap());
-    assert.deepEqual([...seen].sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6]);
+    const seen = Array.from({ length: count }, () => room.nextMap());
+    assert.deepEqual([...seen].sort((a, b) => a - b), [...MAPS.keys()]);
   }
   for (let i = 0; i < 50; i++) {
     room.st.bag = [];
@@ -139,7 +139,7 @@ test("a circle can only be taken once per round and only while live", async () =
 
 test("next round requires the current round id and resets claimed circles", async () => {
   const { room, ctx } = await makeRoom();
-  room.st = { ...room.st, rid: 3, live: true, taken: { 1: 0 }, map: 2, maps: 5 };
+  room.st = { ...room.st, rid: 3, live: true, taken: { 1: 0 }, map: 2 };
   const a = join(ctx, { slot: 0, pid: "a", room: "TEST" });
   const b = join(ctx, { slot: 1, pid: "b", room: "TEST" });
   a.sent = [];
@@ -158,7 +158,7 @@ test("next round requires the current round id and resets claimed circles", asyn
 
 test("a live room can jump to a chosen map, but invalid map indices are ignored", async () => {
   const { room, ctx } = await makeRoom();
-  room.st = { ...room.st, maps: 5, live: true, rid: 2, map: 1 };
+  room.st = { ...room.st, live: true, rid: 2, map: 1 };
   const a = join(ctx, { slot: 0, pid: "a", room: "TEST" });
   const b = join(ctx, { slot: 1, pid: "b", room: "TEST" });
   a.sent = [];
@@ -170,7 +170,7 @@ test("a live room can jump to a chosen map, but invalid map indices are ignored"
   assert.ok(a.sent.some((m) => m.t === "go" && m.map === 4 && m.rid === 3));
   assert.ok(b.sent.some((m) => m.t === "go" && m.map === 4 && m.rid === 3));
 
-  await send(room, a, { t: "map", i: 5 });
+  await send(room, a, { t: "map", i: MAPS.length });
   await send(room, a, { t: "map", i: -1 });
   await send(room, a, { t: "map", i: "2" });
   assert.equal(room.st.map, 4);
@@ -271,4 +271,51 @@ test("worker routing rejects missing rooms, missing upgrades, and unknown paths"
   assert.equal(noRoom.status, 400);
   const notFound = await worker.fetch(new Request("https://example.test/nope"), env);
   assert.equal(notFound.status, 404);
+});
+
+test("the Worker catalog matches the maps loaded by the page in order", () => {
+  const html = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
+  const loaded = [];
+  for (const [, file] of html.matchAll(/<script src="(maps\/[^"?]+)/g)) {
+    new Function("addMap", fs.readFileSync(path.join(root, "public", file), "utf8"))(
+      (_, map) => loaded.push([map[4].seed, map[4].circ?.length ?? 13]),
+    );
+  }
+  assert.deepEqual(MAPS, loaded);
+});
+
+function mockUpgrades(t) {
+  const saved = globalThis.Response;
+  globalThis.Response = class { constructor(_, options) { Object.assign(this, options); } };
+  globalThis.WebSocketPair = class {
+    constructor() {
+      const server = new FakeSocket();
+      return [{ server }, server];
+    }
+  };
+  t.after(() => { globalThis.Response = saved; delete globalThis.WebSocketPair; });
+  return async (room, pid, version = catalog) => {
+    const req = new Request(`https://example.test/ws?room=TEST&pid=${pid}&catalog=${version}`, {
+      headers: { Upgrade: "websocket" },
+    });
+    return (await room.fetch(req)).webSocket.server;
+  };
+}
+
+test("stale and extra clients cannot replace a player or change the room", async (t) => {
+  const connect = mockUpgrades(t);
+  const { room } = await makeRoom();
+  const a = await connect(room, "a");
+  await connect(room, "b");
+  await send(room, a, { t: "start" });
+  const before = structuredClone(room.st);
+  for (const stale of ["", catalog.slice(0, -1), catalog.split(".").reverse().join(".")]) {
+    const ws = await connect(room, "a", stale);
+    assert.equal(ws.sent[0].t, "refresh");
+    assert.equal(ws.closed[0].code, 4001);
+  }
+  assert.equal((await connect(room, "c")).sent[0].t, "full");
+  assert.deepEqual(room.st, before);
+  assert.equal(a.closed.length, 0);
+  assert.equal(room.socks().length, 2);
 });
