@@ -1496,8 +1496,10 @@ function boom(s) {
       flash: EXP.flashSize,
     });
 }
-const camX = (x) => (WRAP ? x - W / 2 : Math.max(0, Math.min(WD - W, x - W / 2))),
-  camY = (y) => (TORUS ? y - H / 2 : Math.max(0, Math.min(WD - H, y - H / 2)));
+// Follow the ship instead of pinning the viewport to world edges. Negative or past-edge
+// camera positions intentionally reveal wall/void (or the opposite copy of wrap maps).
+const camX = (x) => x - W / 2,
+  camY = (y) => y - H / 2 - (TOUCH ? H * 0.12 : 0);
 function step(s, l, r, t) {
   const event = physics.step(s, l, r, t, state === "play");
   if (event === "crash") {
