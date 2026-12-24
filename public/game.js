@@ -243,7 +243,7 @@ function back() {
   else leave();
 }
 const oy = () => (H - 600) / 2;
-// Countries: ISO codes; names come from the browser, flags are emoji built from the code.
+// Countries: ISO codes; names come from the browser.
 const CC =
   "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW".split(
     " ",
@@ -252,9 +252,7 @@ let DN = null;
 try {
   DN = new Intl.DisplayNames(["en"], { type: "region" });
 } catch (e) {}
-const flag = (c) =>
-    /^[A-Z]{2}$/.test(c || "") ? String.fromCodePoint(...[...c].map((x) => 0x1f1e6 + x.charCodeAt(0) - 65)) : "🏳️",
-  cname = (c) => {
+const cname = (c) => {
     try {
       return (DN && DN.of(c)) || c;
     } catch (e) {
@@ -297,7 +295,7 @@ if (!CC.includes(myC)) {
 for (const [n, c] of CC.map((c) => [cname(c), c]).sort((a, b) => a[0].localeCompare(b[0]))) {
   const o = document.createElement("option");
   o.value = c;
-  o.textContent = flag(c) + " " + n;
+  o.textContent = n;
   cs.appendChild(o);
 }
 cs.value = myC;
@@ -1827,7 +1825,7 @@ function draw() {
   if (state == "settings") {
     txt("Settings", W / 2, o + 150, 56, "#b9bdff");
     txt("Country", W / 2, o + 232, 15, "#8f93c8");
-    txt(flag(myC) + " " + cname(myC) + " ▾", W / 2, o + 282, 26, "#ffdc3c");
+    txt(cname(myC) + " ▾", W / 2, o + 282, 26, "#ffdc3c");
     if (TOUCH) {
       txt("Controls", W / 2, o + 342, 15, "#8f93c8");
       const L = ctrlLayout(o + 360);
@@ -1976,14 +1974,21 @@ function draw() {
   }
   g.fillStyle = P1.col;
   g.fillRect(mx + P1.x * k - 2.5, my + P1.y * k - 2.5, 5, 5);
-  const me = flag(myC) + " You";
   if (mode == "time") {
+    const me = cname(myC);
     const b = best();
     txt(`${me} ○ ${P1.n}/${circ.length}`, 12, 30, 24, P1.col, "left");
     txt(`⏱ ${fmt(tm)}`, 12, 60, 24, "#ffdc3c", "left");
     txt(`${b ? "best " + fmt(b) + " · " : ""}${NAMES[map]}`, 12, 86, 16, "#8f93c8", "left");
   } else {
-    const them = mode == "bot" ? "🤖 Bot" : flag(oppC) + " " + (oppN || "Friend");
+    const foe = mode == "bot" ? "BW" : oppC;
+    const same = !!foe && foe === myC;
+    const me = cname(myC) + (same ? " (You)" : "");
+    const them = foe
+      ? mode == "bot"
+        ? "Botswana" + (same ? " (Bot)" : "")
+        : cname(foe) + (same ? " (Friend)" : "")
+      : oppN || "Friend";
     txt(`${me} ○ ${P1.n}/${need}`, 12, 30, 24, P1.col, "left");
     txt(`${them} ○ ${P2.n}/${need}`, 12, 60, 24, P2.col, "left");
     txt(`wins ${wins[0]}–${wins[1]} · ${NAMES[map]}`, 12, 86, 16, "#8f93c8", "left");
