@@ -27,15 +27,25 @@ The worker only messages a player after checking Telegram's signature on their l
 
 ## Test locally
 
-Needs Node.js 18+.
+Use Node.js 22.19.0 or newer for the pinned Wrangler release.
 
-    npm install
-    npx wrangler dev        # http://127.0.0.1:8787, open it in two browser tabs
+    npm ci
+    npm run dev
 
-Run the unit tests with `npm test` (uses Node's built-in test runner; no browser or extra packages needed).
+Open [the local game](http://127.0.0.1:8787), choose **Play a friend online**, and open the invite in a private window or another browser profile. Two tabs in the same profile share a player ID, so the second tab takes over the first player's seat. Join in the second window and start the race in the first.
+
+Run the unit tests with `npm test`. They use Node's built-in test runner and need no browser or extra packages.
+
+For the gameplay checks, install Chromium once after `npm ci`, then run the browser suite.
+
+    npx playwright-core install chromium
+    npm run test:game
+
+The suite loads the local game files, advances the simulation without waiting for real time, and checks that the bot can finish every map against an idle player.
 
 ## How it works
 
-- `public/index.html`: the game itself.
-- `public/maps/`: one file per map. Each map is drawn by code with its own fixed seed, so every phone builds exactly the same cave. A new map needs a `seed` of its own and a `<script>` tag in `index.html`; add the tag at the end, since online rooms pick maps by their position in that list.
-- `src/worker.js`: one Durable Object per invite code. It relays ship positions and decides who touched each circle first.
+- `public/index.html` contains the game and registers the maps in order.
+- `public/maps/` holds one file per map. To add a map, give it a unique seed, append its script tag to `index.html`, and append its seed and circle count to `MAPS` in `src/worker.js`. Generated layouts use 13 circles. Run both test suites after a change.
+- `src/worker.js` runs one Durable Object per invite code. It checks the ordered map seeds before admitting a player, relays ship positions, awards circles, and tracks wins for the current pair. Each round has its own ID so delayed messages cannot affect the next race.
+- Telegram notifications use the same Durable Object binding with a separate object per verified Telegram user to enforce the one-minute cooldown across rooms.
