@@ -93,6 +93,18 @@ test("post-round controls preserve rotation, disable thrust, and allow next/rema
   }
 });
 
+test("Seven Seas North Pole wrap reflects y and shifts longitude", () => {
+  const physics = world({ wrap: true });
+  const ship = physics.spawn({ x: 1000, py: 300, air: true }, "green");
+  ship.y = -1;
+  ship.vy = -2;
+  ship.vx = 0;
+  assert.equal(physics.step(ship, 0, 0, 0), "flying");
+  assert.ok(ship.y > 0, "ship should reflect down from the North Pole");
+  assert.ok(ship.vy > 0, "vertical velocity should reflect");
+  assert.equal(ship.x, 1000 + 2016, "longitude should shift by half the world on reflection");
+});
+
 test("an unknown online map requires a refresh instead of wrapping to a local map", () => {
   const ws = { close: (code) => ws.onclose({ code }) };
   let reason;
