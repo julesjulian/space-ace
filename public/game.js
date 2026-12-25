@@ -650,7 +650,7 @@ function clearRoundThrustOnly() {
   }
 }
 function syncControlDOM() {
-  padEl.style.display = TOUCH && ctrl === "slider" ? "grid" : "none";
+  padEl.style.display = TOUCH && ctrl === "slider" && state == "play" ? "grid" : "none";
   padEl.style.visibility = overlay ? "hidden" : "visible";
 }
 function setCtrl(c) {
@@ -1921,7 +1921,7 @@ function draw() {
   if (tg) tgSync();
   if (TOUCH && ctrl === "slider") padEl.style.visibility = overlay ? "hidden" : "visible";
   const control =
-    TOUCH && ctrl === "multi" && !overlay && (state == "play" || state == "over");
+    TOUCH && ctrl === "multi" && !overlay && state == "play";
   multiEl.style.display = control ? "grid" : "none";
   g.setTransform(S, 0, 0, S, 0, 0);
   g.globalAlpha = 1;

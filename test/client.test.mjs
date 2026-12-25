@@ -72,12 +72,20 @@ test("post-round controls preserve rotation, disable thrust, and allow next/rema
   for (const [mode, inputs] of cases) {
     const controls = resolvePostRoundControls(mode, inputs);
     assert.equal(controls.t, false, `${mode}: thrust must remain disabled after over`);
-    assert.equal(controls.l || controls.r, true, `${mode}: held rotation must remain available after over`);
+    if (mode == "multi") {
+      assert.equal(controls.l || controls.r, false, "multi-touch rotation yields to reliable next/rematch gestures after over");
+    } else {
+      assert.equal(controls.l || controls.r, true, `${mode}: held rotation must remain available after over`);
+    }
   }
 
   assert.equal(resolvePostRoundSwipe(0, 0), "next", "tap advances the next map");
   assert.equal(resolvePostRoundSwipe(100, 5), "next", "right swipe advances the next map");
   assert.equal(resolvePostRoundSwipe(-100, 5), "rematch", "left swipe rematches");
+
+  assert.equal(resolvePostRoundSwipe(0, 0), "next", "multi-touch tap in a hidden post-round zone advances");
+  assert.equal(resolvePostRoundSwipe(100, 5), "next", "multi-touch right swipe advances");
+  assert.equal(resolvePostRoundSwipe(-100, 5), "rematch", "multi-touch left swipe rematches");
 
   for (const mode of ["keyboard", "stick", "multi", "slider"]) {
     assert.equal(resolvePostRoundControls(mode, { keyboard: { t: true }, slider: { t: true }, multi: { t: true }, aimStick: { t: true } }).t, false,

@@ -11,7 +11,7 @@ export function resolvePostRoundSwipe(dx, dy, swipeMin = 60, tapSlop = 18) {
 export function resolvePostRoundControls(mode, { keyboard = {}, slider = {}, multi = {}, aimStick = {} } = {}) {
   if (mode == "keyboard") return { l: !!keyboard.l, r: !!keyboard.r, t: false };
   if (mode == "slider") return { l: !!slider.l, r: !!slider.r, t: false };
-  if (mode == "multi") return { l: !!multi.l, r: !!multi.r, t: false };
+  if (mode == "multi") return { l: false, r: false, t: false };
   if (mode == "stick") return { l: !!aimStick.l, r: !!aimStick.r, t: false };
   return { l: false, r: false, t: false };
 }
