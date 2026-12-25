@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createPhysics, WW, HH, WD } from "../public/physics.js";
-import { connectRoom, interpolateShip, roomUrl, resolvePostRoundControls, resolvePostRoundSwipe } from "../public/multiplayer.js";
+import { connectRoom, interpolateShip, roomUrl, resolvePostRoundControls, resolvePostRoundActionPhase, resolvePostRoundSelection } from "../public/multiplayer.js";
 
 function world(options = {}) {
   return createPhysics({ mask: new Uint8Array(WW * HH), pads: [], options });
@@ -79,13 +79,11 @@ test("post-round controls preserve rotation, disable thrust, and allow next/rema
     }
   }
 
-  assert.equal(resolvePostRoundSwipe(0, 0), "next", "tap advances the next map");
-  assert.equal(resolvePostRoundSwipe(100, 5), "next", "right swipe advances the next map");
-  assert.equal(resolvePostRoundSwipe(-100, 5), "rematch", "left swipe rematches");
-
-  assert.equal(resolvePostRoundSwipe(0, 0), "next", "multi-touch tap in a hidden post-round zone advances");
-  assert.equal(resolvePostRoundSwipe(100, 5), "next", "multi-touch right swipe advances");
-  assert.equal(resolvePostRoundSwipe(-100, 5), "rematch", "multi-touch left swipe rematches");
+  assert.equal(resolvePostRoundActionPhase(2999), "steering", "throttle steering for three seconds");
+  assert.equal(resolvePostRoundActionPhase(3000), "actions", "buttons appear after three seconds");
+  assert.equal(resolvePostRoundSelection("ArrowLeft", "next"), "rematch", "left key selects rematch");
+  assert.equal(resolvePostRoundSelection("ArrowRight", "rematch"), "next", "right key selects next map");
+  assert.equal(resolvePostRoundSelection("Enter", "next"), "next", "Enter activates the current selection");
 
   for (const mode of ["keyboard", "stick", "multi", "slider"]) {
     assert.equal(resolvePostRoundControls(mode, { keyboard: { t: true }, slider: { t: true }, multi: { t: true }, aimStick: { t: true } }).t, false,

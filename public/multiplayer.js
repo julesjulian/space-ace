@@ -1,11 +1,13 @@
 import { WD } from "./physics.js";
 
-export function resolvePostRoundSwipe(dx, dy, swipeMin = 60, tapSlop = 18) {
-  const horizontal = Math.abs(dx) > Math.abs(dy) * 1.15;
-  if (dx <= -swipeMin && horizontal) return "rematch";
-  if (dx >= swipeMin && horizontal) return "next";
-  if (Math.hypot(dx, dy) <= tapSlop) return "next";
-  return null;
+export function resolvePostRoundActionPhase(elapsedMs, durationMs = 3000) {
+  return elapsedMs < durationMs ? "steering" : "actions";
+}
+
+export function resolvePostRoundSelection(key, selected = "rematch") {
+  if (key == "ArrowLeft" || key == "KeyA") return "rematch";
+  if (key == "ArrowRight" || key == "KeyD") return "next";
+  return selected;
 }
 
 export function resolvePostRoundControls(mode, { keyboard = {}, slider = {}, multi = {}, aimStick = {} } = {}) {

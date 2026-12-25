@@ -1,7 +1,7 @@
 import { createJoinAlerts } from "./join-alerts.js";
 import { createNavigation } from "./navigation.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
-import { connectRoom, roomUrl, interpolateShip, resolvePostRoundSwipe, resolvePostRoundControls } from "./multiplayer.js";
+import { connectRoom, roomUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection } from "./multiplayer.js";
 let W = 800,
   H = 600,
   S = 1,
@@ -15,6 +15,9 @@ const cv = document.getElementById("c"),
   cs = document.getElementById("cs"),
   padEl = document.getElementById("pad"),
   multiEl = document.getElementById("multi"),
+  postActions = document.getElementById("post-actions"),
+  postRematch = document.getElementById("post-rematch"),
+  postNext = document.getElementById("post-next"),
   TOUCH = matchMedia("(any-pointer: coarse)").matches,
   AIM_R = 96,
   AIM_DEAD = 10,
@@ -22,8 +25,7 @@ const cv = document.getElementById("c"),
   AIM_FIRE = (60 * Math.PI) / 180,
   AIM_LIFT = 20;
 let aim = null,
-  aimSilence = 0,
-  swipe = null;
+  aimSilence = 0;
 const EXP = {
   count: 300,
   carry: 1,
@@ -172,7 +174,7 @@ function tgInit() {
       t.BackButton.onClick(back);
     }
     if (tgV("7.10")) t.setBottomBarColor("#0b0b14");
-    if (tgV("7.7")) t.disableVerticalSwipes(); // a swipe on the aim stick must steer, not close the game
+    if (tgV("7.7")) t.disableVerticalSwipes();
     const d = t.initDataUnsafe || {};
     tgName = clean(d.user && d.user.first_name);
     if (mp) {
@@ -385,6 +387,7 @@ let msel = 0,
   msg = "",
   msg2 = "",
   overAt = 0,
+  postAction = "rematch",
   camx = 0,
   camy = 0,
   tm = 0,
@@ -449,10 +452,15 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (e.repeat && (e.code == "KeyR" || e.code == "Enter")) return;
-  if (e.code == "KeyR" && state == "over") {
-    e.preventDefault();
-    rematchMap();
-    return;
+  if (state == "over" && postActionsReady()) {
+    postAction = resolvePostRoundSelection(e.code, postAction);
+    syncPostActions();
+    if (e.code == "Enter") {
+      e.preventDefault();
+      if (postAction == "next") advanceMap();
+      else rematchMap();
+      return;
+    }
   }
   if ((e.code == "KeyP" || e.code == "KeyM") && (state == "play" || state == "over")) {
     e.preventDefault();
@@ -609,8 +617,7 @@ for (const key of ["t", "l", "r"]) {
       return;
     }
     if (state == "over") {
-      // Keep over-state controls active for rotation, but let the same pointer
-      // bubble to the canvas so taps/swipes can still advance or rematch.
+      // Steering is handled for the first three seconds; result pointers use the buttons.
       mFingers.set(e.pointerId, key);
       mSync();
       return;
@@ -630,7 +637,6 @@ for (const key of ["t", "l", "r"]) {
 function clearInputs() {
   aim = null;
   aimSilence = 0;
-  swipe = null;
   for (const k in K) K[k] = 0;
   TK.l = TK.r = TK.t = 0;
   fingers.clear();
@@ -640,7 +646,6 @@ function clearInputs() {
   for (const k in mBtn) mBtn[k].classList.remove("on");
 }
 function clearRoundThrustOnly() {
-  swipe = null;
   K.t = 0;
   TK.t = 0;
   MT.t = 0;
@@ -650,7 +655,7 @@ function clearRoundThrustOnly() {
   }
 }
 function syncControlDOM() {
-  padEl.style.display = TOUCH && ctrl === "slider" && state == "play" ? "grid" : "none";
+  padEl.style.display = TOUCH && ctrl === "slider" && (state == "play" || (state == "over" && resolvePostRoundActionPhase(performance.now() - overAt, 3000) == "steering")) ? "grid" : "none";
   padEl.style.visibility = overlay ? "hidden" : "visible";
 }
 function setCtrl(c) {
@@ -697,7 +702,7 @@ const KEYBINDS = [
   "Turn: ← → or A / D",
   "Thrust: ↑ / W / Space / Ctrl",
   "Menu: P or M · Fullscreen: F",
-  "Restart map: F2 · Rematch: R · Select / next: Enter",
+  "Restart map: F2 · Select / next: Enter",
   "Esc: back / close menu (exits fullscreen)",
 ];
 function ctrlLayout(y) {
@@ -809,16 +814,25 @@ function overlayClick(mx, my) {
     }
   }
 }
-const SWIPE_MIN = 60,
-  TAP_SLOP = 18;
+function postActionsReady() {
+  return state == "over" && resolvePostRoundActionPhase(performance.now() - overAt, 3000) == "actions";
+}
+function syncPostActions() {
+  if (!postActions) return;
+  const active = postActionsReady();
+  postActions.style.display = active ? "flex" : "none";
+  postRematch?.classList.toggle("selected", postAction == "rematch");
+  postNext?.classList.toggle("selected", postAction == "next");
+}
 function endRound(text, extra = "") {
   state = "over";
   msg = text;
   msg2 = extra;
   overAt = performance.now();
+  postAction = "rematch";
   clearRoundThrustOnly();
 }
-const resultReady = () => state == "over" && performance.now() >= overAt + 1000;
+const resultReady = () => postActionsReady();
 function advanceMap() {
   if (!resultReady()) return;
   if (mp) send({ t: "next" });
@@ -828,6 +842,18 @@ function advanceMap() {
     cd = 180;
   }
 }
+postRematch?.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  postAction = "rematch";
+  syncPostActions();
+});
+postRematch?.addEventListener("click", () => { if (postActionsReady()) rematchMap(); });
+postNext?.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  postAction = "next";
+  syncPostActions();
+});
+postNext?.addEventListener("click", () => { if (postActionsReady()) advanceMap(); });
 function rematchMap() {
   if (!resultReady()) return;
   if (mp) send({ t: "map", i: map });
@@ -836,18 +862,6 @@ function rematchMap() {
     state = "play";
     cd = 180;
   }
-}
-function swipeEnd(e) {
-  if (!swipe || e.pointerId !== swipe.id) return;
-  const sw = swipe;
-  swipe = null;
-  if (e.type !== "pointerup" || state != "over") return;
-  const [x, y] = cpos(e),
-    dx = x - sw.x0,
-    dy = y - sw.y0;
-  const action = resolvePostRoundSwipe(dx, dy, SWIPE_MIN, TAP_SLOP);
-  if (action == "rematch") rematchMap();
-  else if (action == "next") advanceMap();
 }
 cv.addEventListener("pointerdown", (e) => {
   if (onFSButton(e)) return;
@@ -861,18 +875,17 @@ cv.addEventListener("pointerdown", (e) => {
     } catch (x) {}
     return;
   }
+  if (state == "over" && postActionsReady() && !onMenuButton(e)) {
+    return;
+  }
   if (state == "over" && !overlay && !onMenuButton(e)) {
-    e.preventDefault();
-    if (swipe) return;
-    const [x, y] = cpos(e);
-    swipe = { id: e.pointerId, x0: x, y0: y };
-    if (ctrl == "stick") {
+    if (!postActionsReady() && ctrl == "stick") {
+      e.preventDefault();
+      if (aim) return;
+      const [x, y] = cpos(e);
       aim = { id: e.pointerId, x, y, thrust: false, lift: 0 };
-      swipe = { id: e.pointerId, x0: x, y0: y };
+      try { cv.setPointerCapture(e.pointerId); } catch (x) {}
     }
-    try {
-      cv.setPointerCapture(e.pointerId);
-    } catch (x) {}
     return;
   }
   click(e);
@@ -886,7 +899,6 @@ cv.addEventListener("pointermove", (e) => {
 for (const t of ["pointerup", "pointercancel", "lostpointercapture"])
   cv.addEventListener(t, (e) => {
     aimEnd(e.pointerId);
-    swipeEnd(e);
   });
 addEventListener("blur", () => {
   clearInputs();
@@ -1729,7 +1741,7 @@ function txt(t, x, y, sz, col, al) {
   g.fillText(t, x, y);
 }
 function drawAim() {
-  if (!TOUCH || ctrl !== "stick" || overlay || (state != "play" && state != "over")) return;
+  if (!TOUCH || ctrl !== "stick" || overlay || (state != "play" && state != "over") || (state == "over" && postActionsReady())) return;
   const [ax, ay] = aimBase(),
     active = !!aim;
   let dx = 0,
@@ -1917,10 +1929,11 @@ function drawMenuScene() {
 }
 function draw() {
   syncLobbyAndSettings();
+  if (state == "over") syncPostActions();
   if (tg) tgSync();
   if (TOUCH && ctrl === "slider") padEl.style.visibility = overlay ? "hidden" : "visible";
   const control =
-    TOUCH && ctrl === "multi" && !overlay && state == "play";
+    TOUCH && ctrl === "multi" && !overlay && (state == "play" || (state == "over" && resolvePostRoundActionPhase(performance.now() - overAt, 3000) == "steering"));
   multiEl.style.display = control ? "grid" : "none";
   g.setTransform(S, 0, 0, S, 0, 0);
   g.globalAlpha = 1;
@@ -2130,8 +2143,7 @@ function draw() {
   if (state == "over") {
     txt(msg, W / 2, H / 2 - 14, mode == "time" ? 44 : 56, "#7dff9a");
     if (msg2) txt(msg2, W / 2, H / 2 + 24, 22, "#ffdc3c");
-    txt("Tap or press Enter for the next map", W / 2, H / 2 + (msg2 ? 60 : 34), 20, "#cfd2ff");
-    txt("Press R or swipe left for a rematch on this map", W / 2, H / 2 + (msg2 ? 90 : 64), 18, "#cfd2ff");
+    txt(postActionsReady() ? "Choose Rematch or Next Map" : "Keep steering · Next Map controls appear in 3 seconds", W / 2, H / 2 + (msg2 ? 60 : 34), 20, "#cfd2ff");
   } else if (P1.dead) txt("Crashed!", W / 2, H / 2 + 90, 44, "#ff8a8a");
   if (cd > 0) {
     txt(Math.ceil(cd / 60), W / 2, H / 2 - 40, 96, "#ffdc3c");

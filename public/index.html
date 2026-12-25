@@ -69,6 +69,10 @@ canvas{background:#000;display:block;max-width:100vw}
 #multi #mleft,#multi #mright{width:clamp(62px,15vmin,76px);height:clamp(62px,15vmin,76px)}
 #multi .mb{margin-bottom:calc((clamp(88px,24vmin,130px) - var(--sz)) / 2)}
 #multi .mb.on{border-color:rgba(var(--glow),.95);color:#fff;background:radial-gradient(circle at 50% 38%,rgba(255,255,255,.38) 0,rgba(var(--glow),.55) 25%,rgba(var(--glow),.24) 52%,rgba(24,26,66,.95) 78%);box-shadow:0 0 26px rgba(var(--glow),.68),inset 0 0 24px rgba(var(--glow),.62),inset 0 4px 9px rgba(255,255,255,.22),inset 0 -7px 12px rgba(0,0,0,.45);transform:scale(.94)}
+#post-actions{position:fixed;inset:0;display:none;align-items:flex-end;justify-content:center;gap:clamp(16px,5vmin,42px);padding-bottom:calc(env(safe-area-inset-bottom,0px) + 22px);pointer-events:none;z-index:3}
+#post-actions button{width:clamp(132px,38vmin,220px);height:clamp(132px,38vmin,220px);border:2px solid rgba(143,163,255,.62);border-radius:50%;background:radial-gradient(circle at 50% 38%,rgba(255,255,255,.26) 0,rgba(143,163,255,.34) 22%,rgba(143,163,255,.13) 48%,rgba(12,12,30,.92) 78%);box-shadow:0 0 16px rgba(143,163,255,.28),inset 0 0 20px rgba(143,163,255,.42),inset 0 4px 9px rgba(255,255,255,.16),inset 0 -8px 14px rgba(0,0,0,.6);color:#e6e9ff;font:clamp(13px,3.5vmin,18px) Audiowide,Georgia,serif;pointer-events:auto;touch-action:none;-webkit-touch-callout:none}
+#post-actions button.next{--glow:79,232,200;border-color:rgba(79,232,200,.62);background:radial-gradient(circle at 50% 38%,rgba(255,255,255,.26) 0,rgba(79,232,200,.34) 22%,rgba(79,232,200,.13) 48%,rgba(12,12,30,.92) 78%);box-shadow:0 0 16px rgba(79,232,200,.28),inset 0 0 20px rgba(79,232,200,.42),inset 0 4px 9px rgba(255,255,255,.16),inset 0 -8px 14px rgba(0,0,0,.6)}
+#post-actions button.selected{border-color:#fff;transform:scale(.94);box-shadow:0 0 28px rgba(255,220,60,.7),inset 0 0 24px rgba(255,220,60,.38)}
 #join-alerts{position:fixed;z-index:2;transform:translate(-50%,-50%);border:1px solid #556;border-radius:10px;padding:.6em 1em;background:#161628;color:var(--fg);font:16px Georgia,serif;cursor:pointer;white-space:nowrap}
 #join-alerts[aria-pressed="true"]{border-color:#7dff9a;color:#7dff9a}
 #join-alerts:disabled{border-color:transparent;background:none;color:#a3a7d7;cursor:default}
@@ -89,6 +93,7 @@ html.standalone #boot{display:flex}
 <select id="cs" aria-label="Your country"></select>
 <div id="pad"><div data-k="l"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12 2 3 8l9 6z"/></svg></div><div class="mix" data-k="lt">+</div><div data-k="t">THRUST</div><div class="mix" data-k="rt">+</div><div data-k="r"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2l9 6-9 6z"/></svg></div></div>
 <div id="multi"><div class="mz t" data-k="t"><div id="mthrust" class="mb">THRUST</div></div><div class="mz l" data-k="l"><div id="mleft" class="mb"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12 2 3 8l9 6z"/></svg></div></div><div class="mz r" data-k="r"><div id="mright" class="mb"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2l9 6-9 6z"/></svg></div></div></div>
+<div id="post-actions" aria-label="Post-race actions"><button id="post-rematch" type="button">REMATCH</button><button id="post-next" class="next" type="button">NEXT MAP</button></div>
 <script>
 // Each file in maps/ calls addMap(name, [hue, coloured?, start seed, draw, options]). The order of the tags below is the map
 // order (online rooms pick maps by position, so both players need the same list). draw gets P=tunnel, C=open disc, K=solid disc,
