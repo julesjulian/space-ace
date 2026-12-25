@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createPhysics, WW, HH, WD } from "../public/physics.js";
-import { connectRoom, interpolateShip, roomUrl, resolvePostRoundControls, resolvePostRoundActionPhase, resolvePostRoundSelection } from "../public/multiplayer.js";
+import { connectRoom, interpolateShip, roomUrl, resolvePostRoundControls, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "../public/multiplayer.js";
 
 function world(options = {}) {
   return createPhysics({ mask: new Uint8Array(WW * HH), pads: [], options });
@@ -81,6 +81,9 @@ test("post-round controls preserve rotation, disable thrust, and allow next/rema
 
   assert.equal(resolvePostRoundActionPhase(2999), "steering", "throttle steering for three seconds");
   assert.equal(resolvePostRoundActionPhase(3000), "actions", "buttons appear after three seconds");
+  assert.equal(postRoundActionsActive("play", 5000), false, "buttons stay hidden during the next map");
+  assert.equal(postRoundActionsActive("over", 2999), false, "buttons stay hidden during post-round steering");
+  assert.equal(postRoundActionsActive("over", 3000), true, "buttons appear only after post-round steering");
   assert.equal(resolvePostRoundSelection("ArrowLeft", "next"), "rematch", "left key selects rematch");
   assert.equal(resolvePostRoundSelection("ArrowRight", "rematch"), "next", "right key selects next map");
   assert.equal(resolvePostRoundSelection("Enter", "next"), "next", "Enter activates the current selection");

@@ -1,5 +1,9 @@
 import { WD } from "./physics.js";
 
+export function postRoundActionsActive(state, elapsedMs, durationMs = 3000) {
+  return state == "over" && elapsedMs >= durationMs;
+}
+
 export function resolvePostRoundActionPhase(elapsedMs, durationMs = 3000) {
   return elapsedMs < durationMs ? "steering" : "actions";
 }

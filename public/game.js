@@ -1,7 +1,7 @@
 import { createJoinAlerts } from "./join-alerts.js";
 import { createNavigation } from "./navigation.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
-import { connectRoom, roomUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection } from "./multiplayer.js";
+import { connectRoom, roomUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
 let W = 800,
   H = 600,
   S = 1,
@@ -817,9 +817,15 @@ function overlayClick(mx, my) {
 function postActionsReady() {
   return state == "over" && resolvePostRoundActionPhase(performance.now() - overAt, 3000) == "actions";
 }
+function hidePostActions() {
+  if (!postActions) return;
+  postActions.style.display = "none";
+  postRematch?.classList.remove("selected");
+  postNext?.classList.remove("selected");
+}
 function syncPostActions() {
   if (!postActions) return;
-  const active = postActionsReady();
+  const active = postRoundActionsActive(state, performance.now() - overAt, 3000);
   postActions.style.display = active ? "flex" : "none";
   postRematch?.classList.toggle("selected", postAction == "rematch");
   postNext?.classList.toggle("selected", postAction == "next");
@@ -837,6 +843,7 @@ function advanceMap() {
   if (!resultReady()) return;
   if (mp) send({ t: "next" });
   else {
+    hidePostActions();
     newRound(nextMap());
     state = "play";
     cd = 180;
@@ -858,6 +865,7 @@ function rematchMap() {
   if (!resultReady()) return;
   if (mp) send({ t: "map", i: map });
   else {
+    hidePostActions();
     newRound(map);
     state = "play";
     cd = 180;
@@ -1179,6 +1187,7 @@ function wallPath(loops) {
   return P;
 }
 function newRound(n) {
+  hidePostActions();
   map = n;
   parts = [];
   shake = 0;
@@ -2275,6 +2284,7 @@ function net(m) {
     P2.ty = P2.y;
     P2.th = 0;
     cd = 180;
+    hidePostActions();
     state = "play";
   } else if (m.t == "took") {
     const c = circ && circ[m.i];
