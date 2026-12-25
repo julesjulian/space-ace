@@ -84,6 +84,7 @@ test("post-round controls preserve rotation, disable thrust, and allow next/rema
   assert.equal(resolvePostRoundSelection("ArrowLeft", "next"), "rematch", "left key selects rematch");
   assert.equal(resolvePostRoundSelection("ArrowRight", "rematch"), "next", "right key selects next map");
   assert.equal(resolvePostRoundSelection("Enter", "next"), "next", "Enter activates the current selection");
+  assert.equal(resolvePostRoundSelection("Enter"), "next", "Next Map is the default post-round selection");
 
   for (const mode of ["keyboard", "stick", "multi", "slider"]) {
     assert.equal(resolvePostRoundControls(mode, { keyboard: { t: true }, slider: { t: true }, multi: { t: true }, aimStick: { t: true } }).t, false,

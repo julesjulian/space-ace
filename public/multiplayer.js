@@ -4,7 +4,7 @@ export function resolvePostRoundActionPhase(elapsedMs, durationMs = 3000) {
   return elapsedMs < durationMs ? "steering" : "actions";
 }
 
-export function resolvePostRoundSelection(key, selected = "rematch") {
+export function resolvePostRoundSelection(key, selected = "next") {
   if (key == "ArrowLeft" || key == "KeyA") return "rematch";
   if (key == "ArrowRight" || key == "KeyD") return "next";
   return selected;

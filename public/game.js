@@ -387,7 +387,7 @@ let msel = 0,
   msg = "",
   msg2 = "",
   overAt = 0,
-  postAction = "rematch",
+  postAction = "next",
   camx = 0,
   camy = 0,
   tm = 0,
@@ -829,7 +829,7 @@ function endRound(text, extra = "") {
   msg = text;
   msg2 = extra;
   overAt = performance.now();
-  postAction = "rematch";
+  postAction = "next";
   clearRoundThrustOnly();
 }
 const resultReady = () => postActionsReady();
@@ -2143,7 +2143,8 @@ function draw() {
   if (state == "over") {
     txt(msg, W / 2, H / 2 - 14, mode == "time" ? 44 : 56, "#7dff9a");
     if (msg2) txt(msg2, W / 2, H / 2 + 24, 22, "#ffdc3c");
-    txt(postActionsReady() ? "Choose Rematch or Next Map" : "Keep steering · Next Map controls appear in 3 seconds", W / 2, H / 2 + (msg2 ? 60 : 34), 20, "#cfd2ff");
+    const countdown = postActionsReady() ? null : Math.max(1, Math.ceil((3000 - (performance.now() - overAt)) / 1000));
+    txt(postActionsReady() ? "Choose Rematch or Next Map" : `Keep steering · buttons in ${countdown}`, W / 2, H / 2 + (msg2 ? 60 : 34), 20, "#cfd2ff");
   } else if (P1.dead) txt("Crashed!", W / 2, H / 2 + 90, 44, "#ff8a8a");
   if (cd > 0) {
     txt(Math.ceil(cd / 60), W / 2, H / 2 - 40, 96, "#ffdc3c");
