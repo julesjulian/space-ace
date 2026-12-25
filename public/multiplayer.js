@@ -1,5 +1,22 @@
 import { WD } from "./physics.js";
 
+export function resolvePostRoundSwipe(dx, dy, swipeMin = 60, tapSlop = 18) {
+  const horizontal = Math.abs(dx) > Math.abs(dy) * 1.15;
+  if (dx <= -swipeMin && horizontal) return "rematch";
+  if (dx >= swipeMin && horizontal) return "next";
+  if (Math.hypot(dx, dy) <= tapSlop) return "next";
+  return null;
+}
+
+export function resolvePostRoundControls(mode, { keyboard = {}, slider = {}, multi = {}, aimStick = {} } = {}) {
+  if (mode == "keyboard") return { l: !!keyboard.l, r: !!keyboard.r, t: false };
+  if (mode == "slider") return { l: !!slider.l, r: !!slider.r, t: false };
+  if (mode == "multi") return { l: !!multi.l, r: !!multi.r, t: false };
+  if (mode == "stick") return { l: !!aimStick.l, r: !!aimStick.r, t: false };
+  return { l: false, r: false, t: false };
+}
+
+
 const refresh = "Map list changed. Refresh this page to play.";
 const roundCommands = new Set(["s", "map", "next", "take"]);
 const roundEvents = new Set(["s", "took", "result"]);

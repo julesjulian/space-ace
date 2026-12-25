@@ -1,7 +1,7 @@
 import { createJoinAlerts } from "./join-alerts.js";
 import { createNavigation } from "./navigation.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
-import { connectRoom, roomUrl, interpolateShip } from "./multiplayer.js";
+import { connectRoom, roomUrl, interpolateShip, resolvePostRoundSwipe, resolvePostRoundControls } from "./multiplayer.js";
 let W = 800,
   H = 600,
   S = 1,
@@ -556,6 +556,7 @@ function padSync() {
     }
 }
 padEl.addEventListener("pointerdown", (e) => {
+  if (state == "over") return;
   if (!(TOUCH && ctrl === "slider" && !overlay && (state == "play" || state == "over"))) return;
   e.preventDefault();
   try {
@@ -595,6 +596,7 @@ function mSync() {
 for (const key of ["t", "l", "r"]) {
   const el = mZone[key];
   el.addEventListener("pointerdown", (e) => {
+    if (state == "over") return;
     if (!(TOUCH && ctrl === "multi" && !overlay && (state == "play" || state == "over"))) return;
     if (onFSButton(e)) {
       e.preventDefault();
@@ -843,9 +845,9 @@ function swipeEnd(e) {
   const [x, y] = cpos(e),
     dx = x - sw.x0,
     dy = y - sw.y0;
-  if (dx <= -SWIPE_MIN && Math.abs(dx) > Math.abs(dy) * 1.15) rematchMap();
-  else if (dx >= SWIPE_MIN && Math.abs(dx) > Math.abs(dy) * 1.15) advanceMap();
-  else if (Math.hypot(dx, dy) <= TAP_SLOP) advanceMap();
+  const action = resolvePostRoundSwipe(dx, dy, SWIPE_MIN, TAP_SLOP);
+  if (action == "rematch") rematchMap();
+  else if (action == "next") advanceMap();
 }
 cv.addEventListener("pointerdown", (e) => {
   if (onFSButton(e)) return;

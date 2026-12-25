@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createPhysics, WW, HH, WD } from "../public/physics.js";
-import { connectRoom, interpolateShip, roomUrl } from "../public/multiplayer.js";
+import { connectRoom, interpolateShip, roomUrl, resolvePostRoundControls, resolvePostRoundSwipe } from "../public/multiplayer.js";
 
 function world(options = {}) {
   return createPhysics({ mask: new Uint8Array(WW * HH), pads: [], options });
@@ -60,6 +60,29 @@ test("client sends ordered seeds, scopes commands and applies wins without a fra
   assert.deepEqual(events[1].wins, [1, 0]);
   assert.deepEqual(events[2].wins, [1, 0]);
   assert.equal(room.rid, 8);
+});
+
+test("post-round controls preserve rotation, disable thrust, and allow next/rematch gestures in every mode", () => {
+  const cases = [
+    ["keyboard", { keyboard: { l: true, r: false } }],
+    ["stick", { aimStick: { l: false, r: true } }],
+    ["multi", { multi: { l: true, r: false } }],
+    ["slider", { slider: { l: false, r: true } }],
+  ];
+  for (const [mode, inputs] of cases) {
+    const controls = resolvePostRoundControls(mode, inputs);
+    assert.equal(controls.t, false, `${mode}: thrust must remain disabled after over`);
+    assert.equal(controls.l || controls.r, true, `${mode}: held rotation must remain available after over`);
+  }
+
+  assert.equal(resolvePostRoundSwipe(0, 0), "next", "tap advances the next map");
+  assert.equal(resolvePostRoundSwipe(100, 5), "next", "right swipe advances the next map");
+  assert.equal(resolvePostRoundSwipe(-100, 5), "rematch", "left swipe rematches");
+
+  for (const mode of ["keyboard", "stick", "multi", "slider"]) {
+    assert.equal(resolvePostRoundControls(mode, { keyboard: { t: true }, slider: { t: true }, multi: { t: true }, aimStick: { t: true } }).t, false,
+      `${mode}: thrust input cannot survive the post-round state`);
+  }
 });
 
 test("an unknown online map requires a refresh instead of wrapping to a local map", () => {
