@@ -670,6 +670,7 @@ syncControlDOM();
 if (ctrl === "slider") refit();
 function openOverlay() {
   if (state != "play" && state != "over") return;
+  hidePostActions();
   overlay = "main";
   omSel = 0;
   menuArm = 0;
