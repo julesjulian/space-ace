@@ -22,6 +22,7 @@ async function join() {
   });
   await page.addInitScript(() => {
     window.requestAnimationFrame = () => {};
+    localStorage.setItem("sa_country", "DE");
   });
   await page.goto(invite);
   await page.evaluate(async () => {

@@ -17,6 +17,7 @@ async function join(hash = "") {
   // Exercise the actual lobby and worker without changing browser permissions
   // or displaying anything on the developer's desktop.
   await page.addInitScript(() => {
+    localStorage.setItem("sa_country", "DE");
     window.prompts = 0;
     window.permission = "default";
     window.away = false;

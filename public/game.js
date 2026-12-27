@@ -1,3 +1,4 @@
+import { createCountryPicker } from "./country.js";
 import { createJoinAlerts } from "./join-alerts.js";
 import { createLobby } from "./lobby.js";
 import { createNavigation } from "./navigation.js";
@@ -51,8 +52,8 @@ function fit() {
     const a = tg.safeAreaInset || {},
       b = tg.contentSafeAreaInset || {},
       st = document.documentElement.style;
-    st.paddingTop = `max(env(safe-area-inset-top,0px),${(a.top || 0) + (b.top || 0)}px)`;
-    st.paddingBottom = `max(env(safe-area-inset-bottom,0px),${(a.bottom || 0) + (b.bottom || 0)}px)`;
+    st.setProperty("--top", `max(env(safe-area-inset-top,0px),${(a.top || 0) + (b.top || 0)}px)`);
+    st.setProperty("--bottom", `max(env(safe-area-inset-bottom,0px),${(a.bottom || 0) + (b.bottom || 0)}px)`);
   }
   const rs = getComputedStyle(document.documentElement),
     inset = parseFloat(rs.paddingTop) + parseFloat(rs.paddingBottom) || 0,
@@ -296,8 +297,10 @@ if (!/^[a-z0-9]{8,16}$/.test(myPid || "")) {
   myPid = Math.random().toString(36).slice(2, 12).padEnd(10, "0");
   store.set("sa_pid", myPid);
 }
-let myC = store.get("sa_country");
-if (!CC.includes(myC)) {
+let myC = store.get("sa_country"),
+  chosen = CC.includes(myC); // false until this player has picked a country themselves
+if (!chosen) {
+  // Only a stand-in: whoever comes straight back into a room from the bot's message races before they're asked.
   myC = "US";
   for (const l of navigator.languages || [navigator.language || ""]) {
     const m = /[-_]([A-Za-z]{2})\b/.exec(l);
@@ -307,20 +310,37 @@ if (!CC.includes(myC)) {
     }
   }
 }
-for (const [n, c] of CC.map((c) => [cname(c), c]).sort((a, b) => a[0].localeCompare(b[0]))) {
+function setCountry(c) {
+  myC = cs.value = c;
+  chosen = true;
+  store.set("sa_country", c);
+  sendMe();
+  lobby.me();
+}
+// Names to search by besides the English one: the code, the short form (UK) and the name in the browser's languages.
+const alsoNames = (() => {
+  const by = [];
+  for (const [l, style] of [["en", "short"], ...(navigator.languages || []).map((l) => [l, "long"])])
+    try {
+      by.push(new Intl.DisplayNames([l], { type: "region", style }));
+    } catch (e) {}
+  return (c) => [c, ...(c == "US" ? ["USA"] : []), ...by.map((d) => d.of(c))];
+})();
+const countries = CC.map((code) => ({ code, name: cname(code), also: alsoNames(code) })).sort((a, b) => a.name.localeCompare(b.name));
+for (const { code, name } of countries) {
   const o = document.createElement("option");
-  o.value = c;
-  o.textContent = n;
+  o.value = code;
+  o.textContent = name;
   cs.appendChild(o);
 }
 cs.value = myC;
 cs.addEventListener("change", () => {
-  myC = cs.value;
-  store.set("sa_country", myC);
-  sendMe();
-  lobby.me();
+  setCountry(cs.value);
   cs.blur();
 });
+// Until you've picked a country, the menu and an invite's join screen ask for it first. A race is never interrupted.
+const picker = createCountryPicker(document.getElementById("country"), { countries, touch: TOUCH, onPick: setCountry }),
+  picking = () => !chosen && (state == "menu" || state == "join");
 const times = createTimes({ pid: myPid, country: () => myC });
 const record = createRecord(store);
 const CTRLS = ["stick", "slider", "multi"],
@@ -420,6 +440,7 @@ function updateMenuScene() {
   menuCam = menuMod(menuCam + 0.72, 2016);
 }
 addEventListener("keydown", (e) => {
+  if (picking()) return picker.focus(); // so that typing searches, wherever you clicked before
   if (overlay) {
     if (e.code == "KeyP" || e.code == "KeyM") {
       e.preventDefault();
@@ -949,6 +970,7 @@ addEventListener("blur", () => {
 });
 addEventListener("contextmenu", (e) => e.preventDefault());
 function click(e) {
+  if (picking()) return;
   if (onFSButton(e)) return; // handled by the click listener
   if (onMenuButton(e)) {
     if (menuArm > performance.now()) openOverlay();
@@ -2085,6 +2107,12 @@ function draw() {
   g.fillStyle = "#000";
   g.fillRect(0, 0, W, H);
   const o = oy();
+  picker.sync(picking(), state == "join" ? "Then join the race in room " + room : "It\u2019s shown next to your times and to your opponents");
+  if (picking()) {
+    menuSceneInit();
+    drawMenuScene();
+    return;
+  }
   if (state == "lobby") {
     txt(rival ? "Online race" : "Play a friend", W / 2, o + 200, 40, "#b79bff");
     if (rival) {
@@ -2337,7 +2365,7 @@ const onlineEl = document.getElementById("online"),
     url: () => lobbyUrl(location.origin, myPid, MAPS),
     me: () => ({ c: myC, n: tgName }),
     // Only while you're free to race: in the menu, or flying alone.
-    free: () => !mp && ["menu", "settings", "play", "over"].includes(state),
+    free: () => !mp && !picking() && ["menu", "settings", "play", "over"].includes(state),
     busy: () => state == "play",
     // At the top of the menu. In flight it's tucked into the corner under the score, beside the minimap.
     place() {

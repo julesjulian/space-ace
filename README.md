@@ -8,6 +8,10 @@ Cloudflare Workers Builds is connected to this repo: every push to `main` builds
 
 Open the game's URL on your phone, tap "Play a friend online", then share the invite link.
 
+## Your country
+
+The first time someone opens the game in a browser, it asks which country they race for before showing the menu. Nothing is preselected. Someone who follows an invite link is asked before the join screen, and the race waits for them. Players from before this question who never picked a country are asked once too. Change it later under **Settings**.
+
 ## Racing whoever is around
 
 When someone else has the game open too, a line at the top names their country with a **Race** button. They get **Accept**, and the race starts for both. Challenges expire after 30 seconds. When nobody else is around, nothing shows.
@@ -74,6 +78,7 @@ With `npm run dev` running, use `npm run test:online` in another terminal to exe
 ## How it works
 
 - `public/index.html` registers the maps in order. `public/game.js` handles input, rendering, and the game loop.
+- `public/country.js` is the list new players pick their country from.
 - `public/physics.js` simulates flight, gravity, collisions, and respawns. `public/navigation.js` places circles and plans the bot's route.
 - `public/multiplayer.js` manages the WebSocket protocol, round IDs, and opponent movement between updates.
 - `public/maps/` holds one file per map. To add a map, give it a unique seed, append its script tag to `index.html`, and append its seed and circle count to `MAPS` in `src/worker.js`. Generated layouts use 13 circles. Run the unit and browser checks after a change.

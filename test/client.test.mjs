@@ -1,4 +1,5 @@
 import test from "node:test";
+import { findCountries } from "../public/country.js";
 import { lobbyLine } from "../public/lobby.js";
 import { createTimes, rankingRows } from "../public/times.js";
 import { createRecord } from "../public/record.js";
@@ -231,4 +232,24 @@ test("wins and losses are kept per map, survive a reload and add up across tabs"
     one.add(13, "bot", true);
     assert.deepEqual(one.on(13).bot, [1, 0]);
   }
+});
+
+test("countries are found by any word, without accents, and by their other names", () => {
+  const list = [
+    { code: "AX", name: "Åland Islands" },
+    { code: "DE", name: "Germany", also: ["DE", "Deutschland"] },
+    { code: "NE", name: "Niger" },
+    { code: "NG", name: "Nigeria" },
+    { code: "GB", name: "United Kingdom", also: ["GB", "UK"] },
+    { code: "US", name: "United States", also: ["US", "USA"] },
+  ];
+  const codes = (q) => findCountries(list, q).map((c) => c.code).join(" ");
+  assert.equal(codes(" "), "AX DE NE NG GB US");
+  assert.equal(codes("aland"), "AX");
+  assert.equal(codes("deutsch"), "DE");
+  assert.equal(codes("niger"), "NE NG");
+  assert.equal(codes("king"), "GB");
+  assert.equal(codes("uk"), "GB");
+  assert.equal(codes("usa"), "US");
+  assert.equal(codes("land"), "", "only from the start of a word");
 });
