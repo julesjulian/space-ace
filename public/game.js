@@ -1548,16 +1548,11 @@ function boom(s) {
       flash: EXP.flashSize,
     });
 }
-// Restore the original wrap camera: follow longitude, but keep latitude clamped to the world edges.
-const camX = (x) => (WRAP ? x - W / 2 : Math.max(0, Math.min(WD - W, x - W / 2))),
-  camY = (y) => (TORUS ? y - H / 2 : Math.max(0, Math.min(WD - H, y - H / 2)));
 function step(s, l, r, t) {
   const event = physics.step(s, l, r, t, state === "play");
   if (event === "crash") {
     boom(s);
     if (s === P1) shake = 16;
-    s.cox = camX(s.x) - s.x;
-    s.coy = camY(s.y) - s.y;
   }
   if (event === "respawn") parts = parts.filter((p) => p.owner !== s);
   if (event !== "flying" && event !== "landed") return;
@@ -2028,12 +2023,18 @@ function draw() {
     return;
   }
   const sj = shake * 0.7;
-  camx = (P1.dead && P1.gx != null ? P1.gx + P1.cox : camX(P1.x)) + (Math.random() - 0.5) * sj;
-  camy = (P1.dead && P1.gy != null ? P1.gy + P1.coy : camY(P1.y)) + (Math.random() - 0.5) * sj;
+  // Keep the ship (or, after a crash, its wreck) at the centre of the screen, even at the edges of the map.
+  camx = (P1.dead && P1.gx != null ? P1.gx : P1.x) - W / 2 + (Math.random() - 0.5) * sj;
+  camy = (P1.dead && P1.gy != null ? P1.gy : P1.y) - H / 2 + (Math.random() - 0.5) * sj;
   g.save();
   g.translate(-camx, -camy);
   g.fillStyle = TORUS ? "#000" : RK;
   g.fillRect(camx, camy, W, H);
+  if (WRAP && !TORUS && camy < 0) {
+    // Past the edge of the map is rock, except beyond the North Pole: open ocean, overlapping the map a little to hide the seam.
+    g.fillStyle = "#000";
+    g.fillRect(camx, camy, W, 2 - camy);
+  }
   g.scale(2, 2);
   const kxs = WRAP ? [-1, 0, 1].filter((k) => camx < (k + 1) * WD && camx + W > k * WD) : [0];
   const kys = TORUS ? [-1, 0, 1].filter((k) => camy < (k + 1) * WD && camy + H > k * WD) : [0];
@@ -2336,4 +2337,4 @@ if (typeof location != "undefined") {
   if (qr) openInvite(qr);
 }
 
-export { changeMap, update, draw, state, P2, need, circ, pads, physics, WP as openPath };
+export { changeMap, update, draw, state, W, H, camx, camy, P1, P2, need, circ, pads, physics, WP as openPath };

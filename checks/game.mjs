@@ -88,6 +88,44 @@ try {
       };
     });
   });
+  // The ship stays at the centre of the screen in every corner of every map, and beyond the North Pole there is only ocean.
+  const camera = await page.evaluate(async () => {
+    const game = await import("/game.js");
+    const g = document.getElementById("c").getContext("2d");
+    const problems = [];
+    MAPS.forEach((map, i) => {
+      game.changeMap(i);
+      const { P1 } = game;
+      for (const x of [30, 2016, 4002])
+        for (const y of [30, 2016, 4002]) {
+          Object.assign(P1, { x, y });
+          game.draw();
+          if (x - game.camx !== game.W / 2 || y - game.camy !== game.H / 2) problems.push(`${NAMES[i]}: off centre at ${x},${y}`);
+        }
+      if (!map[4].wrap) return;
+      const scale = g.canvas.height / game.H;
+      const ocean = (label) => {
+        // Sample the left half between the score and the ship, above the pole.
+        const pole = -game.camy;
+        for (let y = 100; y < pole - 2; y += 5) {
+          const [r, gr, b] = g.getImageData(Math.round(20 * scale), Math.round(y * scale), 1, 1).data;
+          if (r || gr || b) return problems.push(`${NAMES[i]}: land beyond the pole ${label}`);
+        }
+      };
+      for (let x = 0; x < 4032; x += 252) {
+        Object.assign(P1, { x, y: 30, dead: 0 });
+        game.draw();
+        ocean("in flight at x=" + x);
+        Object.assign(P1, { dead: 50, gx: x, gy: -150 }); // a wreck drifting over the pole
+        game.draw();
+        ocean("after a crash at x=" + x);
+        P1.dead = 0;
+      }
+    });
+    return problems;
+  });
+  assert.deepEqual(camera, []);
+  console.log("Checked that the ship stays centred at the map edges and that the North Pole is open ocean.");
   assert.ok(races.length > 0);
   for (const race of races) {
     assert.equal(race.circles, race.expected, race.name);
