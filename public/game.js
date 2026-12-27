@@ -367,6 +367,7 @@ let msel = 0,
   WRAP = false,
   WE = null,
   TILE = null,
+  SEAM = null,
   state = "menu",
   overlay = null,
   omSel = 0,
@@ -1161,8 +1162,9 @@ const area = (p) => {
   }
   return a / 2;
 };
-// The wall lines to draw: on a wraparound map, leave out the map's own border (it's open sea on the other side).
-function edgePath(loops) {
+// The wall lines to draw: on a wraparound or tile map, leave out the map's own border (the map goes on beyond it).
+// With seam set, only that border, where open space meets it.
+function edgePath(loops, seam = false) {
   const P = new Path2D();
   for (const l of loops) {
     const n = l.length;
@@ -1172,7 +1174,8 @@ function edgePath(loops) {
         y1 = l[i + 1],
         x2 = l[j],
         y2 = l[j + 1];
-      if ((x1 == x2 && (x1 == 0 || x1 == WW)) || (y1 == y2 && (y1 == 0 || y1 == HH))) continue;
+      const border = (x1 == x2 && (x1 == 0 || x1 == WW)) || (y1 == y2 && (y1 == 0 || y1 == HH));
+      if (border !== seam) continue;
       P.moveTo(x1, y1);
       P.lineTo(x2, y2);
     }
@@ -1212,7 +1215,7 @@ function tileShape(w, a) {
   if (x0 >= 0 && y0 >= 0 && x1 <= WW && y1 <= HH) return;
   TILE.push({ path, w, x0, y0, x1, y1 });
 }
-// Draw the pattern beyond the map's edge, and the seam between the tiles: that's the wall you crash into.
+// Draw the pattern beyond the map's edge, and a faint seam across the tunnels: that's the wall you crash into.
 function drawTiles() {
   const vx = camx / 2,
     vy = camy / 2,
@@ -1243,9 +1246,9 @@ function drawTiles() {
     }
   }
   g.restore();
-  g.strokeStyle = ED;
-  g.lineWidth = 2;
-  g.strokeRect(0, 0, WW, HH);
+  g.strokeStyle = "#444";
+  g.lineWidth = 1;
+  g.stroke(SEAM);
 }
 function newRound(n) {
   hidePostActions();
@@ -1460,7 +1463,8 @@ function newRound(n) {
   // Vectorize the walls, then rebuild the collision mask from those same polygons: what you see is what you hit.
   const LP = trace(levelLedges(fx));
   WP = wallPath(LP);
-  WE = WRAP ? edgePath(LP) : WP;
+  WE = WRAP || TILE ? edgePath(LP) : WP;
+  SEAM = TILE && edgePath(LP, true);
   q.fillStyle = "#000";
   q.fillRect(0, 0, WW, HH);
   q.fillStyle = "#fff";
