@@ -12,6 +12,10 @@ Open the game's URL on your phone, tap "Play a friend online", then share the in
 
 The first time someone opens the game in a browser, it asks which country they race for before showing the menu. Nothing is preselected. Someone who follows an invite link is asked before the join screen, and the race waits for them. Players from before this question who never picked a country are asked once too. Change it later under **Settings**.
 
+## Touch controls
+
+New players start with **Multi-touch**: the left half of the screen thrusts, the right half turns. **Aim stick** and **Slider** are under **Settings**, and under **Change Controls** in the in-game menu. Players from before multi-touch became the default keep what they had.
+
 ## Racing whoever is around
 
 When someone else has the game open too, a line at the top names their country with a **Race** button. They get **Accept**, and the race starts for both. Challenges expire after 30 seconds. When nobody else is around, nothing shows.
