@@ -126,6 +126,41 @@ try {
   });
   assert.deepEqual(camera, []);
   console.log("Checked that the ship stays centred at the map edges and that the North Pole is open ocean.");
+  // On a tile map, the pattern goes on past every edge, but the edge itself is still a wall.
+  await page.setViewportSize({ width: 2400, height: 800 });
+  const tiles = await page.evaluate(async () => {
+    const game = await import("/game.js");
+    const g = document.getElementById("c").getContext("2d");
+    const problems = [];
+    MAPS.forEach((map, i) => {
+      if (!map[4].tile) return;
+      game.changeMap(i);
+      const { P1, physics } = game;
+      for (const [side, x, y] of [["left", 0, 2016], ["right", 4031, 2016], ["top", 2016, 0], ["bottom", 2016, 4031]]) {
+        Object.assign(P1, { x, y });
+        game.draw();
+        const scale = g.canvas.height / game.H;
+        const horizontal = side === "left" || side === "right";
+        const sign = side === "left" || side === "top" ? -1 : 1;
+        // Tunnels and rock both show up in the strip furthest from the map, clear of the score and the minimap.
+        const far = (horizontal ? game.W : game.H) / 2 - 30;
+        let open = 0,
+          rock = 0;
+        for (let k = -200; k <= 200; k += 4) {
+          const px = game.W / 2 + (horizontal ? sign * far : k),
+            py = game.H / 2 + (horizontal ? k : sign * far);
+          const [r, gr, b] = g.getImageData(Math.round(px * scale), Math.round(py * scale), 1, 1).data;
+          if (r + gr + b) rock++;
+          else open++;
+          if (!physics.solid(x + (horizontal ? sign * 2 : k), y + (horizontal ? k : sign * 2))) problems.push(`${NAMES[i]}: ${side} edge is open`);
+        }
+        if (!open || !rock) problems.push(`${NAMES[i]}: pattern stops beyond the ${side} edge`);
+      }
+    });
+    return problems;
+  });
+  assert.deepEqual(tiles, []);
+  console.log("Checked that tile maps carry on beyond their edges.");
   assert.ok(races.length > 0);
   for (const race of races) {
     assert.equal(race.circles, race.expected, race.name);
