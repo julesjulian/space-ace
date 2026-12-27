@@ -1667,21 +1667,9 @@ function step(s, l, r, t) {
       }
 }
 const fmt = (f) => {
-    const s = f / 60;
-    return Math.floor(s / 60) + ":" + (s % 60).toFixed(1).padStart(4, "0");
-  },
-  best = () => +store.get("sa_best_" + NAMES[map]) || 0;
-// Best times are saved under the map's name. Older versions saved them under its position in the list: move those over once.
-if (!store.get("sa_best_byname")) {
-  NAMES.forEach((n, i) => {
-    const v = store.get("sa_best_" + i);
-    if (v && !store.get("sa_best_" + n)) store.set("sa_best_" + n, v);
-    try {
-      localStorage.removeItem("sa_best_" + i);
-    } catch (e) {}
-  });
-  store.set("sa_best_byname", "1");
-}
+  const s = f / 60;
+  return Math.floor(s / 60) + ":" + (s % 60).toFixed(1).padStart(4, "0");
+};
 function update() {
   if (overlay && mode != "online") return;
   if (shake > 0) shake--;
@@ -1783,14 +1771,8 @@ function update() {
   if (!live) return;
   if (mode == "time") {
     if (P1.n >= circ.length) {
-      const b = best();
-      let extra;
-      if (!b || tm < b) {
-        store.set("sa_best_" + NAMES[map], tm);
-        extra = b ? "New best time!" : "Best time saved";
-      } else extra = "Your best: " + fmt(b);
       times.submit(MAPS[map][4].seed, tm);
-      endRound(`All ${circ.length} in ${fmt(tm)}`, extra);
+      endRound(`All ${circ.length} in ${fmt(tm)}`);
     }
   } else if (mode == "bot" && (P1.n >= need || P2.n >= need)) {
     if (P1.n > P2.n) {
@@ -2295,10 +2277,9 @@ function draw() {
   g.fillRect(mx + P1.x * k - 2.5, my + P1.y * k - 2.5, 5, 5);
   if (mode == "time") {
     const me = cname(myC);
-    const b = best();
     txt(`${me} ○ ${P1.n}/${circ.length}`, 12, 30, 24, P1.col, "left");
     txt(`⏱ ${fmt(tm)}`, 12, 60, 24, "#ffdc3c", "left");
-    txt(`${b ? "best " + fmt(b) + " · " : ""}${NAMES[map]}`, 12, 86, 16, "#8f93c8", "left");
+    txt(NAMES[map], 12, 86, 16, "#8f93c8", "left");
     const top = times.data?.top[0];
     if (top && state != "over") txt(`highscore ${fmt(top.f)} · ${cname(top.c)}`, 12, 108, 16, "#8f93c8", "left");
   } else {

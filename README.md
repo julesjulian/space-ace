@@ -16,7 +16,7 @@ You're visible while you're in the menu or flying alone, not in an online room, 
 
 ## Highscores
 
-Every time trial you finish goes into the highscores, so one player can hold all five places, and the map's five best times appear above your result a moment after you finish. While you fly, the time to beat is shown under the score. Everyone sees only the country and the time. There are no accounts: each browser has a random ID, which marks your own runs for you and is never shown to anyone else.
+Every time trial you finish goes into the highscores, so one player can hold all five places, and the map's five best times appear above your result a moment after you finish. While you fly, the map's highscore is shown under the score as the time to beat, if it has one. Everyone sees only the country and the time. There are no accounts: each browser has a random ID, which marks your own runs for you and is never shown to anyone else.
 
 Times come from the player's device, so they can be faked. The Worker refuses anything under 6 seconds and more than 10 submissions a minute from one address. To remove a fake, open [Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/) in the Cloudflare dashboard for the `Ranking` object named `global` and delete its row from `runs` (`map` is the map's seed, `frames` is the time in 1/60 s).
 
