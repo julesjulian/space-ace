@@ -128,6 +128,8 @@ try {
   console.log("Checked that the ship stays centred at the map edges and that the North Pole is open ocean.");
   // On a tile map, the pattern goes on past every edge, but the edge itself is still a wall.
   await page.setViewportSize({ width: 2400, height: 800 });
+  // The game hears about the new size a moment later.
+  await page.waitForFunction(() => document.getElementById("c").style.width === "2400px", null, { polling: 20, timeout: 5000 });
   const tiles = await page.evaluate(async () => {
     const game = await import("/game.js");
     const g = document.getElementById("c").getContext("2d");
