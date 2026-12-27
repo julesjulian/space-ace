@@ -144,16 +144,19 @@ try {
         const scale = g.canvas.height / game.H;
         const horizontal = side === "left" || side === "right";
         const sign = side === "left" || side === "top" ? -1 : 1;
-        // Tunnels and rock both show up in the strip furthest from the map, clear of the score and the minimap.
+        // Tunnels and rock both show up beyond the edge, clear of the score and the minimap. Look at several strips,
+        // from the furthest inwards, because a single one can fall entirely inside one of the big stars.
         const far = (horizontal ? game.W : game.H) / 2 - 30;
         let open = 0,
           rock = 0;
         for (let k = -200; k <= 200; k += 4) {
-          const px = game.W / 2 + (horizontal ? sign * far : k),
-            py = game.H / 2 + (horizontal ? k : sign * far);
-          const [r, gr, b] = g.getImageData(Math.round(px * scale), Math.round(py * scale), 1, 1).data;
-          if (r + gr + b) rock++;
-          else open++;
+          for (let d = far; d > Math.max(60, far - 600); d -= 60) {
+            const px = game.W / 2 + (horizontal ? sign * d : k),
+              py = game.H / 2 + (horizontal ? k : sign * d);
+            const [r, gr, b] = g.getImageData(Math.round(px * scale), Math.round(py * scale), 1, 1).data;
+            if (r + gr + b) rock++;
+            else open++;
+          }
           if (!physics.solid(x + (horizontal ? sign * 2 : k), y + (horizontal ? k : sign * 2))) problems.push(`${NAMES[i]}: ${side} edge is open`);
         }
         if (!open || !rock) problems.push(`${NAMES[i]}: pattern stops beyond the ${side} edge`);
