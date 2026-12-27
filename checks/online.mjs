@@ -70,7 +70,12 @@ try {
     game.update();
   });
   for (const { page } of players) await waitForState(page, "over");
-  await Promise.all(players.map(({ page }) => page.keyboard.press("r")));
+  // Rematch and Next Map can be chosen once the result has been up for three seconds.
+  await host.page.waitForTimeout(3100);
+  for (const { page } of players) {
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Enter");
+  }
   for (const { page, messages } of players) {
     await waitForState(page, "play");
     await page.evaluate(() => game.draw());

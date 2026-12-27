@@ -8,6 +8,12 @@ Cloudflare Workers Builds is connected to this repo: every push to `main` builds
 
 Open the game's URL on your phone, tap "Play a friend online", then share the invite link.
 
+## Racing whoever is around
+
+When someone else has the game open too, a line at the top names their country with a **Race** button. They get **Accept**, and the race starts for both. Challenges expire after 30 seconds. When nobody else is around, nothing shows.
+
+You're visible while you're in the menu or flying alone, not in an online room, on an invite screen or in a hidden tab. Others see only your country and, in Telegram, your first name. Dismissing someone hides them until you reload the page. **Settings → Show when others are online** turns the line off and hides you.
+
 ## Browser notifications
 
 While waiting alone in an online room, choose **Notify me when my friend joins** and allow notifications. Switch tabs or apps and keep the lobby open. When your friend joins, click the alert to return to the game. Choose **Turn off** in a waiting lobby to disable alerts for that browser profile.
@@ -51,7 +57,7 @@ For the gameplay checks, install Chromium once after `npm ci`, then run the brow
 
 The suite loads the local game files, advances the simulation without waiting for real time, and checks that the bot can finish every map against an idle player.
 
-With `npm run dev` running, use `npm run test:online` in another terminal to exercise joining, scoring, rematching, disconnecting, and browser notifications with isolated Chromium profiles. The tests mock notification permission and display. Set `WRANGLER_PORT` if you use a port other than 8787.
+With `npm run dev` running, use `npm run test:online` in another terminal to exercise joining, scoring, rematching, disconnecting, challenges between strangers, and browser notifications with isolated Chromium profiles. The tests mock notification permission and display. Set `WRANGLER_PORT` if you use a port other than 8787.
 
 ## How it works
 
@@ -60,4 +66,5 @@ With `npm run dev` running, use `npm run test:online` in another terminal to exe
 - `public/multiplayer.js` manages the WebSocket protocol, round IDs, and opponent movement between updates.
 - `public/maps/` holds one file per map. To add a map, give it a unique seed, append its script tag to `index.html`, and append its seed and circle count to `MAPS` in `src/worker.js`. Generated layouts use 13 circles. Run the unit and browser checks after a change.
 - `src/worker.js` runs one Durable Object per invite code. It checks the ordered map seeds before admitting a player, relays ship positions, awards circles, and tracks wins for the current pair. Each round has its own ID so delayed messages cannot affect the next race.
+- One `Lobby` Durable Object, also in `src/worker.js`, knows who is free to race and passes challenges between them. An accepted challenge sends both players to a `Room` with a new code. It never shares player IDs, since those reclaim seats in a room. It keeps everything on the sockets and uses no timers, so it can hibernate and stay within the free plan. `public/lobby.js` is the page's side of it.
 - Telegram notifications use the same Durable Object binding with a separate object per verified Telegram user to enforce the one-minute cooldown across rooms.

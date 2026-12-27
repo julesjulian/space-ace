@@ -9,6 +9,25 @@ directory = "./public"
 name = "ROOMS"
 class_name = "Room"
 
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "Lobby"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Lobby"]
+
+# Builds of other branches run `wrangler preview`, which needs this block. Each preview gets its own rooms and lobby.
+[previews]
+
+[[previews.durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[previews.durable_objects.bindings]]
+name = "LOBBY"
+class_name = "Lobby"
