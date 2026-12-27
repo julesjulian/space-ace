@@ -366,6 +366,7 @@ let physics,
 let msel = 0,
   WRAP = false,
   WE = null,
+  TILE = null,
   state = "menu",
   overlay = null,
   omSel = 0,
@@ -1187,6 +1188,65 @@ function wallPath(loops) {
   }
   return P;
 }
+// A map with fx.tile is one tile of an endless pattern. Keep its strokes and shapes that reach past the map's edge,
+// so the pattern can be drawn on beyond it.
+function tileShape(w, a) {
+  const path = new Path2D();
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (let i = 0; i < a.length; i += 2) {
+    path[i ? "lineTo" : "moveTo"](a[i], a[i + 1]);
+    x0 = Math.min(x0, a[i]);
+    x1 = Math.max(x1, a[i]);
+    y0 = Math.min(y0, a[i + 1]);
+    y1 = Math.max(y1, a[i + 1]);
+  }
+  if (!w) path.closePath();
+  const m = w + 1; // room for the line's width and its corners
+  x0 -= m;
+  y0 -= m;
+  x1 += m;
+  y1 += m;
+  if (x0 >= 0 && y0 >= 0 && x1 <= WW && y1 <= HH) return;
+  TILE.push({ path, w, x0, y0, x1, y1 });
+}
+// Draw the pattern beyond the map's edge, and the seam between the tiles: that's the wall you crash into.
+function drawTiles() {
+  const vx = camx / 2,
+    vy = camy / 2,
+    vX = vx + W / 2,
+    vY = vy + H / 2;
+  if (vx >= 0 && vy >= 0 && vX <= WW && vY <= HH) return;
+  const near = TILE.filter((t) => t.x0 < vX && t.x1 > vx && t.y0 < vY && t.y1 > vy);
+  g.save();
+  const out = new Path2D();
+  out.rect(vx - 1, vy - 1, vX - vx + 2, vY - vy + 2);
+  out.rect(0, 0, WW, HH);
+  g.clip(out, "evenodd");
+  g.lineCap = "square";
+  g.lineJoin = "miter";
+  g.miterLimit = 2;
+  // First everything slightly too big in the wall colour, then slightly too small in black: only the outline is left.
+  for (const [col, d] of [
+    [ED, 0.75],
+    ["#000", -0.75],
+  ]) {
+    g.strokeStyle = g.fillStyle = col;
+    for (const t of near) {
+      if (!t.w) g.fill(t.path);
+      if (t.w || d > 0) {
+        g.lineWidth = t.w + d;
+        g.stroke(t.path);
+      }
+    }
+  }
+  g.restore();
+  g.strokeStyle = ED;
+  g.lineWidth = 2;
+  g.strokeRect(0, 0, WW, HH);
+}
 function newRound(n) {
   hidePostActions();
   map = n;
@@ -1201,6 +1261,7 @@ function newRound(n) {
     sat = m[1],
     r = rng(m[4].seed),
     seeds = []; // each map's own fixed seed, so its random details never depend on where it sits in MAPS
+  TILE = m[4].tile ? [] : null;
   const mc = document.createElement("canvas");
   mc.width = WW;
   mc.height = HH;
@@ -1232,6 +1293,7 @@ function newRound(n) {
       q.moveTo(a[0], a[1]);
       for (let i = 2; i < a.length; i += 2) q.lineTo(a[i], a[i + 1]);
       q.stroke();
+      if (TILE) tileShape(w, a);
       for (let i = 0; i < a.length; i += 2) seeds.push([a[i], a[i + 1]]);
     },
     C = (rr, x, y) => {
@@ -1268,6 +1330,7 @@ function newRound(n) {
       q.moveTo(a[0], a[1]);
       for (let i = 2; i < a.length; i += 2) q.lineTo(a[i], a[i + 1]);
       q.fill();
+      if (TILE && c) tileShape(0, a);
     },
     O = (c, rr, x, y) =>
       Q(
@@ -2055,6 +2118,7 @@ function draw() {
       drawPads(g, 1.25);
       if (off) g.restore();
     }
+  if (TILE) drawTiles();
   g.restore();
   g.strokeStyle = "#fff";
   g.lineWidth = 1.5;
