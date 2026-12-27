@@ -70,6 +70,10 @@ try {
     game.update();
   });
   for (const { page } of players) await waitForState(page, "over");
+  // The race counts once for each player, as a win for one and a loss for the other.
+  for (const [{ page }, humans] of [[host, [1, 0]], [guest, [0, 1]]]) {
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("sa_record"))), { bot: [0, 0], humans });
+  }
   // Rematch and Next Map can be chosen once the result has been up for three seconds.
   await host.page.waitForTimeout(3100);
   for (const { page } of players) {

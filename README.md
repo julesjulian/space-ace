@@ -22,6 +22,10 @@ Times come from the player's device, so they can be faked. The Worker refuses an
 
 If you change a map's layout, old times on it stay in the highscores. Delete that map's rows if they're no longer fair.
 
+## Wins and losses
+
+A moment after a race, a box above the result shows how many you've won and lost on all maps, against the bot and against humans. The counts live in the browser, next to the player ID, so they don't follow you to another device and clearing the site's data resets them. A race that someone leaves before the end doesn't count for either player.
+
 ## Browser notifications
 
 While waiting alone in an online room, choose **Notify me when my friend joins** and allow notifications. Switch tabs or apps and keep the lobby open. When your friend joins, click the alert to return to the game. Choose **Turn off** in a waiting lobby to disable alerts for that browser profile.

@@ -4,6 +4,7 @@ import { createNavigation } from "./navigation.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
 import { connectRoom, roomUrl, lobbyUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
 import { createTimes, rankingRows } from "./times.js";
+import { createRecord } from "./record.js";
 let W = 800,
   H = 600,
   S = 1,
@@ -321,6 +322,7 @@ cs.addEventListener("change", () => {
   cs.blur();
 });
 const times = createTimes({ pid: myPid, country: () => myC });
+const record = createRecord(store);
 const CTRLS = ["stick", "slider", "multi"],
   CTRL_NAMES = { stick: "Aim stick", slider: "Slider", multi: "Multi-touch" };
 let ctrl = store.get("sa_controls");
@@ -1772,9 +1774,11 @@ function update() {
   } else if (mode == "bot" && (P1.n >= need || P2.n >= need)) {
     if (P1.n > P2.n) {
       wins[0]++;
+      record.add("bot", true);
       endRound("You Win!");
     } else if (P1.n < P2.n) {
       wins[1]++;
+      record.add("bot", false);
       endRound("You Lose");
     } else endRound("Draw");
   }
@@ -1820,14 +1824,12 @@ function txt(t, x, y, sz, col, al) {
   g.textAlign = al || "center";
   g.fillText(t, x, y);
 }
-// The map's best times worldwide, in a box above the result once a time trial is over.
-function drawHighscores() {
-  const rows = rankingRows(times.data);
-  if (!rows.length) return;
-  const bottom = H / 2 - 62, // clear of the result
-    row = Math.min(34, (bottom - 64) / rows.length), // closer together on a phone on its side
+// A titled box above the result, with room for this many rows under a heading of the given height. Returns where it is.
+function resultBox(title, rows, heading = 0) {
+  const bottom = H / 2 - 62 - (mode == "time" ? 0 : 10), // clear of the result, which is larger after a race
+    row = Math.min(34, (bottom - 64 - heading) / rows), // closer together on a phone on its side
     w = Math.min(W - 40, 480),
-    h = 56 + rows.length * row,
+    h = 56 + heading + rows * row,
     x = (W - w) / 2,
     y = bottom - h;
   g.fillStyle = "rgba(11,11,20,.88)";
@@ -1837,7 +1839,35 @@ function drawHighscores() {
   g.roundRect(x, y, w, h, 16);
   g.fill();
   g.stroke();
-  txt("Highscores", W / 2, y + 35, 28, "#b9bdff");
+  txt(title, W / 2, y + 35, 28, "#b9bdff");
+  return { x, y, w, row };
+}
+// Your wins and losses so far on all maps, under the name of the one you've just raced on. The result gets a moment on
+// its own first. The line that the race counted towards is yellow.
+function drawRecord() {
+  if (performance.now() - overAt < 1500) return;
+  const { x, y, w, row } = resultBox(NAMES[map], 2, 20),
+    won = x + w - 112,
+    lost = x + w - 20;
+  txt("all your races", x + 20, y + 60, 18, "#8f93c8", "left");
+  txt("won", won, y + 60, 18, "#8f93c8", "right");
+  txt("lost", lost, y + 60, 18, "#8f93c8", "right");
+  [["Against the bot", "bot"], ["Against humans", "humans"]].forEach(([label, foe], i) => {
+    const ry = y + 65 + (i + 0.7) * row,
+      col = (foe == "bot") == (mode == "bot") ? "#ffdc3c" : "#cfd2ff",
+      [a, b] = record.data[foe];
+    txt(b, lost, ry, 25, col, "right");
+    txt(a, won, ry, 25, col, "right");
+    const room = won - g.measureText(a).width - x - 34;
+    g.textAlign = "left";
+    g.fillText(label, x + 20, ry, room);
+  });
+}
+// The map's best times worldwide, in a box above the result once a time trial is over.
+function drawHighscores() {
+  const rows = rankingRows(times.data);
+  if (!rows.length) return;
+  const { x, y, w, row } = resultBox("Highscores", rows.length);
   rows.forEach(({ rank, c, f, you, now }, i) => {
     const ry = y + 45 + (i + 0.7) * row,
       col = now ? "#ffdc3c" : you ? "#7dff9a" : "#cfd2ff", // the run you've just flown, your others, everyone else's
@@ -2264,7 +2294,7 @@ function draw() {
     txt(`wins ${wins[0]}–${wins[1]} · ${NAMES[map]}`, 12, 86, 16, "#8f93c8", "left");
   }
   if (state == "over") {
-    if (mode == "time" && !overlay) drawHighscores();
+    if (!overlay) mode == "time" ? drawHighscores() : drawRecord();
     txt(msg, W / 2, H / 2 - 14, mode == "time" ? 44 : 56, "#7dff9a");
     if (msg2) txt(msg2, W / 2, H / 2 + 24, 22, "#ffdc3c");
     const countdown = postActionsReady() ? null : Math.max(1, Math.ceil((3000 - (performance.now() - overAt)) / 1000));
@@ -2431,6 +2461,7 @@ function net(m) {
     }
   } else if (m.t == "result") {
     wins = m.wins;
+    record.add("humans", m.winner === mp.slot);
     endRound(m.winner === mp.slot ? "You Win!" : "You Lose");
   } else if (m.t == "go") {
     joinAlerts?.clear();

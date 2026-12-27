@@ -1,6 +1,7 @@
 import test from "node:test";
 import { lobbyLine } from "../public/lobby.js";
 import { createTimes, rankingRows } from "../public/times.js";
+import { createRecord } from "../public/record.js";
 import assert from "node:assert/strict";
 import { createPhysics, WW, HH, WD } from "../public/physics.js";
 import { connectRoom, interpolateShip, roomUrl, resolvePostRoundControls, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "../public/multiplayer.js";
@@ -208,4 +209,20 @@ test("the run you've just flown is marked in the highscores, or added below them
   const rows = rankingRows({ top, rank: 23, c: "DE", f: 2000 });
   assert.equal(rows.length, 6);
   assert.deepEqual(rows[5], { rank: 23, c: "DE", f: 2000, you: true, now: true });
+});
+
+test("wins and losses are kept apart, survive a reload and add up across tabs", () => {
+  const saved = new Map();
+  const store = { get: (k) => saved.get(k) ?? null, set: (k, v) => saved.set(k, v) };
+  const one = createRecord(store), two = createRecord(store);
+  assert.deepEqual(one.data, { bot: [0, 0], humans: [0, 0] });
+  one.add("bot", true);
+  two.add("bot", false);
+  one.add("humans", false);
+  assert.deepEqual(one.data, { bot: [1, 1], humans: [0, 1] });
+  assert.deepEqual(createRecord(store).data, one.data);
+  for (const broken of ["{", "null", '{"bot":[-1,"x"]}']) {
+    saved.set("sa_record", broken);
+    assert.deepEqual(createRecord(store).data, { bot: [0, 0], humans: [0, 0] });
+  }
 });
