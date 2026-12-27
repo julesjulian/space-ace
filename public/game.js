@@ -726,7 +726,7 @@ function forfeit() {
   return true;
 }
 function exitRace() {
-  if (forfeit()) record.add("humans", false); // the room's answer won't reach us any more
+  if (forfeit()) record.add(MAPS[map][4].seed, "humans", false); // the room's answer won't reach us any more
   leave();
 }
 const KEYBINDS = [
@@ -1777,11 +1777,11 @@ function update() {
   } else if (mode == "bot" && (P1.n >= need || P2.n >= need)) {
     if (P1.n > P2.n) {
       wins[0]++;
-      record.add("bot", true);
+      record.add(MAPS[map][4].seed, "bot", true);
       endRound("You Win!");
     } else if (P1.n < P2.n) {
       wins[1]++;
-      record.add("bot", false);
+      record.add(MAPS[map][4].seed, "bot", false);
       endRound("You Lose");
     } else endRound("Draw");
   }
@@ -1845,19 +1845,18 @@ function resultBox(title, rows, heading = 0) {
   txt(title, W / 2, y + 35, 28, "#b9bdff");
   return { x, y, w, row };
 }
-// Your wins and losses so far on all maps, under the name of the one you've just raced on. The line that the race
-// counted towards is yellow.
+// Your wins and losses so far on the map you've just raced on. The line that the race counted towards is yellow.
 function drawRecord() {
   const { x, y, w, row } = resultBox(NAMES[map], 2, 20),
     won = x + w - 112,
-    lost = x + w - 20;
-  txt("all your races", x + 20, y + 60, 18, "#8f93c8", "left");
+    lost = x + w - 20,
+    counts = record.on(MAPS[map][4].seed); // read each frame, but only while the box shows
   txt("won", won, y + 60, 18, "#8f93c8", "right");
   txt("lost", lost, y + 60, 18, "#8f93c8", "right");
   [["Against the bot", "bot"], ["Against humans", "humans"]].forEach(([label, foe], i) => {
     const ry = y + 65 + (i + 0.7) * row,
       col = (foe == "bot") == (mode == "bot") ? "#ffdc3c" : "#cfd2ff",
-      [a, b] = record.data[foe];
+      [a, b] = counts[foe];
     txt(b, lost, ry, 25, col, "right");
     txt(a, won, ry, 25, col, "right");
     const room = won - g.measureText(a).width - x - 34;
@@ -2465,7 +2464,7 @@ function net(m) {
   } else if (m.t == "result") {
     wins = m.wins;
     const won = m.winner === mp.slot;
-    record.add("humans", won);
+    record.add(MAPS[map][4].seed, "humans", won);
     endRound(won ? "You Win!" : "You Lose", won && m.resigned ? RESIGNED : "");
   } else if (m.t == "go") {
     joinAlerts?.clear();

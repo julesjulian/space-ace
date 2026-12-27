@@ -211,18 +211,24 @@ test("the run you've just flown is marked in the highscores, or added below them
   assert.deepEqual(rows[5], { rank: 23, c: "DE", f: 2000, you: true, now: true });
 });
 
-test("wins and losses are kept apart, survive a reload and add up across tabs", () => {
-  const saved = new Map();
+test("wins and losses are kept per map, survive a reload and add up across tabs", () => {
+  const saved = new Map([["sa_record", '{"bot":[7,3],"humans":[1,2]}']]); // totals from before the counts were per map
   const store = { get: (k) => saved.get(k) ?? null, set: (k, v) => saved.set(k, v) };
+  const totals = () => JSON.parse(saved.get("sa_record"));
   const one = createRecord(store), two = createRecord(store);
-  assert.deepEqual(one.data, { bot: [0, 0], humans: [0, 0] });
-  one.add("bot", true);
-  two.add("bot", false);
-  one.add("humans", false);
-  assert.deepEqual(one.data, { bot: [1, 1], humans: [0, 1] });
-  assert.deepEqual(createRecord(store).data, one.data);
-  for (const broken of ["{", "null", '{"bot":[-1,"x"]}']) {
-    saved.set("sa_record", broken);
-    assert.deepEqual(createRecord(store).data, { bot: [0, 0], humans: [0, 0] });
+  const none = { bot: [0, 0], humans: [0, 0] };
+  assert.deepEqual(one.on(13), none);
+  one.add(13, "bot", true);
+  two.add(13, "bot", false);
+  one.add(7932, "humans", false);
+  assert.deepEqual(one.on(13), { bot: [1, 1], humans: [0, 0] });
+  assert.deepEqual(createRecord(store).on(7932), { bot: [0, 0], humans: [0, 1] });
+  assert.deepEqual(one.on(15851), none);
+  assert.deepEqual(totals(), { bot: [8, 4], humans: [1, 3] });
+  for (const broken of ["{", "null", "5", '{"13":{"bot":[-1,"x"]}}']) {
+    saved.set("sa_record_maps", broken);
+    assert.deepEqual(one.on(13), none);
+    one.add(13, "bot", true);
+    assert.deepEqual(one.on(13).bot, [1, 0]);
   }
 });

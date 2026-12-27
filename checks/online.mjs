@@ -171,6 +171,14 @@ try {
   await waitForState(guest.page, "menu");
   await waitForState(host.page, "lobby");
   await records([[3, 1], [1, 3]]);
+  // Each race counted on the map it was flown on, also when it ended by changing the map.
+  for (const [{ page }, genesis, alhambra] of [[host, [2, 1], [1, 0]], [guest, [1, 2], [0, 1]]]) {
+    const maps = await page.evaluate(() => {
+      const saved = JSON.parse(localStorage.getItem("sa_record_maps"));
+      return Object.fromEntries(Object.entries(saved).map(([seed, r]) => [NAMES[MAPS.findIndex((m) => m[4].seed == seed)], r.humans]));
+    });
+    assert.deepEqual(maps, { Genesis: genesis, Alhambra: alhambra });
+  }
   if (process.env.SHOTS) {
     await host.page.evaluate(() => game.draw());
     await host.page.screenshot({ path: `${process.env.SHOTS}/opponent-left.png` });

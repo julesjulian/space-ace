@@ -24,7 +24,7 @@ If you change a map's layout, old times on it stay in the highscores. Delete tha
 
 ## Wins and losses
 
-A moment after a race, a box above the result shows how many you've won and lost on all maps, against the bot and against humans. The counts live in the browser, next to the player ID, so they don't follow you to another device and clearing the site's data resets them. Resigning from the in-game menu counts as a loss for you and a win for your opponent. Leaving through the menu or changing the map during a race against a human counts as resigning once either player has collected a circle. Before that, and when a connection drops, the race counts for neither. Restarting or leaving a race against the bot never counts.
+A moment after a race, a box above the result shows how many you've won and lost on that map, against the bot and against humans. The counts live in the browser, next to the player ID, so they don't follow you to another device and clearing the site's data resets them. Resigning from the in-game menu counts as a loss for you and a win for your opponent. Leaving through the menu or changing the map during a race against a human counts as resigning once either player has collected a circle. Before that, and when a connection drops, the race counts for neither. Restarting or leaving a race against the bot never counts.
 
 ## Browser notifications
 
