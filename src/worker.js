@@ -242,6 +242,146 @@ export class Room extends DurableObject {
   webSocketError(ws) { this.webSocketClose(ws, 1011); }
 }
 
+// One Lobby for everyone, so that people who have the game open can find each other. Being connected means being
+// free to race: a player's page connects while they're in the menu or flying alone, and disconnects when it's hidden
+// or in an online room. Two players who agree to race get a fresh room code each, and the Room takes it from there.
+//
+// Everything about a player lives on their socket, so the object can hibernate between events. No timers: that would
+// keep it awake, and an object that is awake all day uses most of the free plan's daily duration.
+// Other players see only { id, c, n }. The pid stays here, because it is what lets a player reclaim a seat in a Room.
+const ASK_MS = 30000; // how long a challenge stands; public/lobby.js hides it after the same time
+const STALE_MS = 70000; // the page pings every 25 s, so by now the phone has lost its connection
+const LISTED = 10;
+export class Lobby extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    // Cloudflare answers these pings itself, without waking the object.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    ctx.blockConcurrencyWhile(async () => {
+      // Public ids are derived from the pid with a secret salt: the same player keeps the same id when they
+      // reconnect (so dismissing someone lasts), and nobody can work back to the pid.
+      this.salt = await ctx.storage.get("salt");
+      if (!this.salt) {
+        this.salt = crypto.randomUUID();
+        await ctx.storage.put("salt", this.salt);
+      }
+      for (const ws of this.socks()) if (this.att(ws).catalog !== catalog) this.drop(ws, 4001, "refresh required");
+    });
+  }
+  att(w) { try { return w.deserializeAttachment() || {}; } catch { return {}; } }
+  set(w, o) { try { w.serializeAttachment({ ...this.att(w), ...o }); } catch {} }
+  tell(w, o) { try { w.send(j(o)); } catch {} }
+  socks() { return this.ctx.getWebSockets().filter((w) => !this.att(w).gone); }
+  drop(w, code, reason) {
+    this.set(w, { gone: 1 });
+    try { w.close(code, reason); } catch {}
+  }
+  // Everyone who can be challenged: they've said who they are, and their connection is alive.
+  free() {
+    const now = Date.now();
+    return this.socks().filter((w) => {
+      const a = this.att(w), ping = this.ctx.getWebSocketAutoResponseTimestamp(w);
+      return a.c && now - Math.max(a.at, ping ? ping.getTime() : 0) < STALE_MS;
+    });
+  }
+  find(id) { return this.free().find((w) => this.att(w).id === id); }
+  // The player this one has challenged, while the challenge stands.
+  asked(w) { const { ask } = this.att(w); return ask && Date.now() - ask.at < ASK_MS ? ask.to : null; }
+  who(w) { const { id, c, n } = this.att(w); return { id, c, n: n || "" }; }
+  // Tell everyone who else is here.
+  list() {
+    const free = this.free();
+    for (const w of free) this.tell(w, { t: "here", p: free.filter((x) => x !== w).slice(0, LISTED).map((x) => this.who(x)) });
+  }
+  // Withdraw a player's own challenge.
+  unask(w) {
+    const to = this.asked(w);
+    this.set(w, { ask: null });
+    const other = to && this.find(to);
+    if (other) this.tell(other, { t: "off", id: this.att(w).id });
+  }
+  // A player is no longer free: withdraw their challenge, and tell whoever was challenging them.
+  left(w) {
+    const { id } = this.att(w);
+    this.unask(w);
+    for (const x of this.socks()) {
+      if (x === w || this.asked(x) !== id) continue;
+      this.set(x, { ask: null });
+      this.tell(x, { t: "off", id });
+    }
+  }
+  match(a, b) {
+    const room = [...crypto.getRandomValues(new Uint8Array(10))].map((v) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[v % 32]).join("");
+    const pa = this.who(a), pb = this.who(b);
+    for (const w of [a, b]) this.set(w, { ask: null, gone: 1 });
+    this.left(a); this.left(b);
+    this.tell(a, { t: "go", room, c: pb.c, n: pb.n });
+    this.tell(b, { t: "go", room, c: pa.c, n: pa.n });
+    for (const w of [a, b]) this.drop(w, 1000, "matched");
+    this.list();
+  }
+  async fetch(req) {
+    const u = new URL(req.url);
+    const pid = (u.searchParams.get("pid") || "").replace(/[^a-z0-9]/gi, "").slice(0, 16);
+    if (!pid) return new Response("missing player", { status: 400 });
+    const [client, server] = Object.values(new WebSocketPair());
+    if (u.searchParams.get("catalog") !== catalog) {
+      server.accept();
+      server.close(4001, "refresh required");
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    const id = hex(await hmac(this.salt, pid)).slice(0, 16);
+    // One entry per player: a newer tab takes over from an older one.
+    for (const w of this.socks()) {
+      if (this.att(w).id !== id) continue;
+      this.left(w);
+      this.drop(w, 4000, "replaced");
+    }
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ id, catalog, at: Date.now() });
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  webSocketMessage(ws, msg) {
+    if (typeof msg !== "string" || msg.length > 400) return;
+    let m; try { m = JSON.parse(msg); } catch { return; }
+    if (!m || typeof m !== "object") return;
+    const a = this.att(ws);
+    if (a.gone) return;
+    this.set(ws, { at: Date.now() });
+    if (m.t === "me" && typeof m.c === "string" && /^[A-Z]{2}$/.test(m.c)) {
+      this.set(ws, { c: m.c, n: clean(m.n) });
+      this.list();
+      return;
+    }
+    if (!a.c) return;
+    if (m.t === "cancel") return this.unask(ws);
+    if (typeof m.id !== "string" || m.id === a.id) return;
+    const other = this.find(m.id);
+    if (m.t === "ask") {
+      if (this.asked(ws) === m.id) return;
+      this.unask(ws);
+      if (!other) return this.tell(ws, { t: "off", id: m.id });
+      if (this.asked(other) === a.id) return this.match(other, ws); // both asked: that's a yes
+      this.set(ws, { ask: { to: m.id, at: Date.now() } });
+      this.tell(other, { t: "ask", ...this.who(ws) });
+    } else if (m.t === "yes") {
+      if (other && this.asked(other) === a.id) this.match(other, ws);
+      else this.tell(ws, { t: "off", id: m.id });
+    } else if (m.t === "no" && other && this.asked(other) === a.id) {
+      this.set(other, { ask: null });
+      this.tell(other, { t: "off", id: a.id });
+    }
+  }
+  webSocketClose(ws, code) {
+    try { ws.close(code && code < 1005 ? code : 1000, "bye"); } catch {}
+    if (this.att(ws).gone) return;
+    this.set(ws, { gone: 1 });
+    this.left(ws);
+    this.list();
+  }
+  webSocketError(ws) { this.webSocketClose(ws, 1011); }
+}
+
 export default {
   async fetch(req, env) {
     const u = new URL(req.url);
@@ -250,6 +390,10 @@ export default {
       const code = (u.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
       if (!code) return new Response("missing room", { status: 400 });
       return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(req);
+    }
+    if (u.pathname === "/lobby") {
+      if (req.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
+      return env.LOBBY.get(env.LOBBY.idFromName("global")).fetch(req);
     }
     return new Response("Not found", { status: 404 });
   },

@@ -1,4 +1,5 @@
 import test from "node:test";
+import { lobbyLine } from "../public/lobby.js";
 import assert from "node:assert/strict";
 import { createPhysics, WW, HH, WD } from "../public/physics.js";
 import { connectRoom, interpolateShip, roomUrl, resolvePostRoundControls, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "../public/multiplayer.js";
@@ -167,4 +168,14 @@ test("only a waiting player's transition to two peers is a join alert", () => {
   peers(1, false, false);
   peers(2, false, true);
   assert.deepEqual(joins, [false, false, true, false, false, false, true]);
+});
+
+test("the online line is empty when alone and puts a challenge to you first", () => {
+  const cname = (c) => ({ DE: "Germany" })[c];
+  const here = { c: "DE", n: "" }, asker = { c: "DE", n: "Ann" };
+  assert.equal(lobbyLine({}, cname), null);
+  assert.equal(lobbyLine({ here }, cname).text, "Someone from Germany is here");
+  assert.equal(lobbyLine({ here, asking: here }, cname).kind, "wait");
+  assert.equal(lobbyLine({ here, asking: here, asker }, cname).text, "Ann wants to race");
+  assert.equal(lobbyLine({ asker: here }, cname).text, "Germany wants to race");
 });

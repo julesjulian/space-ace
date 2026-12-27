@@ -1,7 +1,8 @@
 import { createJoinAlerts } from "./join-alerts.js";
+import { createLobby, personName } from "./lobby.js";
 import { createNavigation } from "./navigation.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
-import { connectRoom, roomUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
+import { connectRoom, roomUrl, lobbyUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
 let W = 800,
   H = 600,
   S = 1,
@@ -181,6 +182,7 @@ function tgInit() {
       sendMe();
       sendTg();
     }
+    lobby.me();
     if (d.start_param && state == "menu" && !room) openInvite(d.start_param);
     t.onEvent("viewportChanged", refit);
     t.onEvent("fullscreenChanged", refit);
@@ -314,6 +316,7 @@ cs.addEventListener("change", () => {
   myC = cs.value;
   store.set("sa_country", myC);
   sendMe();
+  lobby.me();
   cs.blur();
 });
 const CTRLS = ["stick", "slider", "multi"],
@@ -324,7 +327,7 @@ if (!CTRLS.includes(ctrl)) ctrl = "stick";
 function syncLobbyAndSettings() {
   const on = state == "settings",
     r = cv.getBoundingClientRect(),
-    waiting = !!(joinAlerts && state === "lobby" && mp?.open && mp.n === 1),
+    waiting = !!(joinAlerts && !rival && state === "lobby" && mp?.open && mp.n === 1),
     k = [on, waiting, r.left, r.top, r.width, H].join(",");
   if (k === selKey) return;
   selKey = k;
@@ -492,7 +495,7 @@ addEventListener("keydown", (e) => {
     msel = (msel + (e.code == "ArrowUp" ? 3 : 1)) % 4;
   } // pick a mode, Enter starts it
   if (e.code == "KeyF" && e.target !== cs) toggleFS();
-  if (e.code == "Enter" && e.target !== alertButton) click();
+  if (e.code == "Enter" && e.target !== alertButton && !onlineEl.contains(e.target)) click();
 });
 addEventListener("keyup", (e) => {
   const k = KM[e.code];
@@ -956,7 +959,8 @@ function click(e) {
         return;
       }
     }
-    if (y >= 470 && y < 530) {
+    if (y >= 470 && y < 510) lobby.toggle();
+    else if (y >= 515 && y < 565) {
       state = "menu";
       msel = 3;
     }
@@ -970,8 +974,8 @@ function click(e) {
     else if (mp.open && mp.n >= 2) {
       if (!mp.me) send({ t: "start" });
     } // your friend is here: start the race
-    else if (mp.open) share();
-    else if (mp.closed && !mp.full) startMP(room);
+    else if (mp.open) rival || share();
+    else if (mp.closed && !mp.full) rejoin();
   }
 }
 
@@ -1934,6 +1938,7 @@ function drawMenuScene() {
 }
 function draw() {
   syncLobbyAndSettings();
+  lobby.sync();
   if (state == "over") syncPostActions();
   if (tg) tgSync();
   if (TOUCH && ctrl === "slider") padEl.style.visibility = overlay ? "hidden" : "visible";
@@ -1946,8 +1951,12 @@ function draw() {
   g.fillRect(0, 0, W, H);
   const o = oy();
   if (state == "lobby") {
-    txt("Play a friend", W / 2, o + 200, 40, "#b79bff");
-    if (mp && mp.open && mp.n >= 2) {
+    txt(rival ? "Online race" : "Play a friend", W / 2, o + 200, 40, "#b79bff");
+    if (rival) {
+      // Matched through the lobby: the race starts by itself, so there's no code to share and nothing to tap.
+      txt(mp?.closed ? lmsg : "Waiting for " + (rival.n || "your opponent from " + cname(rival.c)) + "…", W / 2, o + 300, 20, "#cfd2ff");
+      if (mp?.closed && !mp.full) txt("Tap to reconnect", W / 2, o + 370, 22, "#ffdc3c");
+    } else if (mp && mp.open && mp.n >= 2) {
       if (!mp.me) {
         txt((oppN || "Your friend") + " is here!", W / 2, o + 300, 36, "#7dff9a");
         txt("Tap to start the race", W / 2, o + 370, 26, "#ffdc3c");
@@ -1995,8 +2004,9 @@ function draw() {
       txt("Controls", W / 2, o + 342, 15, "#8f93c8");
       KEYBINDS.forEach((s, i) => txt(s, W / 2, o + 375 + i * 23, 15, "#cfd2ff"));
     }
-    txt("Back", W / 2, o + 500, 26, "#cfd2ff");
-    txt("Touching a wall = crash. Land slowly, upright, on yellow pads.", W / 2, o + 560, 16, "#ffdc3c");
+    txt("Show when others are online: " + (lobby.on ? "on" : "off"), W / 2, o + 496, 18, lobby.on ? "#7dff9a" : "#8f93c8");
+    txt("Back", W / 2, o + 548, 26, "#cfd2ff");
+    txt("Touching a wall = crash. Land slowly, upright, on yellow pads.", W / 2, o + 586, 16, "#ffdc3c");
     fsIcon();
     return;
   }
@@ -2176,10 +2186,44 @@ let mp = null,
 const send = (o) => mp?.send(o),
   sendMe = () => send({ t: "me", c: myC, n: tgName }), // country, and first name in Telegram
   sendTg = () => {
-    if (tg && tg.initData) send({ t: "tg", d: tg.initData });
+    if (tg && tg.initData && !rival) send({ t: "tg", d: tg.initData });
   }, // Telegram's signed launch data, so the bot can message you
   baseTitle = document.title;
+// The line that shows up when someone else has the game open, with a button to challenge them.
+const onlineEl = document.getElementById("online"),
+  lobby = createLobby(onlineEl, {
+    store,
+    cname,
+    url: () => lobbyUrl(location.origin, myPid, MAPS),
+    me: () => ({ c: myC, n: tgName }),
+    // Only while you're free to race: in the menu, or flying alone.
+    free: () => !mp && ["menu", "settings", "play", "over"].includes(state),
+    busy: () => state == "play",
+    // Below the score and the minimap on narrow screens, between them on wide ones.
+    place() {
+      const r = cv.getBoundingClientRect(),
+        sc = r.width / W;
+      return [r.left + r.width / 2, r.top + (r.width < 760 && state != "menu" && state != "settings" ? 164 : 8) * sc];
+    },
+    onMatch: (code, who) => startMP(code, false, who),
+  });
+// Your opponent when the lobby matched you, instead of a friend with an invite link. If they aren't in the room
+// within a few seconds, or drop out and stay away, you go back to the menu.
+let rival = null,
+  rivalTimer = 0;
+function awaitRival() {
+  clearTimeout(rivalTimer);
+  rivalTimer = setTimeout(() => {
+    const who = rival;
+    if (!who || !mp?.open || mp.n >= 2) return;
+    leave();
+    lobby.notice(personName(who, cname) + " left");
+  }, 12000);
+}
+const rejoin = () => startMP(room, false, rival);
 function leave() {
+  clearTimeout(rivalTimer);
+  rival = null;
   joinAlerts?.clear();
   mp?.leave();
   mp = null;
@@ -2214,8 +2258,10 @@ function share() {
   }
 }
 // host: you opened a new room. In Telegram, Telegram then asks whether the bot may message you (once).
-function startMP(code, host) {
+// who: the opponent, when the lobby matched you.
+function startMP(code, host, who = null) {
   leave();
+  rival = who;
   room = code;
   mode = "online";
   wins = [0, 0];
@@ -2235,6 +2281,7 @@ function startMP(code, host) {
   mp = connectRoom(ws, MAPS, {
     onOpen() {
       lmsg = "Waiting for your friend…";
+      if (rival) awaitRival();
       sendMe();
       sendTg();
     },
@@ -2252,7 +2299,7 @@ function startMP(code, host) {
 }
 // Back in the app with the connection gone (the phone slept, or Telegram was in the background): reconnect.
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState == "visible" && state == "lobby" && mp && mp.closed && !mp.full) startMP(room);
+  if (document.visibilityState == "visible" && state == "lobby" && mp && mp.closed && !mp.full) rejoin();
 });
 function net(m) {
   const f = (v) => Math.max(-9999, Math.min(9999, +v || 0));
@@ -2260,12 +2307,14 @@ function net(m) {
     if (/^[A-Z]{2}$/.test(m.c)) oppC = m.c;
     oppN = clean(m.n);
   } else if (m.t == "peer") {
-    document.title = m.n >= 2 && !m.me ? "▶ Your friend is here · " + baseTitle : baseTitle;
+    if (rival && !m.me) send({ t: "start" }); // both of you already said yes
+    document.title = !rival && m.n >= 2 && !m.me ? "▶ Your friend is here · " + baseTitle : baseTitle;
     if (m.friendJoined && state === "lobby") joinAlerts?.joined(room);
     if (m.n < 2 || m.me) joinAlerts?.clear();
     if (m.n < 2) {
       oppC = null;
       oppN = "";
+      if (rival) awaitRival();
       if (state != "menu") {
         state = "lobby";
         overlay = null;
@@ -2337,4 +2386,4 @@ if (typeof location != "undefined") {
   if (qr) openInvite(qr);
 }
 
-export { changeMap, update, draw, state, W, H, camx, camy, P1, P2, need, circ, pads, physics, WP as openPath };
+export { changeMap, update, draw, state, mode, W, H, camx, camy, P1, P2, need, circ, pads, physics, WP as openPath };

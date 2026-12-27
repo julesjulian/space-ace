@@ -13,7 +13,8 @@ const testable = source.replace(
   'class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }',
 );
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(testable + "\nexport { MAPS, catalog };").toString("base64")}`;
-const { Room, MAPS, catalog, default: worker } = await import(moduleUrl);
+globalThis.WebSocketRequestResponsePair = class {};
+const { Room, Lobby, MAPS, catalog, default: worker } = await import(moduleUrl);
 
 class FakeSocket {
   constructor(attachment = {}) {
@@ -45,6 +46,8 @@ class FakeCtx {
   blockConcurrencyWhile(fn) { this.loading = fn(); }
   acceptWebSocket(ws) { this.sockets.push(ws); }
   getWebSockets() { return this.sockets; }
+  setWebSocketAutoResponse() {}
+  getWebSocketAutoResponseTimestamp(ws) { return ws.ponged || null; }
 }
 
 async function makeRoom(env = {}) {
@@ -413,4 +416,107 @@ test("Telegram joins wait for verification and share a per-user cooldown across 
   gates.get("tg:42").ctx.data.set("lastNotification", Date.now() - 60000);
   await meet(42, true);
   assert.deepEqual(calls.map(c => c.chat_id), [42, 43, 42]);
+});
+
+async function makeLobby(t) {
+  const connect = mockUpgrades(t);
+  const ctx = new FakeCtx();
+  const lobby = new Lobby(ctx, {});
+  await ctx.loading;
+  const enter = async (pid, c = "DE", n = "") => {
+    const ws = await connect(lobby, pid);
+    send(lobby, ws, { t: "me", c, n });
+    return ws;
+  };
+  return { lobby, ctx, connect, enter };
+}
+const last = (ws, type) => ws.sent.filter((m) => m.t === type).at(-1);
+const idOf = (ws) => ws.attachment.id;
+
+test("the lobby lists only other free players and never reveals a player id", async (t) => {
+  const { lobby, connect, enter } = await makeLobby(t);
+  const a = await enter("aaaaaaaaaa", "DE");
+  assert.deepEqual(last(a, "here").p, []);
+  await connect(lobby, "silent"); // hasn't said who they are yet
+  const b = await enter("bbbbbbbbbb", "FR", "Bea\u202e");
+  assert.deepEqual(last(a, "here").p, [{ id: idOf(b), c: "FR", n: "Bea" }]);
+  assert.deepEqual(last(b, "here").p, [{ id: idOf(a), c: "DE", n: "" }]);
+  assert.doesNotMatch(JSON.stringify([a.sent, b.sent]), /aaaaaaaaaa|bbbbbbbbbb/);
+  lobby.webSocketClose(b, 1001);
+  assert.deepEqual(last(a, "here").p, []);
+});
+
+test("a player keeps their lobby id, and a newer tab replaces the older one", async (t) => {
+  const { lobby, connect, enter } = await makeLobby(t);
+  const old = await enter("same");
+  const next = await enter("same");
+  assert.equal(idOf(old), idOf(next));
+  assert.equal(old.closed[0].code, 4000);
+  assert.equal(lobby.free().length, 1);
+  assert.equal((await connect(lobby, "stale", "1.2")).closed[0].code, 4001);
+});
+
+test("accepting a challenge sends both players, and nobody else, to one new room", async (t) => {
+  const { lobby, enter } = await makeLobby(t);
+  const a = await enter("a", "DE", "Ann"), b = await enter("b", "FR"), c = await enter("c", "IT");
+  send(lobby, b, { t: "yes", id: idOf(a) }); // nobody asked
+  assert.ok(!last(a, "go") && !last(b, "go"));
+  send(lobby, a, { t: "ask", id: idOf(b) });
+  assert.deepEqual(last(b, "ask"), { t: "ask", id: idOf(a), c: "DE", n: "Ann" });
+  send(lobby, c, { t: "yes", id: idOf(a) }); // it wasn't c who was asked
+  assert.ok(!last(a, "go"));
+  send(lobby, c, { t: "ask", id: idOf(b) });
+  send(lobby, b, { t: "yes", id: idOf(a) });
+  const { room } = last(a, "go");
+  assert.match(room, /^[A-Z0-9]{10}$/);
+  assert.deepEqual(last(a, "go"), { t: "go", room, c: "FR", n: "" });
+  assert.deepEqual(last(b, "go"), { t: "go", room, c: "DE", n: "Ann" });
+  assert.ok(!last(c, "go"));
+  assert.equal(last(c, "off").id, idOf(b));
+  assert.deepEqual(last(c, "here").p, []);
+});
+
+test("two players who challenge each other are matched at once", async (t) => {
+  const { lobby, enter } = await makeLobby(t);
+  const a = await enter("a"), b = await enter("b");
+  send(lobby, a, { t: "ask", id: idOf(b) });
+  send(lobby, b, { t: "ask", id: idOf(a) });
+  assert.equal(last(a, "go").room, last(b, "go").room);
+});
+
+test("a challenge ends when declined, cancelled, expired or abandoned", async (t) => {
+  const { lobby, enter } = await makeLobby(t);
+  const a = await enter("a"), b = await enter("b");
+  const ask = () => send(lobby, a, { t: "ask", id: idOf(b) });
+  const cannotAccept = () => {
+    send(lobby, b, { t: "yes", id: idOf(a) });
+    assert.ok(!last(a, "go") && !last(b, "go"));
+  };
+  ask();
+  send(lobby, b, { t: "no", id: idOf(a) });
+  assert.equal(last(a, "off").id, idOf(b));
+  cannotAccept();
+  ask();
+  send(lobby, a, { t: "cancel" });
+  assert.equal(last(b, "off").id, idOf(a));
+  cannotAccept();
+  ask();
+  lobby.set(a, { ask: { to: idOf(b), at: Date.now() - 31000 } });
+  cannotAccept();
+  ask();
+  b.sent = [];
+  lobby.webSocketClose(a, 1001);
+  assert.equal(last(b, "off").id, idOf(a));
+  cannotAccept();
+});
+
+test("a player whose connection died is not listed, while pings keep a quiet one", async (t) => {
+  const { lobby, enter } = await makeLobby(t);
+  const a = await enter("a"), b = await enter("b");
+  lobby.set(b, { at: Date.now() - 80000 });
+  assert.deepEqual(lobby.free(), [a]);
+  send(lobby, a, { t: "ask", id: idOf(b) });
+  assert.equal(last(a, "off").id, idOf(b));
+  b.ponged = new Date();
+  assert.deepEqual(lobby.free(), [a, b]);
 });

@@ -27,13 +27,15 @@ const refresh = "Map list changed. Refresh this page to play.";
 const roundCommands = new Set(["s", "map", "next", "take"]);
 const roundEvents = new Set(["s", "took", "result"]);
 
-export function roomUrl(origin, code, pid, maps) {
-  const url = new URL("/ws", origin);
+function socketUrl(path, origin, params, maps) {
+  const url = new URL(path, origin);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   const catalog = "1." + maps.map((map) => map[4].seed).join(".");
-  url.search = new URLSearchParams({ room: code, pid, catalog });
+  url.search = new URLSearchParams({ ...params, catalog });
   return url;
 }
+export const roomUrl = (origin, code, pid, maps) => socketUrl("/ws", origin, { room: code, pid }, maps);
+export const lobbyUrl = (origin, pid, maps) => socketUrl("/lobby", origin, { pid }, maps);
 
 // The connection owns the slot, round and readiness state. The game handles
 // only events for its current race, with scores ordered as [you, opponent].
