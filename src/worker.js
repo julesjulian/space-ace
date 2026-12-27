@@ -122,6 +122,15 @@ export class Room extends DurableObject {
     this.all({ t: "took", rid: st.rid, i, p: slot });
     if (st.winner != null) this.all({ t: "result", rid: st.rid, winner: slot, wins: st.wins });
   }
+  // Giving up hands the race to the other player, unless it's already decided.
+  resign(slot) {
+    const st = this.st;
+    if (st.winner != null) return;
+    st.winner = 1 - slot;
+    st.wins[st.winner]++;
+    this.save();
+    this.all({ t: "result", rid: st.rid, winner: st.winner, wins: st.wins, resigned: true });
+  }
   // Internal RPC on a dedicated object per verified Telegram user. Invite codes
   // cannot contain a colon, so these objects never host a race.
   async reserveNotification() {
@@ -201,11 +210,13 @@ export class Room extends DurableObject {
     const a = this.att(ws), st = this.st;
     if (a.gone) return;
     const n = (v) => Math.max(-9999, Math.min(9999, +v || 0));
-    if (["s", "take", "next", "map"].includes(m.t) && (!st.live || m.rid !== st.rid)) return;
+    if (["s", "take", "resign", "next", "map"].includes(m.t) && (!st.live || m.rid !== st.rid)) return;
     if (m.t === "s") {
       this.all({ t: "s", rid: st.rid, x: n(m.x), y: n(m.y), vx: n(m.vx), vy: n(m.vy), a: n(m.a), d: m.d ? 1 : 0, th: m.th ? 1 : 0 }, ws);
     } else if (m.t === "take") {
       this.take(a.slot, m.i);
+    } else if (m.t === "resign") {
+      this.resign(a.slot);
     } else if (m.t === "next") {
       this.go(this.nextMap());
     } else if (m.t === "map" && Number.isInteger(m.i) && m.i >= 0 && m.i < MAPS.length) {

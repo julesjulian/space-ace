@@ -704,10 +704,31 @@ function overlayBox() {
     return { x: (W - bw) / 2, y: Math.max(12, (H - bh) / 2), w: bw, h: bh, cols, rows };
   }
   const bw = Math.min(W - 40, 440),
-    bh = overlay == "controls" ? 330 : 310;
+    bh = overlay == "controls" ? 330 : 142 + overlayMainOpts().length * 56;
   return { x: (W - bw) / 2, y: (H - bh) / 2, w: bw, h: bh };
 }
-const overlayMainOpts = () => ["Change Map", "Change Controls", "Exit to Main Menu"];
+// Resign stays in place, greyed out, once the race is decided: that can happen while the menu is open, and the
+// options must not move under your finger.
+const overlayMainOpts = () =>
+  mode == "online"
+    ? ["Change Map", "Change Controls", "Resign", "Exit to Main Menu"]
+    : ["Restart", "Change Map", "Change Controls", "Exit to Main Menu"];
+// Giving up counts as a loss. The room decides, in case the race has just ended.
+function resign() {
+  if (state != "play") return;
+  closeOverlay();
+  send({ t: "resign" });
+}
+// Against a human, leaving or changing the map is giving up too, once either of you has collected a circle.
+function forfeit() {
+  if (!mp?.open || state != "play" || !(P1.n + P2.n)) return false;
+  send({ t: "resign" });
+  return true;
+}
+function exitRace() {
+  if (forfeit()) record.add("humans", false); // the room's answer won't reach us any more
+  leave();
+}
 const KEYBINDS = [
   "Turn: ← → or A / D",
   "Thrust: ↑ / W / Space / Ctrl",
@@ -729,6 +750,7 @@ function ctrlHit(mx, my, L) {
 function changeMap(i) {
   if (!Number.isInteger(i) || i < 0 || i >= MAPS.length) return;
   if (mp) {
+    forfeit();
     send({ t: "map", i });
     closeOverlay();
     return;
@@ -741,13 +763,15 @@ function changeMap(i) {
 function activateOverlay() {
   if (overlay == "main") {
     const act = overlayMainOpts()[omSel];
-    if (act == "Change Map") {
+    if (act == "Restart") changeMap(map);
+    else if (act == "Resign") resign();
+    else if (act == "Change Map") {
       overlay = "maps";
       omSel = 0;
     } else if (act == "Change Controls") {
       overlay = "controls";
       omSel = TOUCH ? Math.max(0, CTRLS.indexOf(ctrl)) : 0;
-    } else leave();
+    } else exitRace();
   } else if (overlay == "controls") {
     if (TOUCH) {
       if (omSel < 3) {
@@ -782,13 +806,8 @@ function overlayClick(mx, my) {
     const opts = overlayMainOpts();
     for (let i = 0; i < opts.length; i++)
       if (my >= b.y + 140 + i * 56 - 34 && my < b.y + 140 + i * 56 + 12) {
-        if (opts[i] == "Change Map") {
-          overlay = "maps";
-          omSel = 0;
-        } else if (opts[i] == "Change Controls") {
-          overlay = "controls";
-          omSel = TOUCH ? Math.max(0, CTRLS.indexOf(ctrl)) : 0;
-        } else leave();
+        omSel = i;
+        activateOverlay();
         return;
       }
   } else if (overlay == "controls") {
@@ -835,7 +854,7 @@ function hidePostActions() {
 }
 function syncPostActions() {
   if (!postActions) return;
-  const active = postRoundActionsActive(state, performance.now() - overAt, 3000);
+  const active = !overlay && postRoundActionsActive(state, performance.now() - overAt, 3000);
   postActions.style.display = active ? "flex" : "none";
   postRematch?.classList.toggle("selected", postAction == "rematch");
   postNext?.classList.toggle("selected", postAction == "next");
@@ -845,6 +864,7 @@ function endRound(text, extra = "") {
   msg = text;
   msg2 = extra;
   overAt = performance.now();
+  cd = 0; // someone may have resigned during the countdown
   postAction = "next";
   clearRoundThrustOnly();
 }
@@ -1842,10 +1862,9 @@ function resultBox(title, rows, heading = 0) {
   txt(title, W / 2, y + 35, 28, "#b9bdff");
   return { x, y, w, row };
 }
-// Your wins and losses so far on all maps, under the name of the one you've just raced on. The result gets a moment on
-// its own first. The line that the race counted towards is yellow.
+// Your wins and losses so far on all maps, under the name of the one you've just raced on. The line that the race
+// counted towards is yellow.
 function drawRecord() {
-  if (performance.now() - overAt < 1500) return;
   const { x, y, w, row } = resultBox(NAMES[map], 2, 20),
     won = x + w - 112,
     lost = x + w - 20;
@@ -1961,7 +1980,7 @@ function drawOverlay() {
     opts.forEach((s, i) => {
       const y = b.y + 140 + i * 56,
         exit = s == "Exit to Main Menu",
-        col = exit ? "#ff8a8a" : omSel === i ? "#7dff9a" : "#cfd2ff";
+        col = s == "Resign" && state != "play" ? "#556" : exit ? "#ff8a8a" : omSel === i ? "#7dff9a" : "#cfd2ff";
       if (omSel === i) frame(y - 36, 52, exit ? "#ff8a8a" : "#7dff9a");
       txt(s, W / 2, y, 26, col);
     });
@@ -2084,6 +2103,7 @@ function draw() {
     if (rival) {
       // Matched through the lobby: the race starts by itself, so there's no code to share and nothing to tap.
       txt(mp?.closed ? lmsg : "Waiting for " + (rival.n || "your opponent from " + cname(rival.c)) + "…", W / 2, o + 300, 20, "#cfd2ff");
+      if (!mp?.closed && lmsg.startsWith(RESIGNED)) txt(lmsg, W / 2, o + 255, 22, "#ffdc3c");
       if (mp?.closed && !mp.full) txt("Tap to reconnect", W / 2, o + 370, 22, "#ffdc3c");
     } else if (mp && mp.open && mp.n >= 2) {
       if (!mp.me) {
@@ -2294,11 +2314,10 @@ function draw() {
     txt(`wins ${wins[0]}–${wins[1]} · ${NAMES[map]}`, 12, 86, 16, "#8f93c8", "left");
   }
   if (state == "over") {
-    if (!overlay) mode == "time" ? drawHighscores() : drawRecord();
+    // In every mode, the result comes first, the table 1.5 s later, and the buttons 1.5 s after that.
+    if (!overlay && performance.now() - overAt >= 1500) mode == "time" ? drawHighscores() : drawRecord();
     txt(msg, W / 2, H / 2 - 14, mode == "time" ? 44 : 56, "#7dff9a");
     if (msg2) txt(msg2, W / 2, H / 2 + 24, 22, "#ffdc3c");
-    const countdown = postActionsReady() ? null : Math.max(1, Math.ceil((3000 - (performance.now() - overAt)) / 1000));
-    txt(postActionsReady() ? "Choose Rematch or Next Map" : `Continue in ${countdown}...`, W / 2, H / 2 + (msg2 ? 60 : 34), 20, "#cfd2ff");
   } else if (P1.dead) txt("Crashed!", W / 2, H / 2 + 90, 44, "#ff8a8a");
   if (cd > 0) {
     txt(Math.ceil(cd / 60), W / 2, H / 2 - 40, 96, "#ffdc3c");
@@ -2316,6 +2335,7 @@ let mp = null,
   oppN = "",
   room = "",
   lmsg = "";
+const RESIGNED = "Your opponent resigned";
 const send = (o) => mp?.send(o),
   sendMe = () => send({ t: "me", c: myC, n: tgName }), // country, and first name in Telegram
   sendTg = () => {
@@ -2452,17 +2472,19 @@ function net(m) {
       oppN = "";
       if (rival) awaitRival();
       if (state != "menu") {
+        // Whoever resigns by leaving takes the result screen with them, so say it here.
+        lmsg = state == "over" && msg2 == RESIGNED ? RESIGNED + ". You win!" : "Waiting for your friend…";
         state = "lobby";
         overlay = null;
         omSel = 0;
         clearInputs();
-        lmsg = "Waiting for your friend…";
       }
     }
   } else if (m.t == "result") {
     wins = m.wins;
-    record.add("humans", m.winner === mp.slot);
-    endRound(m.winner === mp.slot ? "You Win!" : "You Lose");
+    const won = m.winner === mp.slot;
+    record.add("humans", won);
+    endRound(won ? "You Win!" : "You Lose", won && m.resigned ? RESIGNED : "");
   } else if (m.t == "go") {
     joinAlerts?.clear();
     wins = m.wins;

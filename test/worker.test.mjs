@@ -345,6 +345,26 @@ test("only the first rematch wins and late messages cannot affect the next race"
   assert.deepEqual(a.sent.map(m => m.t), ["go", "go"]);
 });
 
+test("resigning gives the other player the win, once, and only while the race is undecided", async () => {
+  const { room, ctx } = await makeRoom();
+  const a = join(ctx, { slot: 0 });
+  const b = join(ctx, { slot: 1 });
+  room.go(2);
+  await send(room, a, { t: "resign", rid: 0 });
+  assert.equal(room.st.winner, null, "a late resignation from an earlier race is ignored");
+  await send(room, a, { t: "resign", rid: 1 });
+  const result = { t: "result", rid: 1, winner: 1, wins: [0, 1], resigned: true };
+  assert.deepEqual(a.sent.at(-1), result);
+  assert.deepEqual(b.sent.at(-1), result);
+  await send(room, b, { t: "resign", rid: 1 });
+  await send(room, b, { t: "take", rid: 1, i: 0 });
+  assert.deepEqual(room.st.wins, [0, 1]);
+  assert.deepEqual([a.sent.length, b.sent.length], [2, 2]);
+  await send(room, a, { t: "next", rid: 1 });
+  assert.equal(room.st.winner, null);
+  assert.deepEqual(a.sent.at(-1).wins, [0, 1]);
+});
+
 test("one authoritative result survives an immediate rematch and reconnect, but not a new opponent", async (t) => {
   const connect = mockUpgrades(t);
   const { room } = await makeRoom();

@@ -52,20 +52,28 @@ try {
   assert.ok(second.rank <= first.rank);
   assert.equal(second.c, "FR");
   assert.ok(!JSON.stringify(second).includes(await bob.evaluate(() => localStorage.getItem("sa_pid"))));
-  await bob.waitForTimeout(300);
+  await bob.waitForTimeout(1700);
   await shot(bob, "ranking-phone");
   // A slower run is added, and doesn't push the faster one down.
   const again = await finish(bob, 1800);
   assert.ok(again.rank > second.rank);
   assert.equal(again.f, 1800);
   await finish(ann, 1400);
-  await ann.waitForTimeout(300);
+  await ann.waitForTimeout(1700);
   await shot(ann, "ranking-wide");
   await ann.evaluate(() => game.changeMap(0));
   await ann.waitForTimeout(500);
   await shot(ann, "world-best");
+  // Restart, the first line of the in-game menu, flies the same map again from zero.
+  await ann.evaluate(() => { for (let i = 0; i < 400; i++) game.update(); game.P1.n = 2; });
+  const before = await ann.evaluate(() => game.circ.length);
+  await ann.keyboard.press("KeyM");
+  await ann.waitForTimeout(100);
+  await shot(ann, "time-menu");
+  await ann.keyboard.press("Enter");
+  assert.deepEqual(await ann.evaluate(() => [game.state, game.P1.n, game.circ.length]), ["play", 0, before]);
   assert.deepEqual(errors, []);
-  console.log("Highscores: submitting, order, own place and privacy passed.");
+  console.log("Highscores: submitting, order, own place, privacy and restart passed.");
 } finally {
   await browser.close();
 }

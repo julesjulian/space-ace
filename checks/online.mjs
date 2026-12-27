@@ -120,10 +120,63 @@ try {
     });
     assert.deepEqual(current, [...spawn, 0]);
   }
+  // The guest resigns from the menu: the host wins, and it counts for both.
+  await guest.page.keyboard.press("KeyM");
+  await guest.page.keyboard.press("ArrowDown");
+  await guest.page.keyboard.press("ArrowDown");
+  await guest.page.keyboard.press("Enter");
+  for (const [{ page }, humans] of [[host, [2, 0]], [guest, [0, 2]]]) {
+    await waitForState(page, "over");
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("sa_record"))), { bot: [0, 0], humans });
+  }
+  if (process.env.SHOTS) {
+    await host.page.waitForTimeout(1600);
+    await host.page.evaluate(() => game.draw());
+    await host.page.screenshot({ path: `${process.env.SHOTS}/opponent-resigned.png` });
+  }
+  // Changing the map or leaving is neutral before the first circle, and resigning after it.
+  const records = async (expected) => {
+    for (const [i, { page }] of players.entries()) {
+      await page.waitForFunction((want) => JSON.stringify(JSON.parse(localStorage.getItem("sa_record")).humans) === want, JSON.stringify(expected[i]), { polling: 50, timeout: 5000 });
+    }
+  };
+  const goes = ({ messages }) => messages.filter((m) => m.t === "go").length;
+  const changeMap = async (player, name) => {
+    const before = players.map(goes);
+    await player.page.evaluate((name) => game.changeMap(NAMES.indexOf(name)), name);
+    for (const [i, player] of players.entries()) {
+      while (goes(player) === before[i]) await player.page.waitForTimeout(50);
+      await waitForState(player.page, "play");
+    }
+  };
+  // The host collects one of Genesis's three circles, and both players see it.
+  const collectOne = async () => {
+    await host.page.evaluate(() => {
+      for (let i = 0; i < 180; i++) game.update();
+      Object.assign(game.circ[0], { x: game.P1.x, y: game.P1.y });
+      game.update();
+    });
+    for (const { page } of players) await page.waitForFunction(() => game.P1.n + game.P2.n === 1, null, { polling: 50, timeout: 5000 });
+  };
+  await changeMap(host, "Genesis");
+  await changeMap(guest, "Genesis");
+  await records([[2, 0], [0, 2]]);
+  await collectOne();
+  await changeMap(host, "Genesis");
+  await records([[2, 1], [1, 2]]);
+  await collectOne();
+  for (const key of ["KeyM", "ArrowUp", "Enter"]) await guest.page.keyboard.press(key);
+  await waitForState(guest.page, "menu");
+  await waitForState(host.page, "lobby");
+  await records([[3, 1], [1, 3]]);
+  if (process.env.SHOTS) {
+    await host.page.evaluate(() => game.draw());
+    await host.page.screenshot({ path: `${process.env.SHOTS}/opponent-left.png` });
+  }
   await guest.page.close();
   await waitForState(host.page, "lobby");
   assert.deepEqual(errors, []);
-  console.log("Two-player race, scoring, rematch and disconnect passed.");
+  console.log("Two-player race, scoring, rematch, resigning and disconnect passed.");
 } finally {
   await browser.close();
 }

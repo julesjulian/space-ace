@@ -166,6 +166,19 @@ try {
   });
   assert.deepEqual(tiles, []);
   console.log("Checked that tile maps carry on beyond their edges.");
+  // Restart, the first line of the menu against the bot, flies the same map again without counting a loss.
+  const restarted = await page.evaluate(async () => {
+    const game = await import("/game.js");
+    const press = (code) => dispatchEvent(new KeyboardEvent("keydown", { code }));
+    const before = localStorage.getItem("sa_record");
+    game.changeMap(0);
+    const circles = game.circ.length;
+    game.P2.n = 3;
+    ["KeyM", "Enter"].forEach(press);
+    return [game.mode, game.state, game.P2.n, game.circ.length === circles, localStorage.getItem("sa_record") === before];
+  });
+  assert.deepEqual(restarted, ["bot", "play", 0, true, true]);
+  console.log("Restarting against the bot starts over and counts for nothing.");
   assert.ok(races.length > 0);
   for (const race of races) {
     assert.equal(race.circles, race.expected, race.name);
