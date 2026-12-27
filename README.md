@@ -24,7 +24,7 @@ Every time trial you finish goes into the highscores, so one player can hold all
 
 Times come from the player's device, so they can be faked. The Worker refuses anything under 6 seconds and more than 10 submissions a minute from one address. To remove a fake, open [Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/) in the Cloudflare dashboard for the `Ranking` object named `global` and delete its row from `runs` (`map` is the map's seed, `frames` is the time in 1/60 s).
 
-If you change a map's layout, old times on it stay in the highscores. Delete that map's rows if they're no longer fair.
+If you change a map's layout, give it a new unique seed, in its file and in `MAPS` in `src/worker.js`. Its highscores and each player's wins and losses on it then start afresh, and tabs still showing the old layout have to reload before they can race online. The old times stay in `runs` under the old seed, where nobody sees them.
 
 ## Wins and losses
 
