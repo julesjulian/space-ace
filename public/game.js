@@ -293,7 +293,6 @@ const alertButton = document.getElementById("join-alerts");
 const joinAlerts = telegramLaunch ? null : createJoinAlerts(alertButton, store);
 // This device's player id: coming back to a room (a reload, or from the bot's message) takes over the old seat.
 let myPid = store.get("sa_pid");
-const newPlayer = !myPid; // first visit in this browser
 if (!/^[a-z0-9]{8,16}$/.test(myPid || "")) {
   myPid = Math.random().toString(36).slice(2, 12).padEnd(10, "0");
   store.set("sa_pid", myPid);
@@ -347,11 +346,7 @@ const record = createRecord(store);
 const CTRLS = ["stick", "slider", "multi"],
   CTRL_NAMES = { stick: "Aim stick", slider: "Slider", multi: "Multi-touch" };
 let ctrl = store.get("sa_controls");
-if (!CTRLS.includes(ctrl)) {
-  // New players start with multi-touch. Players from before that who never chose keep the aim stick they're used to.
-  ctrl = newPlayer ? "multi" : "stick";
-  store.set("sa_controls", ctrl);
-}
+if (!CTRLS.includes(ctrl)) ctrl = "multi";
 // Keep the native notification button and country picker aligned with the canvas.
 function syncLobbyAndSettings() {
   const on = state == "settings",

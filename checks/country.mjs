@@ -27,7 +27,6 @@ const load = (page) =>
   });
 const panel = (page) => page.locator("#country");
 const country = (page) => page.evaluate(() => localStorage.getItem("sa_country"));
-const controls = (page) => page.evaluate(() => localStorage.getItem("sa_controls"));
 const state = (page) => page.evaluate(() => game.state);
 const shot = async (page, name) => {
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
@@ -67,9 +66,10 @@ try {
   await panel(bob).waitFor({ state: "hidden" });
   assert.equal(await country(bob), "AT");
   assert.equal(await state(bob), "menu");
-  // Multi-touch is only the default for new players.
-  assert.equal(await controls(bob), "stick");
   await ann.locator("#online").filter({ hasText: "Austria" }).waitFor();
+  // Multi-touch is the default, also for someone from before who never picked their controls.
+  await bob.keyboard.press("Enter");
+  await bob.locator("#mthrust").waitFor();
 
   // An invite: the question comes first, then the join screen, and the friend sees the right country.
   const room = randomUUID().slice(0, 8).toUpperCase();
@@ -79,7 +79,6 @@ try {
   await cat.getByRole("option", { name: "Albania" }).tap();
   await panel(cat).waitFor({ state: "hidden" });
   assert.equal(await state(cat), "join");
-  assert.equal(await controls(cat), "multi");
   const me = cat.waitForEvent("websocket").then((ws) =>
     ws.waitForEvent("framesent", { predicate: ({ payload }) => String(payload).includes('"me"') }));
   await cat.keyboard.press("Enter");

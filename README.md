@@ -14,7 +14,7 @@ The first time someone opens the game in a browser, it asks which country they r
 
 ## Touch controls
 
-New players start with **Multi-touch**: the left half of the screen thrusts, the right half turns. **Aim stick** and **Slider** are under **Settings**, and under **Change Controls** in the in-game menu. Players from before multi-touch became the default keep what they had.
+The default is **Multi-touch**: the left half of the screen thrusts, the right half turns. **Aim stick** and **Slider** are under **Settings**, and under **Change Controls** in the in-game menu. Whoever picked one keeps it.
 
 ## Racing whoever is around
 
