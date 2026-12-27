@@ -1,7 +1,12 @@
 import { WD } from "./physics.js";
+import { createRingPilot } from "./ring-pilot.js";
 
 // Use the same reachability grid for circle placement and the bot's paths.
 export function createNavigation(physics, fx, p0, r) {
+  if (fx.rings) {
+    const circ = fx.circ.map(([x, y]) => ({ x: x * 2, y: y * 2, t: 0 }));
+    return { circ, bot: createRingPilot(physics, fx.rings, circ) };
+  }
   const { GD, WRAP, TORUS } = physics;
   const AIR = fx.air;
   // A finer grid resolves narrow bends. Keep the original grid for generated circle positions.

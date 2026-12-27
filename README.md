@@ -79,7 +79,7 @@ With `npm run dev` running, use `npm run test:online` in another terminal to exe
 
 - `public/index.html` registers the maps in order. `public/game.js` handles input, rendering, and the game loop.
 - `public/country.js` is the list new players pick their country from.
-- `public/physics.js` simulates flight, gravity, collisions, and respawns. `public/navigation.js` places circles and plans the bot's route.
+- `public/physics.js` simulates flight, gravity, collisions, and respawns. `public/navigation.js` places circles and plans the bot's route. `public/ring-pilot.js` is the bot for accelerator maps (`rings` in the map's options).
 - `public/multiplayer.js` manages the WebSocket protocol, round IDs, and opponent movement between updates.
 - `public/maps/` holds one file per map. To add a map, give it a unique seed, append its script tag to `index.html`, and append its seed and circle count to `MAPS` in `src/worker.js`. Generated layouts use 13 circles. Run the unit and browser checks after a change.
 - `src/worker.js` runs one Durable Object per invite code. It checks the ordered map seeds before admitting a player, relays ship positions, awards circles, and tracks wins for the current pair. Each round has its own ID so delayed messages cannot affect the next race.

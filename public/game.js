@@ -1710,7 +1710,7 @@ function update() {
       p.vy *= p.dr;
     }
     if (p.mx != null) {
-      const [gx, gy] = physics.gravAt(p.x, p.y);
+      const [gx, gy] = physics.gravAt(p.x, p.y, p.mx, p.my);
       p.mx += gx;
       p.my += gy;
       p.x += p.mx;

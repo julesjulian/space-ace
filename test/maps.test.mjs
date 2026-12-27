@@ -39,7 +39,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
   const names = new Set();
   const seeds = new Set();
   const allowedOptions = new Set([
-    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile",
+    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust",
   ]);
 
   for (const { name, map, file } of maps) {
@@ -138,4 +138,42 @@ test("NGC 3982 pulls toward its central black hole with radial gravity", () => {
   assert.ok(horizon > 0);
   assert.ok(galaxy.map[4].torus);
   assert.ok(galaxy.map[4].air);
+});
+
+test("Hadrons pushes ships around the ring, never past its speed of light", async () => {
+  const { createPhysics } = await import("../public/physics.js");
+  const { map } = maps.find((m) => m.name === "Hadrons");
+  const fx = map[4],
+    [x, y, r] = fx.rings.list[0],
+    { c } = fx.rings;
+  const physics = createPhysics({ mask: new Uint8Array(2016 * 2016), pads: [], options: fx });
+  const spot = (deg) => {
+    const a = ((180 + deg) * Math.PI) / 180;
+    return { x: 2 * (x + r * Math.cos(a)), py: 2 * (y + r * Math.sin(a)), air: 1 };
+  };
+  // Holding thrust for half a minute gets close to c but not there.
+  const ship = physics.spawn(spot(0));
+  let speed = 0;
+  for (let i = 0; i < 1800 && !ship.dead; i++) {
+    ship.a = physics.ringAt(ship.x, ship.y).angle + Math.PI * 1.5; // always along the ring, clockwise
+    physics.step(ship, 0, 0, 1);
+    speed = Math.max(speed, Math.hypot(ship.vx, ship.vy));
+  }
+  assert.ok(speed > 0.8 * c && speed < c, `top speed ${speed}`);
+  // The magnets keep a ship in the ring with nobody at the controls.
+  const idle = physics.spawn(spot(0));
+  for (let i = 0; i < 60 * 120; i++) {
+    physics.step(idle, 0, 0, 0);
+    const { ring, off } = physics.ringAt(idle.x, idle.y);
+    assert.ok(ring === fx.rings.list[0] && Math.abs(off) < 60, `drifted ${off} off the centre line`);
+  }
+  // Full thrust against a cavity can't stop a ship at rest from being carried through.
+  const angle = fx.rings.list[0][4][0],
+    slow = physics.spawn(spot(angle)),
+    before = physics.ringAt(slow.x, slow.y).angle;
+  for (let i = 0; i < 60; i++) {
+    slow.a = physics.ringAt(slow.x, slow.y).angle + Math.PI / 2;
+    physics.step(slow, 0, 0, 1);
+  }
+  assert.ok(physics.ringAt(slow.x, slow.y).angle > before);
 });

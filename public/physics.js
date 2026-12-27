@@ -1,7 +1,8 @@
 export const WW = 2016,
   HH = 2016,
   WD = WW * 2;
-const G = 0.03;
+const G = 0.03,
+  CAVITY = Math.cos((7 * Math.PI) / 180); // a cavity reaches 7 degrees to each side
 // The ship as drawn (nose, wing tip, tail notch, wing tip), grown 7% so its line width counts too.
 const HULL = [
     [22, 0],
@@ -27,7 +28,42 @@ export function createPhysics({ mask, pads, options, onThrust }) {
   const GCX = cx * 2,
     GCY = cy * 2,
     GR = horizon * 2;
-  function gravAt(x, y) {
+  // fx.rings: a particle accelerator. list holds [x, y, radius, half width, cavity angles] in mask pixels, first ring on top
+  // where they overlap. Each ring pushes ships clockwise, and its cavities give an extra boost. That's more than a ship's own
+  // thrust, so they're one-way. The boost fades out as the momentum nears full, the push at half of that; beyond, only thrust
+  // helps. It's a vacuum: nothing slows a ship down but its own thrust. Speeds stay below c: forces change the momentum, so a
+  // ship near c gets harder to steer.
+  // Magnets keep the beam in. Bending ones hold a ship on the curve, but only up to a strength (bend): a ship that's too fast
+  // for the curve drifts outwards. Focusing ones calm its sideways swing (damp) and push it back from the walls (focus is the
+  // push at the wall; near the middle it's hardly felt).
+  const RINGS = options.rings,
+    C2 = RINGS ? RINGS.c * RINGS.c : 0,
+    THRUST = options.thrust ?? 0.13,
+    DRAG = RINGS ? 1 : 0.9995;
+  // Which ring is (x,y) in, and where: angle clockwise from its leftmost point, distance outwards from its centre line.
+  function ringAt(x, y, ring) {
+    ring ??= RINGS.list.find(([rx, ry, r, w]) => Math.abs(Math.hypot(x / 2 - rx, y / 2 - ry) - r) < w) || RINGS.list[0];
+    const dx = x - ring[0] * 2,
+      dy = y - ring[1] * 2,
+      r = Math.hypot(dx, dy) || 1;
+    return { ring, ux: dx / r, uy: dy / r, off: r - ring[2] * 2, angle: Math.atan2(-dy, -dx) };
+  }
+  function ringPush(x, y, vx, vy) {
+    const { ring, ux, uy, off, angle } = ringAt(x, y),
+      { push, boost, full, bend, focus, damp } = RINGS,
+      along = uy * -vx + ux * vy,
+      gamma = Math.sqrt(1 + (vx * vx + vy * vy) / C2);
+    const fade = (limit) => Math.max(0, Math.min(1, 2 - (2 * along) / limit)); // all of it up to half the limit
+    let f = push * fade(full / 2);
+    if (ring[4]?.some((deg) => Math.cos(angle - (deg * Math.PI) / 180) > CAVITY))
+      f += boost * fade(full);
+    const side = off / (ring[3] * 2),
+      out = -Math.min(bend, (along * along) / gamma / (off + ring[2] * 2)) - focus * side * (0.25 + 0.75 * side * side) - damp * (vx * ux + vy * uy);
+    return [f * -uy + out * ux, f * ux + out * uy];
+  }
+  // On a rings map, vx and vy are the momentum (the same as the velocity at low speed).
+  function gravAt(x, y, vx = 0, vy = 0) {
+    if (RINGS) return ringPush(x, y, vx, vy);
     if (!GM) return [0, GD * G];
     let dx = GCX - x,
       dy = GCY - y;
@@ -95,7 +131,7 @@ export function createPhysics({ mask, pads, options, onThrust }) {
   function spawn(p, col) {
     const u = GD > 0 ? -Math.PI / 2 : Math.PI / 2;
     if (p.air)
-      return { x: p.x, y: p.py, home: p, pad: p, vx: 0, vy: 0, a: u, dead: 0, n: 0, col, land: 0, fix: 0 };
+      return { x: p.x, y: p.py, home: p, pad: p, vx: 0, vy: 0, a: options.heading ?? u, dead: 0, n: 0, col, land: 0, fix: 0 };
     return {
       x: p.x,
       y: GD > 0 ? p.py - low(u) - 1 : p.py + hi(u) + 1,
@@ -125,7 +161,7 @@ export function createPhysics({ mask, pads, options, onThrust }) {
   function step(s, l, r, t, live = true) {
     if (s.dead) {
       if (!live) return "dead";
-      const [gx, gy] = gravAt(s.gx, s.gy);
+      const [gx, gy] = gravAt(s.gx, s.gy, s.gvx, s.gvy);
       s.gvx += gx;
       s.gvy += gy;
       s.gvx *= 0.9995;
@@ -170,17 +206,27 @@ export function createPhysics({ mask, pads, options, onThrust }) {
       s.vx = s.vy = 0;
       if (!t) return "landed";
     }
+    if (C2) {
+      const gamma = 1 / Math.sqrt(1 - Math.min(0.9999, (s.vx * s.vx + s.vy * s.vy) / C2));
+      s.vx *= gamma;
+      s.vy *= gamma;
+    }
     if (t) {
-      s.vx += Math.cos(s.a) * 0.13;
-      s.vy += Math.sin(s.a) * 0.13;
-      onThrust?.(s, l, r);
+      s.vx += Math.cos(s.a) * THRUST;
+      s.vy += Math.sin(s.a) * THRUST;
+      if (!s.ghost) onThrust?.(s, l, r);
       s.land = 0;
     }
-    const [gx, gy] = gravAt(s.x, s.y);
+    const [gx, gy] = gravAt(s.x, s.y, s.vx, s.vy);
     s.vx += gx;
     s.vy += gy;
-    s.vx *= 0.9995;
-    s.vy *= 0.9995;
+    s.vx *= DRAG;
+    s.vy *= DRAG;
+    if (C2) {
+      const gamma = Math.sqrt(1 + (s.vx * s.vx + s.vy * s.vy) / C2);
+      s.vx /= gamma;
+      s.vy /= gamma;
+    }
     s.x += s.vx;
     s.y += s.vy;
     if (TORUS) {
@@ -221,5 +267,5 @@ export function createPhysics({ mask, pads, options, onThrust }) {
     return "flying";
   }
 
-  return { GD, WRAP, TORUS, spawn, step, solid, gravAt, ghostHorizon };
+  return { GD, WRAP, TORUS, spawn, step, solid, gravAt, ringAt, ghostHorizon };
 }
