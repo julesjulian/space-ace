@@ -707,21 +707,26 @@ function overlayBox() {
     bh = overlay == "controls" ? 330 : 142 + overlayMainOpts().length * 56;
   return { x: (W - bw) / 2, y: (H - bh) / 2, w: bw, h: bh };
 }
-// Resign stays in place, greyed out, once the race is decided: that can happen while the menu is open, and the
+// Until someone has collected a circle, you can withdraw and the race counts for nobody. After that it's resigning.
+const undecided = () => !(P1.n + P2.n);
+// This option stays in place, greyed out, once the race is over: that can happen while the menu is open, and the
 // options must not move under your finger.
 const overlayMainOpts = () =>
   mode == "online"
-    ? ["Change Map", "Change Controls", "Resign", "Exit to Main Menu"]
+    ? ["Change Map", "Change Controls", undecided() ? "Withdraw" : "Resign", "Exit to Main Menu"]
     : ["Restart", "Change Map", "Change Controls", "Exit to Main Menu"];
-// Giving up counts as a loss. The room decides, in case the race has just ended.
-function resign() {
-  if (state != "play") return;
+// The room has the last word: it ignores a withdrawal if a circle has just been collected, and either one if the race
+// has just ended.
+let resignFrom = 0; // a tap meant for Withdraw mustn't resign because the label has only just changed
+function giveUp() {
+  if (state != "play" || performance.now() < resignFrom) return;
+  const t = undecided() ? "withdraw" : "resign";
   closeOverlay();
-  send({ t: "resign" });
+  send({ t });
 }
 // Against a human, leaving or changing the map is giving up too, once either of you has collected a circle.
 function forfeit() {
-  if (!mp?.open || state != "play" || !(P1.n + P2.n)) return false;
+  if (!mp?.open || state != "play" || undecided()) return false;
   send({ t: "resign" });
   return true;
 }
@@ -764,7 +769,7 @@ function activateOverlay() {
   if (overlay == "main") {
     const act = overlayMainOpts()[omSel];
     if (act == "Restart") changeMap(map);
-    else if (act == "Resign") resign();
+    else if (act == "Resign" || act == "Withdraw") giveUp();
     else if (act == "Change Map") {
       overlay = "maps";
       omSel = 0;
@@ -1855,7 +1860,7 @@ function drawRecord() {
   txt("lost", lost, y + 60, 18, "#8f93c8", "right");
   [["Against the bot", "bot"], ["Against humans", "humans"]].forEach(([label, foe], i) => {
     const ry = y + 65 + (i + 0.7) * row,
-      col = (foe == "bot") == (mode == "bot") ? "#ffdc3c" : "#cfd2ff",
+      col = msg != CALLED_OFF && (foe == "bot") == (mode == "bot") ? "#ffdc3c" : "#cfd2ff",
       [a, b] = counts[foe];
     txt(b, lost, ry, 25, col, "right");
     txt(a, won, ry, 25, col, "right");
@@ -1962,7 +1967,7 @@ function drawOverlay() {
     opts.forEach((s, i) => {
       const y = b.y + 140 + i * 56,
         exit = s == "Exit to Main Menu",
-        col = s == "Resign" && state != "play" ? "#556" : exit ? "#ff8a8a" : omSel === i ? "#7dff9a" : "#cfd2ff";
+        col = (s == "Resign" || s == "Withdraw") && state != "play" ? "#556" : exit ? "#ff8a8a" : omSel === i ? "#7dff9a" : "#cfd2ff";
       if (omSel === i) frame(y - 36, 52, exit ? "#ff8a8a" : "#7dff9a");
       txt(s, W / 2, y, 26, col);
     });
@@ -2316,7 +2321,8 @@ let mp = null,
   oppN = "",
   room = "",
   lmsg = "";
-const RESIGNED = "Your opponent resigned";
+const RESIGNED = "Your opponent resigned",
+  CALLED_OFF = "Called Off";
 const send = (o) => mp?.send(o),
   sendMe = () => send({ t: "me", c: myC, n: tgName }), // country, and first name in Telegram
   sendTg = () => {
@@ -2466,6 +2472,8 @@ function net(m) {
     const won = m.winner === mp.slot;
     record.add(MAPS[map][4].seed, "humans", won);
     endRound(won ? "You Win!" : "You Lose", won && m.resigned ? RESIGNED : "");
+  } else if (m.t == "withdrawn") {
+    endRound(CALLED_OFF, m.p === mp.slot ? "You withdrew" : "Your opponent withdrew");
   } else if (m.t == "go") {
     joinAlerts?.clear();
     wins = m.wins;
@@ -2481,6 +2489,7 @@ function net(m) {
     const c = circ && circ[m.i];
     if (c && !c.t) {
       c.t = 1;
+      if (undecided() && overlay == "main") resignFrom = performance.now() + 700;
       const w = m.p == mp.slot ? P1 : P2;
       w.n++;
       pop(c, w.col);

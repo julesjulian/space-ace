@@ -365,6 +365,25 @@ test("resigning gives the other player the win, once, and only while the race is
   assert.deepEqual(a.sent.at(-1).wins, [0, 1]);
 });
 
+test("a race can be withdrawn from until the first circle is taken, and then counts for nobody", async () => {
+  const { room, ctx } = await makeRoom();
+  const a = join(ctx, { slot: 0 });
+  const b = join(ctx, { slot: 1 });
+  room.go(2);
+  await send(room, a, { t: "withdraw", rid: 1 });
+  assert.deepEqual(a.sent.at(-1), { t: "withdrawn", rid: 1, p: 0 });
+  assert.deepEqual(b.sent.at(-1), a.sent.at(-1));
+  for (const t of ["withdraw", "resign", "take"]) await send(room, b, { t, rid: 1, i: 0 });
+  assert.equal(b.sent.length, 2, "a race that has been called off can't be won or lost");
+  assert.deepEqual(room.st.wins, [0, 0]);
+  await send(room, b, { t: "next", rid: 1 });
+  await send(room, b, { t: "take", rid: 2, i: 0 });
+  await send(room, a, { t: "withdraw", rid: 2 });
+  assert.equal(a.sent.at(-1).t, "took", "too late to withdraw");
+  await send(room, a, { t: "resign", rid: 2 });
+  assert.deepEqual(a.sent.at(-1).wins, [0, 1]);
+});
+
 test("one authoritative result survives an immediate rematch and reconnect, but not a new opponent", async (t) => {
   const connect = mockUpgrades(t);
   const { room } = await makeRoom();
