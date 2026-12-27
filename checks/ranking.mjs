@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+
+const origin = "http://127.0.0.1:" + Number(process.env.WRANGLER_PORT || 8787);
+const browser = await chromium.launch();
+const errors = [];
+
+// Each page is another player: a new context has its own localStorage player ID.
+async function open(country, viewport) {
+  const context = await browser.newContext({ viewport, hasTouch: viewport.width < 900 });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/*", (route) =>
+    new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
+  );
+  await page.addInitScript((c) => localStorage.setItem("sa_country", c), country);
+  await page.goto(origin);
+  await page.evaluate(async () => {
+    window.game = await import("/game.js");
+    // The second line of the menu.
+    const c = document.getElementById("c"), r = c.getBoundingClientRect();
+    c.dispatchEvent(new PointerEvent("pointerdown", {
+      clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 + ((380 - 300) * r.height) / game.H, bubbles: true,
+    }));
+  });
+  assert.equal(await page.evaluate(() => game.mode), "time");
+  return page;
+}
+// Fly the first map for a while, then catch everything at once.
+async function finish(page, frames) {
+  const answer = page.waitForResponse((r) => r.url().includes("/times") && r.request().method() === "POST");
+  await page.evaluate((frames) => {
+    game.changeMap(0);
+    for (let i = 0; i < 180 + frames - 1; i++) game.update();
+    game.P1.n = game.circ.length;
+    game.update();
+  }, frames);
+  const response = await answer;
+  assert.equal(response.status(), 200);
+  return response.json();
+}
+const shot = async (page, name) => {
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
+};
+
+try {
+  const ann = await open("DE", { width: 1000, height: 700 });
+  const first = await finish(ann, 1500);
+  assert.equal(first.c, "DE");
+  const bob = await open("FR", { width: 390, height: 750 });
+  const second = await finish(bob, 1200);
+  assert.ok(second.rank <= first.rank);
+  assert.equal(second.c, "FR");
+  assert.ok(!JSON.stringify(second).includes(await bob.evaluate(() => localStorage.getItem("sa_pid"))));
+  await bob.waitForTimeout(300);
+  await shot(bob, "ranking-phone");
+  // A slower run is added, and doesn't push the faster one down.
+  const again = await finish(bob, 1800);
+  assert.ok(again.rank > second.rank);
+  assert.equal(again.f, 1800);
+  await finish(ann, 1400);
+  await ann.waitForTimeout(300);
+  await shot(ann, "ranking-wide");
+  await ann.evaluate(() => game.changeMap(0));
+  await ann.waitForTimeout(500);
+  await shot(ann, "world-best");
+  assert.deepEqual(errors, []);
+  console.log("Highscores: submitting, order, own place and privacy passed.");
+} finally {
+  await browser.close();
+}

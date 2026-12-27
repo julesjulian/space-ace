@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -14,7 +15,7 @@ const testable = source.replace(
 );
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(testable + "\nexport { MAPS, catalog };").toString("base64")}`;
 globalThis.WebSocketRequestResponsePair = class {};
-const { Room, Lobby, MAPS, catalog, default: worker } = await import(moduleUrl);
+const { Room, Lobby, Ranking, MAPS, catalog, default: worker } = await import(moduleUrl);
 
 class FakeSocket {
   constructor(attachment = {}) {
@@ -519,4 +520,54 @@ test("a player whose connection died is not listed, while pings keep a quiet one
   assert.equal(last(a, "off").id, idOf(b));
   b.ponged = new Date();
   assert.deepEqual(lobby.free(), [a, b]);
+});
+
+function makeRanking() {
+  const db = new DatabaseSync(":memory:");
+  const sql = {
+    exec(query, ...values) {
+      const rows = db.prepare(query).all(...values);
+      return { toArray: () => rows.map((row) => ({ ...row })), [Symbol.iterator]: () => rows[Symbol.iterator]() };
+    },
+  };
+  const ranking = new Ranking({ storage: { sql } }, {});
+  const ask = (map, body, ip = "1.1.1.1") => ranking.fetch(new Request("https://x/times?map=" + map, body && {
+    method: "POST", headers: { "CF-Connecting-IP": ip }, body: JSON.stringify(body),
+  }));
+  return { ranking, ask };
+}
+const player = (i) => "player" + String(i).padStart(4, "0");
+
+test("every run counts in the highscores, and only your own are marked", async () => {
+  const { ask } = makeRanking();
+  const send = async (i, c, f, map = 13) => (await ask(map, { pid: player(i), c, f }, "ip" + i)).json();
+  await send(1, "DE", 2000);
+  await send(2, "FR", 1500);
+  const again = await send(1, "DE", 2500);
+  assert.deepEqual(again, { top: [{ c: "FR", f: 1500 }, { c: "DE", f: 2000, you: 1 }, { c: "DE", f: 2500, you: 1, now: 1 }], rank: 3, c: "DE", f: 2500 });
+  assert.equal((await send(3, "IT", 1500)).rank, 2, "an equal time ranks behind the earlier one");
+  assert.deepEqual(await (await ask(13)).json(), { top: [{ c: "FR", f: 1500 }, { c: "IT", f: 1500 }, { c: "DE", f: 2000 }, { c: "DE", f: 2500 }] });
+  assert.deepEqual(await (await ask(7932)).json(), { top: [] });
+});
+
+test("one player can hold all five places, and a slower run is told its rank", async () => {
+  const { ask } = makeRanking();
+  const send = async (i, f) => (await ask(13, { pid: player(i), c: "IT", f }, "ip" + i)).json();
+  for (let i = 0; i < 5; i++) await send(1, 1000 + i);
+  const slow = await send(1, 3000);
+  assert.deepEqual(slow.top.map((t) => t.you), [1, 1, 1, 1, 1]);
+  assert.ok(slow.top.every((t) => !t.now));
+  assert.equal(slow.rank, 6);
+});
+
+test("the ranking refuses impossible times, bad input and floods", async () => {
+  const { ask } = makeRanking();
+  const ok = { pid: player(1), c: "DE", f: 2000 };
+  const bad = [{ f: 6 }, { f: 359 }, { f: 1500.5 }, { f: "2000" }, { f: 1e9 }, { c: "de" }, { c: ["DE"] }, { pid: "x" }, { pid: "x".repeat(300) }];
+  for (const [i, b] of bad.entries()) assert.equal((await ask(13, { ...ok, ...b }, "ip" + i)).status, 400, JSON.stringify(b));
+  assert.equal((await ask(14, ok)).status, 400, "unknown map");
+  assert.deepEqual(await (await ask(13)).json(), { top: [] });
+  for (let i = 0; i < 10; i++) assert.equal((await ask(13, ok)).status, 200);
+  assert.equal((await ask(13, ok)).status, 429);
+  assert.equal((await ask(13, ok, "2.2.2.2")).status, 200);
 });

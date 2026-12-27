@@ -382,6 +382,57 @@ export class Lobby extends DurableObject {
   webSocketError(ws) { this.webSocketClose(ws, 1011); }
 }
 
+// The time trial highscores: one object with every finished run on each map, under the map's seed. As in an arcade,
+// one player can hold all five places.
+// There are no accounts. A player is the random id their browser made up, which marks their own runs for them; it
+// never leaves this object, because it is also what reclaims a seat in a Room. Others see only country and time.
+//
+// Times come from the player's own device, so a determined cheat can make one up. These limits stop the lazy ones.
+const MIN_FRAMES = 360; // 6 s at 60 frames a second: faster than anyone could fly through any map's circles
+const MAX_FRAMES = 60 * 60 * 60; // an hour
+const SENDS_PER_MINUTE = 10; // from one address
+export class Ranking extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS runs (
+      id INTEGER PRIMARY KEY, map INTEGER, player TEXT, country TEXT, frames INTEGER, at INTEGER)`);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS quickest ON runs (map, frames)");
+    this.sends = new Map(); // address → sends in the current minute; forgetting it when the object sleeps is fine
+    this.minute = 0;
+  }
+  tooMany(ip) {
+    const minute = Math.floor(Date.now() / 60000);
+    if (minute !== this.minute) { this.sends.clear(); this.minute = minute; }
+    const n = (this.sends.get(ip) || 0) + 1;
+    this.sends.set(ip, n);
+    return n > SENDS_PER_MINUTE;
+  }
+  // The five fastest runs, with a mark on the asking player's own and on the run they've just flown.
+  // Of two equal times, the earlier one stays ahead.
+  top(map, pid = "", run = 0) {
+    return this.sql.exec("SELECT country, frames, player, id FROM runs WHERE map = ? ORDER BY frames, id LIMIT 5", map).toArray()
+      .map((r) => ({ c: r.country, f: r.frames, ...(r.player === pid && { you: 1 }), ...(r.id === run && { now: 1 }) }));
+  }
+  submit(map, { pid, c, f }) {
+    const [{ id }] = this.sql.exec("INSERT INTO runs (map, player, country, frames, at) VALUES (?, ?, ?, ?, ?) RETURNING id", map, pid, c, f, Date.now()).toArray();
+    const [{ ahead }] = this.sql.exec("SELECT COUNT(*) AS ahead FROM runs WHERE map = ? AND (frames < ? OR (frames = ? AND id < ?))", map, f, f, id).toArray();
+    return { top: this.top(map, pid, id), rank: ahead + 1, c, f };
+  }
+  async fetch(req) {
+    const map = Number(new URL(req.url).searchParams.get("map"));
+    if (!MAPS.some(([seed]) => seed === map)) return new Response("unknown map", { status: 400 });
+    if (req.method === "GET") return Response.json({ top: this.top(map) });
+    if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
+    if (this.tooMany(req.headers.get("CF-Connecting-IP") || "")) return new Response("too many times", { status: 429 });
+    const text = await req.text();
+    let m; try { m = text.length <= 200 && JSON.parse(text); } catch {}
+    if (!m || typeof m.pid !== "string" || !/^[a-z0-9]{8,16}$/.test(m.pid) || typeof m.c !== "string" || !/^[A-Z]{2}$/.test(m.c) ||
+      !Number.isInteger(m.f) || m.f < MIN_FRAMES || m.f > MAX_FRAMES) return new Response("bad time", { status: 400 });
+    return Response.json(this.submit(map, m));
+  }
+}
+
 export default {
   async fetch(req, env) {
     const u = new URL(req.url);
@@ -395,6 +446,7 @@ export default {
       if (req.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
       return env.LOBBY.get(env.LOBBY.idFromName("global")).fetch(req);
     }
+    if (u.pathname === "/times") return env.RANKING.get(env.RANKING.idFromName("global")).fetch(req);
     return new Response("Not found", { status: 404 });
   },
 };

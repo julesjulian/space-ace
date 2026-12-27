@@ -1,5 +1,6 @@
 import test from "node:test";
 import { lobbyLine } from "../public/lobby.js";
+import { createTimes, rankingRows } from "../public/times.js";
 import assert from "node:assert/strict";
 import { createPhysics, WW, HH, WD } from "../public/physics.js";
 import { connectRoom, interpolateShip, roomUrl, resolvePostRoundControls, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "../public/multiplayer.js";
@@ -179,4 +180,32 @@ test("the online line is empty when alone and puts a challenge to you first", ()
   assert.equal(lobbyLine({ here, asking: here }, cname).kind, "wait");
   assert.equal(words({ here, asking: here, asker }), "Ann: from Germany wants to race");
   assert.equal(words({ asker: here }), "Germany: wants to race");
+});
+
+test("the ranking ignores late answers for a map you've left and survives being offline", async () => {
+  const waiting = [];
+  const times = createTimes({ pid: "player0001", country: () => "DE", fetch: (url, o) => new Promise((ok, no) => waiting.push({ url, o, ok, no })) });
+  const reply = (top) => ({ ok: true, json: async () => ({ top }) });
+  const first = times.load(13), second = times.load(7932);
+  waiting[1].ok(reply([{ c: "FR", f: 900 }]));
+  waiting[0].ok(reply([{ c: "IT", f: 800 }]));
+  await Promise.all([first, second]);
+  assert.deepEqual(times.data.top, [{ c: "FR", f: 900 }]);
+  const sent = times.submit(7932, 1000);
+  assert.deepEqual(JSON.parse(waiting[2].o.body), { pid: "player0001", c: "DE", f: 1000 });
+  waiting[2].no(new Error("offline"));
+  await sent;
+  assert.deepEqual(times.data.top, [{ c: "FR", f: 900 }]);
+});
+
+test("the run you've just flown is marked in the highscores, or added below them", () => {
+  const top = Array.from({ length: 5 }, (_, i) => ({ c: "IT", f: 1000 + i, ...(i < 2 && { you: 1 }), ...(i === 1 && { now: 1 }) }));
+  assert.deepEqual(rankingRows(null), []);
+  const listed = rankingRows({ top, rank: 2, c: "IT", f: 1001 });
+  assert.equal(listed.length, 5);
+  assert.deepEqual(listed.filter((r) => r.you).map((r) => r.rank), [1, 2]);
+  assert.deepEqual(listed.filter((r) => r.now).map((r) => r.rank), [2]);
+  const rows = rankingRows({ top, rank: 23, c: "DE", f: 2000 });
+  assert.equal(rows.length, 6);
+  assert.deepEqual(rows[5], { rank: 23, c: "DE", f: 2000, you: true, now: true });
 });

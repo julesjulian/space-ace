@@ -3,6 +3,7 @@ import { createLobby } from "./lobby.js";
 import { createNavigation } from "./navigation.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
 import { connectRoom, roomUrl, lobbyUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
+import { createTimes, rankingRows } from "./times.js";
 let W = 800,
   H = 600,
   S = 1,
@@ -319,6 +320,7 @@ cs.addEventListener("change", () => {
   lobby.me();
   cs.blur();
 });
+const times = createTimes({ pid: myPid, country: () => myC });
 const CTRLS = ["stick", "slider", "multi"],
   CTRL_NAMES = { stick: "Aim stick", slider: "Slider", multi: "Multi-touch" };
 let ctrl = store.get("sa_controls");
@@ -1263,6 +1265,7 @@ function newRound(n) {
   aim = null;
   overlay = null;
   omSel = 0;
+  if (mode == "time") times.load(MAPS[n][4].seed);
   const m = MAPS[n],
     h = m[0],
     sat = m[1],
@@ -1763,6 +1766,7 @@ function update() {
         store.set("sa_best_" + NAMES[map], tm);
         extra = b ? "New best time!" : "Best time saved";
       } else extra = "Your best: " + fmt(b);
+      times.submit(MAPS[map][4].seed, tm);
       endRound(`All ${circ.length} in ${fmt(tm)}`, extra);
     }
   } else if (mode == "bot" && (P1.n >= need || P2.n >= need)) {
@@ -1815,6 +1819,34 @@ function txt(t, x, y, sz, col, al) {
   g.fillStyle = col;
   g.textAlign = al || "center";
   g.fillText(t, x, y);
+}
+// The map's best times worldwide, in a box above the result once a time trial is over.
+function drawHighscores() {
+  const rows = rankingRows(times.data);
+  if (!rows.length) return;
+  const bottom = H / 2 - 62, // clear of the result
+    row = Math.min(34, (bottom - 64) / rows.length), // closer together on a phone on its side
+    w = Math.min(W - 40, 480),
+    h = 56 + rows.length * row,
+    x = (W - w) / 2,
+    y = bottom - h;
+  g.fillStyle = "rgba(11,11,20,.88)";
+  g.strokeStyle = "#556";
+  g.lineWidth = 2;
+  g.beginPath();
+  g.roundRect(x, y, w, h, 16);
+  g.fill();
+  g.stroke();
+  txt("Highscores", W / 2, y + 35, 28, "#b9bdff");
+  rows.forEach(({ rank, c, f, you, now }, i) => {
+    const ry = y + 45 + (i + 0.7) * row,
+      col = now ? "#ffdc3c" : you ? "#7dff9a" : "#cfd2ff", // the run you've just flown, your others, everyone else's
+      time = fmt(f);
+    txt(time, x + w - 20, ry, 25, col, "right");
+    const room = w - 88 - g.measureText(time).width;
+    txt(rank, x + 20, ry, 25, col, "left");
+    g.fillText(cname(c) + (you ? " (You)" : ""), x + 54, ry, room); // the longest country names get squeezed
+  });
 }
 function drawAim() {
   if (!TOUCH || ctrl !== "stick" || overlay || (state != "play" && state != "over") || (state == "over" && postActionsReady())) return;
@@ -2216,6 +2248,8 @@ function draw() {
     txt(`${me} ○ ${P1.n}/${circ.length}`, 12, 30, 24, P1.col, "left");
     txt(`⏱ ${fmt(tm)}`, 12, 60, 24, "#ffdc3c", "left");
     txt(`${b ? "best " + fmt(b) + " · " : ""}${NAMES[map]}`, 12, 86, 16, "#8f93c8", "left");
+    const top = times.data?.top[0];
+    if (top && state != "over") txt(`highscore ${fmt(top.f)} · ${cname(top.c)}`, 12, 108, 16, "#8f93c8", "left");
   } else {
     const foe = mode == "bot" ? "BW" : oppC;
     const same = !!foe && foe === myC;
@@ -2230,6 +2264,7 @@ function draw() {
     txt(`wins ${wins[0]}–${wins[1]} · ${NAMES[map]}`, 12, 86, 16, "#8f93c8", "left");
   }
   if (state == "over") {
+    if (mode == "time" && !overlay) drawHighscores();
     txt(msg, W / 2, H / 2 - 14, mode == "time" ? 44 : 56, "#7dff9a");
     if (msg2) txt(msg2, W / 2, H / 2 + 24, 22, "#ffdc3c");
     const countdown = postActionsReady() ? null : Math.max(1, Math.ceil((3000 - (performance.now() - overAt)) / 1000));
@@ -2274,7 +2309,7 @@ const onlineEl = document.getElementById("online"),
       if ((state == "menu" || state == "settings") && r.height < 560) return { left: r.left + 10 * sc, top: r.top + 10 * sc, width: 250 }; // a phone on its side: beside the title
       if (state == "menu" || state == "settings")
         return { mid: true, left: r.left + r.width / 2, top: r.top + 12 * sc, width: Math.min(r.width - 16, 420) };
-      return { left: r.left + 10 * sc, top: r.top + 100 * sc, width: Math.min(r.width - (MW + 26) * sc, 360) };
+      return { left: r.left + 10 * sc, top: r.top + (mode == "time" ? 122 : 100) * sc, width: Math.min(r.width - (MW + 26) * sc, 360) };
     },
     onMatch: (code, who) => startMP(code, false, who),
   });

@@ -13,6 +13,10 @@ class_name = "Room"
 name = "LOBBY"
 class_name = "Lobby"
 
+[[durable_objects.bindings]]
+name = "RANKING"
+class_name = "Ranking"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
@@ -21,7 +25,11 @@ new_sqlite_classes = ["Room"]
 tag = "v2"
 new_sqlite_classes = ["Lobby"]
 
-# Builds of other branches run `wrangler preview`, which needs this block. Each preview gets its own rooms and lobby.
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Ranking"]
+
+# Builds of other branches run `wrangler preview`, which needs this block. Each preview gets its own rooms, lobby and ranking.
 [previews]
 
 [[previews.durable_objects.bindings]]
@@ -31,3 +39,7 @@ class_name = "Room"
 [[previews.durable_objects.bindings]]
 name = "LOBBY"
 class_name = "Lobby"
+
+[[previews.durable_objects.bindings]]
+name = "RANKING"
+class_name = "Ranking"
