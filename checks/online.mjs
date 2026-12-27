@@ -76,6 +76,8 @@ try {
   }
   // Rematch and Next Map can be chosen once the result has been up for three seconds.
   await host.page.waitForTimeout(3100);
+  await host.page.evaluate(() => game.draw());
+  assert.equal(await host.page.locator("#post-rematch").innerText(), "REMATCH");
   for (const { page } of players) {
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("Enter");

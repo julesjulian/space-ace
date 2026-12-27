@@ -856,6 +856,7 @@ function syncPostActions() {
   if (!postActions) return;
   const active = !overlay && postRoundActionsActive(state, performance.now() - overAt, 3000);
   postActions.style.display = active ? "flex" : "none";
+  if (postRematch) postRematch.textContent = mode == "time" ? "RESTART" : "REMATCH"; // a match takes an opponent
   postRematch?.classList.toggle("selected", postAction == "rematch");
   postNext?.classList.toggle("selected", postAction == "next");
 }

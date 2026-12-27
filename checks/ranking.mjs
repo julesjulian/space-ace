@@ -61,6 +61,9 @@ try {
   await finish(ann, 1400);
   await ann.waitForTimeout(1700);
   await shot(ann, "ranking-wide");
+  await ann.waitForTimeout(1500);
+  assert.equal(await ann.locator("#post-rematch").innerText(), "RESTART", "there's no opponent to rematch");
+  await shot(ann, "time-buttons");
   await ann.evaluate(() => game.changeMap(0));
   await ann.waitForTimeout(500);
   await shot(ann, "world-best");
