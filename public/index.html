@@ -76,12 +76,18 @@ canvas{background:#000;display:block;max-width:100vw}
 #join-alerts{position:fixed;z-index:2;transform:translate(-50%,-50%);border:1px solid #556;border-radius:10px;padding:.6em 1em;background:#161628;color:var(--fg);font:16px Georgia,serif;cursor:pointer;white-space:nowrap}
 #join-alerts[aria-pressed="true"]{border-color:#7dff9a;color:#7dff9a}
 #join-alerts:disabled{border-color:transparent;background:none;color:#a3a7d7;cursor:default}
-#online{position:fixed;z-index:3;transform:translateX(-50%);display:flex;align-items:center;gap:8px;max-width:calc(100vw - 16px);box-sizing:border-box;padding:5px 6px 5px 14px;border:1px solid #556;border-radius:999px;background:rgba(22,22,40,.92);color:var(--fg);font:15px Georgia,serif;white-space:nowrap}
+#online{position:fixed;width:max-content;z-index:3;display:flex;align-items:center;gap:8px;box-sizing:border-box;padding:7px 8px 7px 14px;border:2px solid #556;border-radius:12px;background:rgba(11,11,20,.94);-webkit-touch-callout:none}
 #online[hidden]{display:none}
-#online.ask{border-color:#ffdc3c}
-#online span{overflow:hidden;text-overflow:ellipsis;padding:7px 8px 7px 0}
-#online button{flex:none;min-width:36px;height:36px;padding:0 14px;border:1px solid #7dff9a;border-radius:999px;background:none;color:#7dff9a;font:inherit;cursor:pointer;touch-action:manipulation}
-#online button.x{padding:0;border-color:transparent;color:#a3a7d7}
+#online.mid{transform:translateX(-50%)}
+#online.ask{border-color:#ffdc3c;box-shadow:0 0 16px rgba(255,220,60,.35)}
+#online .say{flex:1;min-width:0;margin-right:6px}
+#online b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font:clamp(14px,4vmin,19px)/1.15 Audiowide,Georgia,serif;color:#7dff9a}
+#online.ask b{color:#ffdc3c}
+#online i{display:block;margin-top:3px;font:italic 13px/1.15 Georgia,serif;color:#cfd2ff;white-space:nowrap}
+#online button{--glow:79,232,200;--sz:clamp(48px,13vmin,60px);flex:none;width:var(--sz);height:var(--sz);padding:0;border:2px solid rgba(var(--glow),.62);border-radius:50%;background:radial-gradient(circle at 50% 38%,rgba(255,255,255,.26) 0,rgba(var(--glow),.34) 22%,rgba(var(--glow),.13) 48%,rgba(12,12,30,.92) 78%);box-shadow:0 0 12px rgba(var(--glow),.28),inset 0 0 14px rgba(var(--glow),.42),inset 0 3px 6px rgba(255,255,255,.16),inset 0 -5px 10px rgba(0,0,0,.6);color:#e6e9ff;font:clamp(11px,3vmin,14px) Audiowide,Georgia,serif;text-shadow:0 0 9px rgba(var(--glow),.8);cursor:pointer;touch-action:manipulation}
+#online button.x{--glow:143,163,255;--sz:clamp(34px,9vmin,40px)}
+#online button.x svg{display:block;width:12px;height:12px;margin:auto;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round}
+#online button:active{border-color:rgba(var(--glow),.95);transform:scale(.94);box-shadow:0 0 20px rgba(var(--glow),.68),inset 0 0 18px rgba(var(--glow),.62)}
 #online button[hidden]{display:none}
 #boot{display:none;position:fixed;inset:0;z-index:99;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:radial-gradient(circle at 50% 44%,#17284a 0%,#10182f 55%,#0b0b14 100%);opacity:1;transition:opacity .35s;pointer-events:none}
 html.standalone #boot{display:flex}
@@ -97,7 +103,7 @@ html.standalone #boot{display:flex}
 <div id="boot" aria-hidden="true"><img src="/favicon.svg" alt=""><div class="bt">SPACE ACE</div><div class="bb"><i></i></div></div>
 <canvas id="c"></canvas>
 <button id="join-alerts" type="button" hidden>Notify me when my friend joins</button>
-<div id="online" hidden><span role="status"></span><button class="go" type="button"></button><button class="x" type="button"></button></div>
+<div id="online" hidden><div class="say" role="status"><b></b><i></i></div><button class="go" type="button">RACE</button><button class="x" type="button"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
 <select id="cs" aria-label="Your country"></select>
 <div id="pad"><div data-k="l"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12 2 3 8l9 6z"/></svg></div><div class="mix" data-k="lt">+</div><div data-k="t">THRUST</div><div class="mix" data-k="rt">+</div><div data-k="r"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2l9 6-9 6z"/></svg></div></div>
 <div id="multi"><div class="mz t" data-k="t"><div id="mthrust" class="mb">THRUST</div></div><div class="mz l" data-k="l"><div id="mleft" class="mb"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12 2 3 8l9 6z"/></svg></div></div><div class="mz r" data-k="r"><div id="mright" class="mb"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2l9 6-9 6z"/></svg></div></div></div>

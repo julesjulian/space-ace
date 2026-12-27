@@ -10,7 +10,7 @@ Open the game's URL on your phone, tap "Play a friend online", then share the in
 
 ## Racing whoever is around
 
-When someone else has the game open too, a line at the top says so ("Someone from Germany is here") with a **Race** button. They get **Accept**, and the race starts for both. Challenges expire after 30 seconds. When nobody else is around, nothing shows.
+When someone else has the game open too, a line at the top names their country with a **Race** button. They get **Accept**, and the race starts for both. Challenges expire after 30 seconds. When nobody else is around, nothing shows.
 
 You're visible while you're in the menu or flying alone, not in an online room, on an invite screen or in a hidden tab. Others see only your country and, in Telegram, your first name. Dismissing someone hides them until you reload the page. **Settings → Show when others are online** turns the line off and hides you.
 

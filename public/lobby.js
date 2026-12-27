@@ -4,23 +4,26 @@ const PING_MS = 25000;
 const ASK_MS = 30000; // the Lobby forgets a challenge after the same time
 const GLANCE_MS = 10000; // how long "someone is here" stays up while you're flying
 
-export function personName({ c, n }, cname) {
-  return n ? `${n} from ${cname(c)}` : `Someone from ${cname(c)}`;
-}
-
-// What the line says: text, the main button, the small button. A challenge to you comes before everything else.
+// What the line says: who, what they're up to, and labels for the race button and the small ✕ (no label, no button).
+// A challenge to you comes before everything else.
 export function lobbyLine({ asker, asking, notice, here }, cname) {
-  const name = (p) => personName(p, cname);
-  if (asker) return { kind: "ask", text: `${asker.n || cname(asker.c)} wants to race`, go: "Accept", x: "✕", label: "Decline" };
-  if (asking) return { kind: "wait", text: `Asking ${name(asking)}…`, go: "", x: "✕", label: "Cancel" };
-  if (notice) return { kind: "note", text: notice, go: "", x: "", label: "" };
-  if (here) return { kind: "here", text: `${name(here)} is here`, go: "Race", x: "✕", label: "Dismiss" };
+  const line = (kind, p, text, go, x) => ({
+    kind,
+    who: p.n || cname(p.c),
+    text: p.n ? `from ${cname(p.c)} ${text}` : text,
+    go,
+    x,
+  });
+  if (asker) return line("ask", asker, "wants to race", "Accept", "Decline");
+  if (asking) return line("wait", asking, "has been asked…", "", "Cancel");
+  if (notice) return line("note", notice.who, notice.text, "", "");
+  if (here) return line("here", here, here.n ? "is here" : "Someone is here", "Race", "Dismiss");
   return null;
 }
 
 export function createLobby(el, { store, cname, url, me, free, busy, place, onMatch }) {
-  const [text, go, x] = el.children;
-  const name = (p) => personName(p, cname);
+  const [who, text] = el.querySelectorAll("b, i"),
+    [go, x] = el.querySelectorAll("button");
   const muted = new Set(); // people you've dismissed, until the page reloads
   let on = store.get("sa_lobby") !== "off";
   let ws = null,
@@ -33,7 +36,7 @@ export function createLobby(el, { store, cname, url, me, free, busy, place, onMa
     offered = "", // whose name the line offers
     asker = null,
     asking = null,
-    notice = "",
+    notice = null, // { who, text }
     askTimer = 0,
     askingTimer = 0,
     noticeTimer = 0;
@@ -55,14 +58,14 @@ export function createLobby(el, { store, cname, url, me, free, busy, place, onMa
     if (p)
       askingTimer = setTimeout(() => {
         setAsking(null);
-        say("No answer from " + name(p));
+        say(p, "didn\u2019t answer");
       }, ASK_MS);
   }
-  function say(s) {
+  function say(who, text) {
     clearTimeout(noticeTimer);
-    notice = s;
+    notice = { who, text };
     noticeTimer = setTimeout(() => {
-      notice = "";
+      notice = null;
     }, 4000);
   }
 
@@ -123,7 +126,7 @@ export function createLobby(el, { store, cname, url, me, free, busy, place, onMa
       } else if (m.t === "off") {
         if (asker?.id === m.id) setAsker(null);
         if (asking?.id === m.id) {
-          say(name(asking) + " can't race right now");
+          say(asking, "can\u2019t race right now");
           setAsking(null);
         }
       } else if (m.t === "go") {
@@ -177,20 +180,21 @@ export function createLobby(el, { store, cname, url, me, free, busy, place, onMa
     }
     const line = free() ? lobbyLine({ asker, asking, notice, here }, cname) : null;
     const at = line && place();
-    const key = line ? [line.kind, line.text, ...at].join("|") : "";
+    const key = line ? [line.kind, line.who, line.text, ...Object.values(at)].join("|") : "";
     if (key === shown) return;
     shown = key;
     el.hidden = !line;
     if (!line) return;
-    el.className = line.kind;
+    el.className = line.kind + (at.mid ? " mid" : "");
+    who.textContent = line.who;
     text.textContent = line.text;
-    go.textContent = line.go;
     go.hidden = !line.go;
-    x.textContent = line.x;
+    go.setAttribute("aria-label", line.go);
     x.hidden = !line.x;
-    x.setAttribute("aria-label", line.label);
-    el.style.left = at[0] + "px";
-    el.style.top = at[1] + "px";
+    x.setAttribute("aria-label", line.x);
+    el.style.left = at.left + "px";
+    el.style.top = at.top + "px";
+    el.style.maxWidth = at.width + "px";
   }
 
   // Runs every frame: connect or disconnect to match what you're doing, and keep the line up to date.
@@ -220,8 +224,8 @@ export function createLobby(el, { store, cname, url, me, free, busy, place, onMa
       sync();
     },
     me: () => send({ t: "me", ...me() }),
-    notice(s) {
-      say(s);
+    notice(who, text) {
+      say(who, text);
       render();
     },
     sync,

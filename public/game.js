@@ -1,5 +1,5 @@
 import { createJoinAlerts } from "./join-alerts.js";
-import { createLobby, personName } from "./lobby.js";
+import { createLobby } from "./lobby.js";
 import { createNavigation } from "./navigation.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
 import { connectRoom, roomUrl, lobbyUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
@@ -2267,11 +2267,14 @@ const onlineEl = document.getElementById("online"),
     // Only while you're free to race: in the menu, or flying alone.
     free: () => !mp && ["menu", "settings", "play", "over"].includes(state),
     busy: () => state == "play",
-    // Below the score and the minimap on narrow screens, between them on wide ones.
+    // At the top of the menu. In flight it's tucked into the corner under the score, beside the minimap.
     place() {
       const r = cv.getBoundingClientRect(),
         sc = r.width / W;
-      return [r.left + r.width / 2, r.top + (r.width < 760 && state != "menu" && state != "settings" ? 164 : 8) * sc];
+      if ((state == "menu" || state == "settings") && r.height < 560) return { left: r.left + 10 * sc, top: r.top + 10 * sc, width: 250 }; // a phone on its side: beside the title
+      if (state == "menu" || state == "settings")
+        return { mid: true, left: r.left + r.width / 2, top: r.top + 12 * sc, width: Math.min(r.width - 16, 420) };
+      return { left: r.left + 10 * sc, top: r.top + 100 * sc, width: Math.min(r.width - (MW + 26) * sc, 360) };
     },
     onMatch: (code, who) => startMP(code, false, who),
   });
@@ -2285,7 +2288,7 @@ function awaitRival() {
     const who = rival;
     if (!who || !mp?.open || mp.n >= 2) return;
     leave();
-    lobby.notice(personName(who, cname) + " left");
+    lobby.notice(who, "left");
   }, 12000);
 }
 const rejoin = () => startMP(room, false, rival);

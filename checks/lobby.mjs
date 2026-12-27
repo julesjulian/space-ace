@@ -24,7 +24,7 @@ async function open(country, viewport = { width: 1000, height: 700 }, hasTouch =
   return page;
 }
 const line = (page) => page.locator("#online");
-const says = (page, text) => line(page).getByText(text).waitFor();
+const says = (page, text) => line(page).filter({ hasText: text }).waitFor();
 const state = (page, s) => page.waitForFunction((want) => game.state === want, s);
 const shot = async (page, name) => {
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
@@ -38,23 +38,23 @@ try {
 
   // Someone arrives, and both see it.
   const bob = await open("FR", { width: 390, height: 750 }, true);
-  await says(ann, "Someone from France is here");
-  await says(bob, "Someone from Germany is here");
+  await says(ann, /France\s*Someone is here/);
+  await says(bob, /Germany\s*Someone is here/);
   await shot(ann, "menu-wide");
   await shot(bob, "menu-phone");
 
   // It shows up during a solo run too, without pausing it.
   await bob.keyboard.press("Enter");
   await state(bob, "play");
-  await says(bob, "Someone from Germany is here");
+  await says(bob, /Germany\s*Someone is here/);
   await shot(bob, "play-phone");
 
   // Decline, and the challenger is told; they aren't offered to you again.
   await line(ann).getByRole("button", { name: "Race" }).click();
-  await says(bob, "Germany wants to race");
+  await says(bob, /Germany\s*wants to race/);
   await shot(bob, "asked-phone");
   await line(bob).getByLabel("Decline").click();
-  await says(ann, "Someone from France can't race right now");
+  await says(ann, /France\s*can’t race right now/);
   await line(bob).waitFor({ state: "hidden" });
   assert.equal(await bob.evaluate(() => game.state), "play");
 
@@ -63,7 +63,7 @@ try {
   await bob.evaluate(async () => {
     window.game = await import("/game.js");
   });
-  await says(bob, "Someone from Germany is here");
+  await says(bob, /Germany\s*Someone is here/);
   await bob.keyboard.press("Enter");
   await state(bob, "play");
   await line(ann).getByRole("button", { name: "Race" }).click();
@@ -83,8 +83,8 @@ try {
   await state(ann, "lobby");
   await shot(ann, "waiting");
   await ann.waitForFunction(() => game.state === "menu", null, { timeout: 15000 });
-  await says(ann, "Someone from France left");
-  await says(cat, "Someone from Germany is here");
+  await says(ann, /France\s*left/);
+  await says(cat, /Germany\s*Someone is here/);
 
   // Switching it off in the settings hides you.
   await ann.evaluate(() => {
