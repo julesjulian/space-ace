@@ -390,6 +390,7 @@ let msel = 0,
   WRAP = false,
   WE = null,
   TILE = null,
+  FORMS = null,
   SEAM = null,
   state = "menu",
   overlay = null,
@@ -1168,7 +1169,7 @@ function trace(ledgeCorners) {
         B[v] &= ~(1 << nd);
         d = nd;
       }
-      const s = simp(p, 1.3, fixed);
+      const s = simp(p, FORMS ? 0.8 : 1.3, fixed); // closer to the pixels where walls are only a few wide
       if (s.length >= 6 && Math.abs(area(s)) >= 24) loops.push(s);
     }
   return loops;
@@ -1502,6 +1503,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
     } else {
       for (let py = f - 40; py < f + 40; py++) {
         const solid = (py - f) * GD >= 0;
+        if (fx.forms && solid) break; // the wall below is thin, with another tile behind it
         mask.fill(solid ? 1 : 0, py * WW + x - hw, py * WW + x + hw);
       }
     }
@@ -1533,6 +1535,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
     }
   }
   // Vectorize the walls, then rebuild the collision mask from those same polygons: what you see is what you hit.
+  FORMS = fx.forms ? buildForms(fx.forms, h) : null;
   const LP = trace(levelLedges(fx));
   WP = wallPath(LP);
   WE = WRAP || TILE ? edgePath(LP) : WP;
@@ -1556,8 +1559,95 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
     sw = mp && mp.slot == 1;
   P1 = physics.spawn(sw ? p1 : p0, "#7dff9a");
   P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
-  ({ circ, bot } = createNavigation(physics, fx, p0, r));
+  ({ circ, bot } = createNavigation(FORMS ? botPhysics(q, fx) : physics, fx, p0, r));
   need = Math.floor(circ.length / 2) + 1;
+}
+// fx.forms: a map made of tiles, some open and some of wall, where ships ride through the walls too. What stops them is the
+// edge between the two, which is in the map's mask as a very thin wall. The colours say where you are and never change: open
+// tiles are black and wall tiles have the wall colour. The tiles outside are much darker. The crossings are tiles that are striped in
+// both colours and open on all sides. Faint lines show the other edges, and don't stop anyone.
+const linesPath = (list) => {
+  const p = new Path2D();
+  for (const [x1, y1, x2, y2] of list) {
+    p.moveTo(x1, y1);
+    p.lineTo(x2, y2);
+  }
+  return p;
+};
+// Diagonal stripes across the whole map, as wide as the spaces between them.
+const stripes = (width) => {
+  const lines = [];
+  for (let d = 0; d < 2 * WW; d += 2 * width * Math.SQRT2) lines.push([d, 0, d - WW, WW]);
+  return { width, path: linesPath(lines) };
+};
+function buildForms({ tiles, walls, rim, around }, h) {
+  // The minimap shows only the square around the map.
+  const xs = rim.flatMap(([x, , X]) => [x, X]),
+    ys = rim.flatMap(([, y, , Y]) => [y, Y]),
+    x = Math.min(...xs),
+    y = Math.min(...ys),
+    w = Math.max(...xs) - x,
+    t = Math.max(...ys) - y,
+    size = Math.max(w, t) * 1.08;
+  return {
+    view: [x + (w - size) / 2, y + (t - size) / 2, size],
+    open: wallPath([...tiles[0], ...tiles[2]]),
+    wall: wallPath(tiles[1]),
+    crossings: wallPath(tiles[2]),
+    all: wallPath(tiles.flat()),
+    edges: linesPath([...walls, ...rim]),
+    stripes: stripes(8),
+    miniStripes: stripes(size / 72),
+    around: wallPath(around.flat()),
+    aroundThin: wallPath(around[1]),
+    outside: rgb(hs(h, 40, 8)),
+    outsideThin: rgb(hs(h, 40, 12)),
+    miniOutside: rgb(hs(h, 20, 17)), // plain, so that it can't be mistaken for an open tile
+    miniWall: rgb(hs(h, 50, 42)), // brighter than in flight, so that it stands out at this size
+  };
+}
+// The bot looks for walls only every few pixels, so it gets a mask with thicker ones.
+function botPhysics(q, fx) {
+  q.strokeStyle = "#000";
+  q.lineWidth = 8;
+  q.stroke(FORMS.edges);
+  const d = q.getImageData(0, 0, WW, HH).data,
+    thick = new Uint8Array(WW * HH);
+  for (let i = 0; i < thick.length; i++) thick[i] = d[i * 4] < 128 ? 1 : 0;
+  return { ...physics, solid: createPhysics({ mask: thick, pads, options: fx }).solid };
+}
+// Draws such a map, also as the minimap. px is the size of a pixel there.
+function drawForms(ctx, wallColour, px = 0) {
+  const { open, wall, crossings, all, edges, around, aroundThin, outside, outsideThin, miniOutside } = FORMS;
+  ctx.fillStyle = px ? miniOutside : outside;
+  ctx.fillRect(0, 0, WW, HH);
+  if (!px) {
+    ctx.fillStyle = outsideThin;
+    ctx.fill(aroundThin);
+    ctx.strokeStyle = ED;
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.15;
+    ctx.stroke(around);
+    ctx.globalAlpha = 1;
+  }
+  ctx.fillStyle = "#000";
+  ctx.fill(open);
+  ctx.fillStyle = wallColour;
+  ctx.fill(wall);
+  const { width, path } = px ? FORMS.miniStripes : FORMS.stripes;
+  ctx.save();
+  ctx.clip(crossings);
+  ctx.strokeStyle = wallColour;
+  ctx.lineWidth = width;
+  ctx.stroke(path);
+  ctx.restore();
+  ctx.strokeStyle = ED;
+  ctx.lineWidth = px || 1;
+  ctx.globalAlpha = px ? 0.3 : 0.5;
+  ctx.stroke(all);
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = px || 1.5;
+  ctx.stroke(edges);
 }
 function drawPads(ctx, width) {
   ctx.strokeStyle = "#ffdc3c";
@@ -1574,8 +1664,10 @@ function buildMini() {
     c = document.createElement("canvas");
   c.width = c.height = n;
   const m = c.getContext("2d"),
-    k = n / WW;
+    [x, y, size] = FORMS ? FORMS.view : [0, 0, WW],
+    k = n / size;
   m.scale(k, k);
+  m.translate(-x, -y);
   m.fillStyle = RKm;
   m.fillRect(0, 0, WW, HH);
   m.fillStyle = "#000";
@@ -1584,6 +1676,7 @@ function buildMini() {
   m.lineWidth = S / k;
   m.lineJoin = "round";
   m.stroke(WE);
+  if (FORMS) drawForms(m, FORMS.miniWall, S / k);
   drawPads(m, (2 * S) / k);
   return c;
 }
@@ -2260,7 +2353,7 @@ function draw() {
   camy = (P1.dead && P1.gy != null ? P1.gy : P1.y) - H / 2 + (Math.random() - 0.5) * sj;
   g.save();
   g.translate(-camx, -camy);
-  g.fillStyle = TORUS ? "#000" : RK;
+  g.fillStyle = TORUS ? "#000" : FORMS ? FORMS.outside : RK;
   g.fillRect(camx, camy, W, H);
   if (WRAP && !TORUS && camy < 0) {
     // Past the edge of the map is rock, except beyond the North Pole: open ocean, overlapping the map a little to hide the seam.
@@ -2288,6 +2381,10 @@ function draw() {
       if (off) g.restore();
     }
   if (TILE) drawTiles();
+  if (FORMS) {
+    drawForms(g, RK);
+    drawPads(g, 1.25);
+  }
   g.restore();
   g.strokeStyle = "#fff";
   g.lineWidth = 1.5;
@@ -2330,7 +2427,10 @@ function draw() {
   shipDraw(P1);
   const mx = W - MW - 8,
     my = 8,
-    k = MW / WD;
+    [vx0, vy0, size] = FORMS ? FORMS.view : [0, 0, WW], // the part of the map on the minimap
+    k = MW / (2 * size),
+    left = mx - 2 * vx0 * k, // where the grid begins
+    top = my - 2 * vy0 * k;
   if (!mini) mini = buildMini();
   g.globalAlpha = 0.85;
   g.drawImage(mini, mx, my, MW, MW);
@@ -2350,21 +2450,21 @@ function draw() {
           vy = camy + oy;
         if (vx + W > 0 && vx < WD && vy + H > 0 && vy < WD) g.strokeRect(mx + vx * k, my + vy * k, W * k, H * k);
       }
-  } else g.strokeRect(mx + camx * k, my + camy * k, W * k, H * k);
+  } else g.strokeRect(left + camx * k, top + camy * k, W * k, H * k);
   g.restore();
   g.fillStyle = "#fff";
   for (const c of circ)
     if (!c.t) {
       g.beginPath();
-      g.arc(mx + c.x * k, my + c.y * k, 1.8, 0, 6.283);
+      g.arc(left + c.x * k, top + c.y * k, 1.8, 0, 6.283);
       g.fill();
     }
   if (mode != "time") {
     g.fillStyle = P2.col;
-    g.fillRect(mx + P2.x * k - 2, my + P2.y * k - 2, 4, 4);
+    g.fillRect(left + P2.x * k - 2, top + P2.y * k - 2, 4, 4);
   }
   g.fillStyle = P1.col;
-  g.fillRect(mx + P1.x * k - 2.5, my + P1.y * k - 2.5, 5, 5);
+  g.fillRect(left + P1.x * k - 2.5, top + P1.y * k - 2.5, 5, 5);
   if (mode == "time") {
     const me = cname(myC);
     txt(`${me} ○ ${P1.n}/${circ.length}`, 12, 30, 24, P1.col, "left");

@@ -39,7 +39,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
   const names = new Set();
   const seeds = new Set();
   const allowedOptions = new Set([
-    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin",
+    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "forms",
   ]);
 
   for (const { name, map, file } of maps) {
@@ -240,4 +240,79 @@ test("Broken Spoke flings ships outwards, in proportion to their distance from t
   assert.deepEqual([ship.x, ship.y], [hx, hy]);
   // Thrust still beats the pull at the rim, with room to spare.
   assert.ok(Math.abs(physics.gravAt(hx, hy + 1880)[1]) < 0.13 * 0.6);
+});
+
+test("Penrose has a black and a purple network, which meet only at the crossings", () => {
+  const { map } = maps.find((m) => m.name === "Penrose");
+  const { circ, stops, forms } = map[4];
+  const { tiles, walls, rim, around } = forms;
+  const inside = (p, x, y) => {
+    let odd = false;
+    for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2)
+      if (p[i + 1] > y !== p[j + 1] > y && x < ((p[j] - p[i]) * (y - p[i + 1])) / (p[j + 1] - p[i + 1]) + p[i]) odd = !odd;
+    return odd;
+  };
+  // Rhombs of two shapes, whose areas have the golden ratio. Both shapes come in both colours.
+  const size = (p) => Math.abs((p[2] - p[0]) * (p[7] - p[1]) - (p[3] - p[1]) * (p[6] - p[0]));
+  const thin = Math.min(...tiles.flat().map(size)), PHI = (1 + Math.sqrt(5)) / 2;
+  for (const list of tiles.slice(0, 2))
+    for (const shape of [1, PHI]) assert.ok(list.some((p) => Math.abs(size(p) / thin - shape) < 1e-6));
+  assert.ok(tiles.flat().every((p) => [1, PHI].some((shape) => Math.abs(size(p) / thin - shape) < 1e-6)));
+  const purple = (x, y) => tiles[1].some((p) => inside(p, x, y));
+  // Walk a grid whose steps can't cross any of the given lines.
+  const STEP = 12, N = 168;
+  const areas = (lines) => {
+    const stop = new Set(), at = (k) => k * STEP + 5;
+    for (const [x, y, X, Y] of lines)
+      for (let c = 0; c < N; c++) {
+        const cross = (p, q, P, Q, dir) => {
+          const t = (at(c) - p) / (P - p);
+          if (t >= 0 && t <= 1) stop.add(`${dir},${c},${Math.floor((q + t * (Q - q) - 5) / STEP)}`);
+        };
+        cross(y, x, Y, X, "row"); // between two neighbours in row c
+        cross(x, y, X, Y, "column");
+      }
+    const area = new Int32Array(N * N).fill(-1);
+    for (let s = 0; s < N * N; s++) {
+      if (area[s] >= 0) continue;
+      const queue = [s];
+      area[s] = s;
+      for (const i of queue) {
+        const c = i % N, r = Math.floor(i / N);
+        for (const [n, there, shut] of [
+          [i + 1, c < N - 1, `row,${r},${c}`], [i - 1, c > 0, `row,${r},${c - 1}`],
+          [i + N, r < N - 1, `column,${c},${r}`], [i - N, r > 0, `column,${c},${r - 1}`],
+        ])
+          if (there && area[n] < 0 && !stop.has(shut)) {
+            area[n] = s;
+            queue.push(n);
+          }
+      }
+    }
+    return ([x, y]) => area[Math.round((y - 5) / STEP) * N + Math.round((x - 5) / STEP)];
+  };
+  const middle = (p) => [(p[0] + p[4]) / 2, (p[1] + p[5]) / 2];
+  const [black, violet, crossings] = tiles.map((list) => list.map(middle));
+  const solid = [...walls, ...rim], start = map[2];
+  const open = areas(solid);
+  for (const p of [...circ, ...stops, ...black, ...violet, ...crossings]) assert.equal(open(p), open(start), `${p} can be reached`);
+  for (const p of around.flat().map(middle).filter((p) => p.every((n) => n > 5 && n < 2010)))
+    assert.notEqual(open(p), open(start), "nobody gets out of the map");
+  // With the crossings shut, no area has both colours, and the star in the middle is on its own.
+  const edges = (p) => p.map((_, i) => i).filter((i) => i % 2 === 0).map((i) => [p[i], p[i + 1], p[(i + 2) % 8], p[(i + 3) % 8]]);
+  const shut = areas([...solid, ...tiles[2].flatMap(edges)]);
+  const blacks = new Set(black.map(shut)), violets = new Set(violet.map(shut));
+  assert.ok([...blacks].every((a) => !violets.has(a)));
+  assert.equal(violet.filter((p) => shut(p) === shut(stops[0])).length, 7);
+  // Every crossing touches both colours.
+  for (const p of tiles[2]) {
+    const beside = edges(p).map(([a, b, c, d]) => [(a + c) / 2, (b + d) / 2]).map(([x, y]) => {
+      const [mx, my] = middle(p), l = Math.hypot(x - mx, y - my);
+      return purple(x + ((x - mx) / l) * 20, y + ((y - my) / l) * 20);
+    });
+    assert.ok(beside.includes(true) && beside.includes(false));
+  }
+  assert.equal(crossings.length, 3);
+  assert.equal(circ.length, 15);
+  assert.equal(circ.filter((p) => purple(...p)).length, 8);
 });
