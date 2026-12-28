@@ -2,6 +2,8 @@
 
 Two-player Space Ace on Cloudflare (free plan). One Worker serves the game and relays the match.
 
+Working on the code, by hand or with an AI agent? Start with [AGENTS.md](AGENTS.md). To build a map, see [docs/maps.md](docs/maps.md).
+
 ## Deploy
 
 Cloudflare Workers Builds is connected to this repo: every push to `main` builds and deploys automatically with `npx wrangler deploy`. The Worker name in Cloudflare must stay `space-ace`, matching `name` in `wrangler.toml`.

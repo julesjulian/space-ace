@@ -1,0 +1,69 @@
+# Working on Space Ace
+
+Space Ace is a browser game: fly a small ship through a cave and collect circles before your opponent does. You race a bot, a person online, or the clock. It's plain JavaScript on a canvas, served by one Cloudflare Worker, with no framework and no build step.
+
+- [README.md](README.md) describes what each feature does, how to run and test the game, and what each file is for. Read the section on the feature you're changing.
+- [docs/maps.md](docs/maps.md) explains how to build a map. Read it before adding or changing one.
+
+## Before you push
+
+- **Every push to `main` goes live.** Work on a branch, and merge only when the owner says so.
+- The repository is public. Never commit secrets or anything personal.
+- Cloudflare builds a preview of every other branch, with its own rooms, lobby and highscores. On a pull request, its comment has the link.
+- A new Durable Object class needs a binding and a migration in `wrangler.toml`, and the same binding under `[previews]`, or branch builds fail. Cloudflare can't roll back past a migration, so undo such a release with a new commit.
+
+## Tests
+
+| Command | Covers | Needs |
+| --- | --- | --- |
+| `npm test` | Map files, game logic, Worker | Nothing beyond Node |
+| `npm run test:game` | Every map in a real browser: pads, camera, and whether the bot can win | Chromium |
+| `npm run test:online` | Country question, rooms, lobby, highscores, notifications | Chromium, and `npm run dev` running |
+
+Run the first two after any change to the game or a map, and the third after a change to the Worker or anything online.
+
+- If Playwright can't download Chromium but Chrome is installed, copy the check to a temporary file inside `checks/`, pass `executablePath` to `chromium.launch()` there, and delete the copy afterwards.
+- A new browser profile gets the country question before the menu. Set `sa_country` in `localStorage` first if your check goes through the menu.
+- The checks stop `requestAnimationFrame` and call `update()` and `draw()`, exported by `game.js`, so races run faster than real time. Do the same in new ones.
+
+## How the code fits together
+
+- The simulation runs at a fixed 60 steps a second, and times are counted in those frames. Keep game logic in `update()`, not `draw()`.
+- World coordinates are twice the map's: maps are drawn on a 2016 x 2016 grid, and ships fly in 4032 x 4032. `physics.js` and `navigation.js` convert map options to world coordinates.
+- `state` in `game.js` says which screen you're on (`menu`, `settings`, `join`, `lobby`, `play`, `over`), and `mode` is `bot`, `time` or `online`. Check a change in all three modes. They share most code, but the rules differ.
+- Online, each phone simulates its own ship. The Room decides who got a circle, who won and which map is next. Wait for its answer instead of deciding on the page.
+- Messages about a race carry its round ID (`rid`), and the Room ignores those from an earlier round.
+- Maps are known by position in online messages and by seed in highscores and win counts. The order in `index.html` and in `MAPS` in `src/worker.js` must match.
+- `sa_pid` in `localStorage` is the player's random ID. It reclaims a seat in a room, so never send it to another player.
+- Never list a private room's invite code anywhere.
+- The Lobby has no timers, so that it can sleep and stay within Cloudflare's free plan. Keep it that way.
+
+## What fits the game
+
+These are the owner's decisions so far. Follow them unless asked to change one.
+
+**Look**
+
+- Titles, results and buttons use the arcade font, Audiowide. Small text on the canvas is Georgia. `txt()` picks by size.
+- Boxes are dark, slightly rounded and thinly outlined, as in `resultBox()`. Touch buttons are round and glow. Reuse these styles.
+- Yellow (`#ffdc3c`) marks pads and what matters right now. Green (`#7dff9a`) is you, purple (`#b79bff`) is the opponent.
+- On phones, nothing may cover the middle of the screen during a race.
+- The ship is always at the centre of the screen, at the map's edges too. The view never stops at an edge; you see what lies beyond.
+
+**Behaviour**
+
+- Don't explain what players can find out by flying. No new hints or markings for a map's physics unless the owner agrees.
+- Show something only when it's useful. With nobody else online there's no lobby, and a run outside the top five gets no line.
+- No accounts, names or sign-ups. Others see your country and, in Telegram, your first name in a race or the online line. Highscores show only country and time.
+- The time trial has one time to beat, the map's highscore. There's no personal best next to it.
+- Words match the mode: a time trial has Restart, since a rematch takes an opponent.
+- After a race in any mode, the result shows at once, the table after 1.5 seconds and the buttons after 3.
+- Only finished races count. Restarting or leaving a bot race is never a loss. Against a person, leaving is free until the first circle and a resignation after that. A lost connection counts for nobody.
+- New defaults don't override what a player has picked.
+
+## Style
+
+- Avoid new dependencies. The game itself has none.
+- Comments say why, in plain sentences. The text in the game is just as plain and short.
+- Match the file you're in. Map files are compact, the rest is formatted normally.
+- When a change alters what players see or how the code fits together, update the README, this file or the map guide in the same branch.
