@@ -1,7 +1,7 @@
 import test from "node:test";
 import { findCountries } from "../public/country.js";
 import { lobbyLine } from "../public/lobby.js";
-import { createTimes, rankingRows } from "../public/times.js";
+import { createTimes } from "../public/times.js";
 import { createRecord } from "../public/record.js";
 import assert from "node:assert/strict";
 import { createPhysics, WW, HH, WD } from "../public/physics.js";
@@ -198,18 +198,6 @@ test("the ranking ignores late answers for a map you've left and survives being 
   waiting[2].no(new Error("offline"));
   await sent;
   assert.deepEqual(times.data.top, [{ c: "FR", f: 900 }]);
-});
-
-test("the run you've just flown is marked in the highscores, or added below them", () => {
-  const top = Array.from({ length: 5 }, (_, i) => ({ c: "IT", f: 1000 + i, ...(i < 2 && { you: 1 }), ...(i === 1 && { now: 1 }) }));
-  assert.deepEqual(rankingRows(null), []);
-  const listed = rankingRows({ top, rank: 2, c: "IT", f: 1001 });
-  assert.equal(listed.length, 5);
-  assert.deepEqual(listed.filter((r) => r.you).map((r) => r.rank), [1, 2]);
-  assert.deepEqual(listed.filter((r) => r.now).map((r) => r.rank), [2]);
-  const rows = rankingRows({ top, rank: 23, c: "DE", f: 2000 });
-  assert.equal(rows.length, 6);
-  assert.deepEqual(rows[5], { rank: 23, c: "DE", f: 2000, you: true, now: true });
 });
 
 test("wins and losses are kept per map, survive a reload and add up across tabs", () => {

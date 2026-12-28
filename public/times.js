@@ -2,7 +2,7 @@
 // Without a connection it stays empty, and the game carries on as if it weren't there.
 export function createTimes({ pid, country, fetch = globalThis.fetch.bind(globalThis) }) {
   let map = null, // seed of the map the ranking is for
-    data = null, // { top: [{ c, f, you, now }], rank, c, f }: country and frames, best first; the rest is your latest run
+    data = null, // { top: [{ c, f, you, now }] }: country and frames, best first; you marks your own runs, now the latest
     asked = 0;
   // Only the latest answer counts: an earlier one may arrive late, for a map you've already left.
   async function ask(seed, options) {
@@ -23,12 +23,4 @@ export function createTimes({ pid, country, fetch = globalThis.fetch.bind(global
     load: (seed) => ask(seed),
     submit: (seed, frames) => ask(seed, { method: "POST", body: JSON.stringify({ pid, c: country(), f: frames }) }),
   };
-}
-
-// The lines to show: the top times, and the run you've just flown below them if it isn't among them.
-export function rankingRows(data) {
-  if (!data) return [];
-  const rows = data.top.map((t, i) => ({ rank: i + 1, c: t.c, f: t.f, you: !!t.you, now: !!t.now }));
-  if (data.rank > rows.length) rows.push({ rank: data.rank, c: data.c, f: data.f, you: true, now: true });
-  return rows;
 }

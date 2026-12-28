@@ -4,7 +4,7 @@ import { createLobby } from "./lobby.js";
 import { createNavigation } from "./navigation.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
 import { connectRoom, roomUrl, lobbyUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
-import { createTimes, rankingRows } from "./times.js";
+import { createTimes } from "./times.js";
 import { createRecord } from "./record.js";
 let W = 800,
   H = 600,
@@ -892,7 +892,7 @@ function endRound(text, extra = "") {
   msg2 = extra;
   overAt = performance.now();
   cd = 0; // someone may have resigned during the countdown
-  postAction = "next";
+  postAction = mode == "time" ? "rematch" : "next"; // in a time trial, have another go at the same map
   clearRoundThrustOnly();
 }
 const resultReady = () => postActionsReady();
@@ -1893,16 +1893,16 @@ function drawRecord() {
 }
 // The map's best times worldwide, in a box above the result once a time trial is over.
 function drawHighscores() {
-  const rows = rankingRows(times.data);
-  if (!rows.length) return;
-  const { x, y, w, row } = resultBox("Highscores", rows.length);
-  rows.forEach(({ rank, c, f, you, now }, i) => {
+  const top = times.data?.top;
+  if (!top?.length) return;
+  const { x, y, w, row } = resultBox("Highscores", top.length);
+  top.forEach(({ c, f, you, now }, i) => {
     const ry = y + 45 + (i + 0.7) * row,
       col = now ? "#ffdc3c" : you ? "#7dff9a" : "#cfd2ff", // the run you've just flown, your others, everyone else's
       time = fmt(f);
     txt(time, x + w - 20, ry, 25, col, "right");
     const room = w - 88 - g.measureText(time).width;
-    txt(rank, x + 20, ry, 25, col, "left");
+    txt(i + 1, x + 20, ry, 25, col, "left");
     g.fillText(cname(c) + (you ? " (You)" : ""), x + 54, ry, room); // the longest country names get squeezed
   });
 }

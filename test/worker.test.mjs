@@ -583,20 +583,19 @@ test("every run counts in the highscores, and only your own are marked", async (
   await send(1, "DE", 2000);
   await send(2, "FR", 1500);
   const again = await send(1, "DE", 2500);
-  assert.deepEqual(again, { top: [{ c: "FR", f: 1500 }, { c: "DE", f: 2000, you: 1 }, { c: "DE", f: 2500, you: 1, now: 1 }], rank: 3, c: "DE", f: 2500 });
-  assert.equal((await send(3, "IT", 1500)).rank, 2, "an equal time ranks behind the earlier one");
+  assert.deepEqual(again, { top: [{ c: "FR", f: 1500 }, { c: "DE", f: 2000, you: 1 }, { c: "DE", f: 2500, you: 1, now: 1 }] });
+  assert.ok((await send(3, "IT", 1500)).top[1].now, "an equal time ranks behind the earlier one");
   assert.deepEqual(await (await ask(13)).json(), { top: [{ c: "FR", f: 1500 }, { c: "IT", f: 1500 }, { c: "DE", f: 2000 }, { c: "DE", f: 2500 }] });
   assert.deepEqual(await (await ask(7932)).json(), { top: [] });
 });
 
-test("one player can hold all five places, and a slower run is told its rank", async () => {
+test("one player can hold all five places, and a slower run isn't listed", async () => {
   const { ask } = makeRanking();
   const send = async (i, f) => (await ask(13, { pid: player(i), c: "IT", f }, "ip" + i)).json();
   for (let i = 0; i < 5; i++) await send(1, 1000 + i);
   const slow = await send(1, 3000);
   assert.deepEqual(slow.top.map((t) => t.you), [1, 1, 1, 1, 1]);
   assert.ok(slow.top.every((t) => !t.now));
-  assert.equal(slow.rank, 6);
 });
 
 test("the ranking refuses impossible times, bad input and floods", async () => {

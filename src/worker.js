@@ -437,8 +437,7 @@ export class Ranking extends DurableObject {
   }
   submit(map, { pid, c, f }) {
     const [{ id }] = this.sql.exec("INSERT INTO runs (map, player, country, frames, at) VALUES (?, ?, ?, ?, ?) RETURNING id", map, pid, c, f, Date.now()).toArray();
-    const [{ ahead }] = this.sql.exec("SELECT COUNT(*) AS ahead FROM runs WHERE map = ? AND (frames < ? OR (frames = ? AND id < ?))", map, f, f, id).toArray();
-    return { top: this.top(map, pid, id), rank: ahead + 1, c, f };
+    return { top: this.top(map, pid, id) };
   }
   async fetch(req) {
     const map = Number(new URL(req.url).searchParams.get("map"));

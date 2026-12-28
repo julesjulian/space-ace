@@ -45,25 +45,30 @@ const shot = async (page, name) => {
 
 try {
   const ann = await open("DE", { width: 1000, height: 700 });
-  const first = await finish(ann, 1500);
-  assert.equal(first.c, "DE");
+  await finish(ann, 1500);
   const bob = await open("FR", { width: 390, height: 750 });
   const second = await finish(bob, 1200);
-  assert.ok(second.rank <= first.rank);
-  assert.equal(second.c, "FR");
+  const place = ({ top }) => top.findIndex((t) => t.now);
+  assert.equal(second.top[place(second)].c, "FR");
   assert.ok(!JSON.stringify(second).includes(await bob.evaluate(() => localStorage.getItem("sa_pid"))));
   await bob.waitForTimeout(1700);
   await shot(bob, "ranking-phone");
   // A slower run is added, and doesn't push the faster one down.
   const again = await finish(bob, 1800);
-  assert.ok(again.rank > second.rank);
-  assert.equal(again.f, 1800);
+  assert.ok(place(again) < 0 || again.top[place(again)].f === 1800);
+  assert.deepEqual(again.top[place(second)], { c: "FR", f: 1200, you: 1 });
   await finish(ann, 1400);
   await ann.waitForTimeout(1700);
   await shot(ann, "ranking-wide");
   await ann.waitForTimeout(1500);
   assert.equal(await ann.locator("#post-rematch").innerText(), "RESTART", "there's no opponent to rematch");
   await shot(ann, "time-buttons");
+  // Restart is the default, so Enter flies the same map again.
+  assert.match(await ann.locator("#post-rematch").getAttribute("class"), /selected/);
+  const circles = await ann.evaluate(() => game.circ.map((c) => [c.x, c.y]));
+  await ann.keyboard.press("Enter");
+  assert.equal(await ann.evaluate(() => game.state), "play");
+  assert.deepEqual(await ann.evaluate(() => game.circ.map((c) => [c.x, c.y])), circles);
   await ann.evaluate(() => game.changeMap(0));
   await ann.waitForTimeout(500);
   await shot(ann, "world-best");
