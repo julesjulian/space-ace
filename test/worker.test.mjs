@@ -613,6 +613,18 @@ test("every run counts in the highscores, and only your own are marked", async (
   assert.deepEqual(await (await ask(7932)).json(), { top: [] });
 });
 
+test("the Hall of Fame has each map's record, and marks only your own", async () => {
+  const { ranking, ask } = makeRanking();
+  const fame = async (i) => (await ranking.fetch(new Request("https://x/times?pid=" + player(i)))).json();
+  assert.deepEqual(await fame(1), { records: {} });
+  await ask(13, { pid: player(1), c: "DE", f: 2000 });
+  await ask(13, { pid: player(2), c: "FR", f: 1500 });
+  await ask(13, { pid: player(3), c: "IT", f: 1500 });
+  await ask(7932, { pid: player(1), c: "DE", f: 1800 });
+  assert.deepEqual(await fame(1), { records: { 13: { c: "FR", f: 1500 }, 7932: { c: "DE", f: 1800, you: 1 } } });
+  assert.equal((await ask("")).status, 400, "an empty map is still a mistake");
+});
+
 test("one player can hold all five places, and a slower run isn't listed", async () => {
   const { ask } = makeRanking();
   const send = async (i, f) => (await ask(13, { pid: player(i), c: "IT", f }, "ip" + i)).json();

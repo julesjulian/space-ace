@@ -34,6 +34,8 @@ If you change your mind after sharing the link, what you picked last counts. In 
 
 Every time trial you finish goes into the highscores, so one player can hold all five places, and the map's five best times appear above your result a moment after you finish. While you fly, the map's highscore is shown under the score as the time to beat, if it has one. Everyone sees only the country and the time. There are no accounts: each browser has a random ID, which marks your own runs for you and is never shown to anyone else.
 
+**Hall of Fame** in the main menu lists every map with its current record and the country that holds it. Yours are green.
+
 Times come from the player's device, so they can be faked. The Worker refuses anything under 6 seconds and more than 10 submissions a minute from one address. To remove a fake, open [Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/) in the Cloudflare dashboard for the `Ranking` object named `global` and delete its row from `runs` (`map` is the map's seed, `frames` is the time in 1/60 s).
 
 If you change a map's layout, give it a new unique seed, in its file and in `MAPS` in `src/worker.js`. Its highscores and each player's wins and losses on it then start afresh, and tabs still showing the old layout have to reload before they can race online. The old times stay in `runs` under the old seed, where nobody sees them.

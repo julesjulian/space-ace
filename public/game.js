@@ -250,7 +250,7 @@ function back() {
   } else if (state == "join") {
     history.replaceState(null, "", location.pathname + location.hash);
     state = "menu";
-  } else if (state == "settings") state = "menu";
+  } else if (state == "settings" || state == "fame") state = "menu";
   else if (state == "play" || state == "over") openOverlay();
   else leave();
 }
@@ -490,9 +490,9 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (e.code == "Escape") {
-    if (state == "settings") {
+    if (state == "settings" || state == "fame") {
+      msel = state == "fame" ? 3 : 4;
       state = "menu";
-      msel = 3;
     } else if ((state == "play" || state == "over") && !isFS()) openOverlay();
     else if (state == "join") back();
     else if (state != "play" && state != "over") leave();
@@ -511,7 +511,7 @@ addEventListener("keydown", (e) => {
   }
   if (state == "menu" && (e.code == "ArrowUp" || e.code == "ArrowDown")) {
     e.preventDefault();
-    msel = (msel + (e.code == "ArrowUp" ? 3 : 1)) % 4;
+    msel = (msel + (e.code == "ArrowUp" ? MENU.length - 1 : 1)) % MENU.length;
   } // pick a mode, Enter starts it
   if (e.code == "KeyF" && e.target !== cs) toggleFS();
   if (e.code == "Enter" && e.target !== alertButton && !onlineEl.contains(e.target)) click();
@@ -990,21 +990,14 @@ function click(e) {
     return;
   }
   if (state == "menu") {
-    const i = !e
-      ? msel
-      : y >= 294 && y < 346
-        ? 0
-        : y >= 354 && y < 406
-          ? 1
-          : y >= 414 && y < 466
-            ? 2
-            : y >= 474 && y < 526
-              ? 3
-              : -1;
+    const i = e ? Math.floor((y - MENU_Y + 34) / MENU_ROW) : msel;
     if (i == 0) solo("bot");
     else if (i == 1) solo("time");
     else if (i == 2) startMP(Math.random().toString(36).slice(2, 7).toUpperCase(), true);
     else if (i == 3) {
+      state = "fame";
+      times.loadRecords();
+    } else if (i == 4) {
       state = "settings";
       selKey = "";
     }
@@ -1018,6 +1011,11 @@ function click(e) {
     }
     if (y >= 470 && y < 510) lobby.toggle();
     else if (y >= 515 && y < 565) {
+      state = "menu";
+      msel = 4;
+    }
+  } else if (state == "fame") {
+    if (!e || y + oy() >= H - 64) {
       state = "menu";
       msel = 3;
     }
@@ -1039,6 +1037,16 @@ function click(e) {
   }
 }
 
+// The main menu's lines and their colours, the first line's baseline and the distance between lines.
+const MENU = [
+    ["▶ Race the bot", "#7dff9a"],
+    ["⏱ Time trial: catch every circle", "#ffb347"],
+    ["◆ Play a friend online", "#b79bff"],
+    ["★ Hall of Fame", "#ffdc3c"],
+    ["⚙ Settings", "#cfd2ff"],
+  ],
+  MENU_Y = 292,
+  MENU_ROW = 54;
 function solo(m) {
   leave();
   mode = m;
@@ -1913,6 +1921,40 @@ function drawHighscores() {
     g.fillText(cname(c) + (you ? " (You)" : ""), x + 54, ry, room); // the longest country names get squeezed
   });
 }
+// The Hall of Fame: every map with its record, in as few columns as fit the screen's height, so nothing scrolls.
+function drawFame() {
+  const top = 120, // leaves room for the online line, which sits at the top of the screen
+    space = H - top - 64,
+    most = Math.max(1, Math.floor((W - 20) / 240));
+  let cols = Math.min(2, most);
+  while (cols < most && Math.ceil(NAMES.length / cols) * 48 > space) cols++;
+  const rows = Math.ceil(NAMES.length / cols),
+    row = Math.min(58, space / rows),
+    cw = Math.min(360, (W - 20) / cols),
+    x0 = (W - cols * cw) / 2,
+    y0 = top + (space - rows * row) / 2,
+    { records, failed } = times;
+  txt("Hall of Fame", W / 2, y0 - 44, 48, "#b9bdff");
+  txt("Back", W / 2, H - 28, 26, "#cfd2ff");
+  if (!records) return txt(failed ? "Can\u2019t load the records right now" : "Loading…", W / 2, H / 2, 20, "#8f93c8");
+  MAP_ORDER.forEach((mi, k) => {
+    // Alphabetical down each column, unlike Change Map, because here you read rather than steer through a grid.
+    const x = x0 + Math.floor(k / rows) * cw + 14,
+      y = y0 + (k % rows) * row,
+      right = x + cw - 28,
+      r = records[MAPS[mi][4].seed];
+    let room = cw - 28;
+    if (r) {
+      const time = fmt(r.f);
+      txt(time, right, y + 20, 24, r.you ? "#7dff9a" : "#ffdc3c", "right");
+      room -= g.measureText(time).width + 12;
+    }
+    txt("", x, y, 24, "#cfd2ff", "left");
+    g.fillText(NAMES[mi], x, y + 20, room);
+    txt("", x, y, 17, r?.you ? "#7dff9a" : "#8f93c8", "left");
+    g.fillText(r ? cname(r.c) + (r.you ? " (You)" : "") : "no record yet", x, y + 39, cw - 28);
+  });
+}
 function drawAim() {
   if (!TOUCH || ctrl !== "stick" || overlay || (state != "play" && state != "over") || (state == "over" && postActionsReady())) return;
   const [ax, ay] = aimBase(),
@@ -2187,23 +2229,26 @@ function draw() {
     fsIcon();
     return;
   }
+  if (state == "fame") {
+    drawFame();
+    fsIcon();
+    return;
+  }
   if (state == "menu") {
     menuSceneInit();
     drawMenuScene();
     txt("Space Ace", W / 2, o + 150, 64, "#e4e5ff");
     txt("fly the caves · catch the circles", W / 2, o + 198, 17, "#8f93c8");
-    const cols = ["#7dff9a", "#ffb347", "#b79bff", "#cfd2ff"],
-      opts = ["▶ Race the bot", "⏱ Time trial: catch every circle", "◆ Play a friend online", "⚙ Settings"];
     if (!TOUCH) {
-      g.strokeStyle = cols[msel];
+      g.strokeStyle = MENU[msel][1];
       g.globalAlpha = 0.7;
       g.lineWidth = 2;
       g.beginPath();
-      g.roundRect(W / 2 - 240, o + 330 + msel * 60 - 36, 480, 52, 12);
+      g.roundRect(W / 2 - 240, o + MENU_Y + msel * MENU_ROW - 34, 480, 50, 12);
       g.stroke();
       g.globalAlpha = 1;
     }
-    opts.forEach((s, i) => txt(s, W / 2, o + 330 + i * 60, 26, cols[i]));
+    MENU.forEach(([s, col], i) => txt(s, W / 2, o + MENU_Y + i * MENU_ROW, 26, col));
     txt(controlHint(), W / 2, o + 552, 16, "#8f93c8");
     txt("Touching a wall = crash. Land slowly, upright, on yellow pads.", W / 2, o + 576, 16, "#ffdc3c");
     fsIcon();
@@ -2379,14 +2424,15 @@ const onlineEl = document.getElementById("online"),
     url: () => lobbyUrl(location.origin, myPid, MAPS),
     me: () => ({ c: myC, n: tgName }),
     // Only while you're free to race: in the menu, or flying alone.
-    free: () => !mp && !picking() && ["menu", "settings", "play", "over"].includes(state),
+    free: () => !mp && !picking() && ["menu", "fame", "settings", "play", "over"].includes(state),
     busy: () => state == "play",
     // At the top of the menu. In flight it's tucked into the corner under the score, beside the minimap.
     place() {
       const r = cv.getBoundingClientRect(),
         sc = r.width / W;
-      if ((state == "menu" || state == "settings") && r.height < 560) return { left: r.left + 10 * sc, top: r.top + 10 * sc, width: 250 }; // a phone on its side: beside the title
-      if (state == "menu" || state == "settings")
+      const inMenu = state == "menu" || state == "fame" || state == "settings";
+      if (inMenu && r.height < 560) return { left: r.left + 10 * sc, top: r.top + 10 * sc, width: 250 }; // a phone on its side: beside the title
+      if (inMenu)
         return { mid: true, left: r.left + r.width / 2, top: r.top + 12 * sc, width: Math.min(r.width - 16, 420) };
       return { left: r.left + 10 * sc, top: r.top + (mode == "time" ? 122 : 100) * sc, width: Math.min(r.width - (MW + 26) * sc, 360) };
     },

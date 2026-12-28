@@ -30,7 +30,7 @@ Run the first two after any change to the game or a map, and the third after a c
 
 - The simulation runs at a fixed 60 steps a second, and times are counted in those frames. Keep game logic in `update()`, not `draw()`.
 - World coordinates are twice the map's: maps are drawn on a 2016 x 2016 grid, and ships fly in 4032 x 4032. `physics.js` and `navigation.js` convert map options to world coordinates.
-- `state` in `game.js` says which screen you're on (`menu`, `settings`, `join`, `lobby`, `play`, `over`), and `mode` is `bot`, `time` or `online`. Check a change in all three modes. They share most code, but the rules differ.
+- `state` in `game.js` says which screen you're on (`menu`, `fame`, `settings`, `join`, `lobby`, `play`, `over`), and `mode` is `bot`, `time` or `online`. Check a change in all three modes. They share most code, but the rules differ.
 - Online, each phone simulates its own ship. The Room decides who got a circle, who won and which map is next. Wait for its answer instead of deciding on the page.
 - Messages about a race carry its round ID (`rid`), and the Room ignores those from an earlier round.
 - Maps are known by position in online messages, by seed in highscores and win counts, and by name in invite links (`mapSlug()`), so renaming a map breaks links to it. The order in `index.html` and in `MAPS` in `src/worker.js` must match.

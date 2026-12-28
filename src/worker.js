@@ -450,12 +450,23 @@ export class Ranking extends DurableObject {
     return this.sql.exec("SELECT country, frames, player, id FROM runs WHERE map = ? ORDER BY frames, id LIMIT 5", map).toArray()
       .map((r) => ({ c: r.country, f: r.frames, ...(r.player === pid && { you: 1 }), ...(r.id === run && { now: 1 }) }));
   }
+  // The record on every map that has one, by seed, for the Hall of Fame.
+  records(pid) {
+    const all = {};
+    for (const [seed] of MAPS) {
+      const [r] = this.sql.exec("SELECT country, frames, player FROM runs WHERE map = ? ORDER BY frames, id LIMIT 1", seed).toArray();
+      if (r) all[seed] = { c: r.country, f: r.frames, ...(r.player === pid && { you: 1 }) };
+    }
+    return all;
+  }
   submit(map, { pid, c, f }) {
     const [{ id }] = this.sql.exec("INSERT INTO runs (map, player, country, frames, at) VALUES (?, ?, ?, ?, ?) RETURNING id", map, pid, c, f, Date.now()).toArray();
     return { top: this.top(map, pid, id) };
   }
   async fetch(req) {
-    const map = Number(new URL(req.url).searchParams.get("map"));
+    const q = new URL(req.url).searchParams;
+    if (req.method === "GET" && !q.has("map")) return Response.json({ records: this.records(q.get("pid")) });
+    const map = Number(q.get("map"));
     if (!MAPS.some(([seed]) => seed === map)) return new Response("unknown map", { status: 400 });
     if (req.method === "GET") return Response.json({ top: this.top(map) });
     if (req.method !== "POST") return new Response("method not allowed", { status: 405 });

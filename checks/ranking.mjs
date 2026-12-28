@@ -20,7 +20,7 @@ async function open(country, viewport) {
     // The second line of the menu.
     const c = document.getElementById("c"), r = c.getBoundingClientRect();
     c.dispatchEvent(new PointerEvent("pointerdown", {
-      clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 + ((380 - 300) * r.height) / game.H, bubbles: true,
+      clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 + ((346 - 300) * r.height) / game.H, bubbles: true,
     }));
   });
   assert.equal(await page.evaluate(() => game.mode), "time");
@@ -80,8 +80,33 @@ try {
   await shot(ann, "time-menu");
   await ann.keyboard.press("Enter");
   assert.deepEqual(await ann.evaluate(() => [game.state, game.P1.n, game.circ.length]), ["play", 0, before]);
+  // The Hall of Fame, the fourth line of the main menu, has the record on every map and marks the holder's own.
+  await finish(bob, 1000 - Math.floor(Math.random() * 300)); // quicker than runs left over from an earlier check, most likely
+  const record = (await (await fetch(origin + "/times?map=13")).json()).top[0];
+  for (const [page, name] of [[ann, "fame-wide"], [bob, "fame-phone"]]) {
+    await page.reload();
+    await page.evaluate(async () => { window.game = await import("/game.js"); });
+    const answer = page.waitForResponse((r) => r.url().includes("/times?pid="));
+    const tap = (dy) => page.evaluate((dy) => {
+      const c = document.getElementById("c"), r = c.getBoundingClientRect();
+      c.dispatchEvent(new PointerEvent("pointerdown", {
+        clientX: r.left + r.width / 2, clientY: r.top + (dy * r.height) / game.H, bubbles: true,
+      }));
+    }, dy);
+    const H = await page.evaluate(() => game.H);
+    await tap(H / 2 + 446 - 300);
+    assert.equal(await page.evaluate(() => game.state), "fame");
+    const { records } = await (await answer).json();
+    assert.deepEqual([records[13].c, records[13].f], [record.c, record.f]);
+    await page.waitForTimeout(300);
+    await shot(page, name);
+    await tap(H - 36);
+    assert.equal(await page.evaluate(() => game.state), "menu");
+    await page.waitForTimeout(100);
+    await shot(page, name.replace("fame", "menu"));
+  }
   assert.deepEqual(errors, []);
-  console.log("Highscores: submitting, order, own place, privacy and restart passed.");
+  console.log("Highscores: submitting, order, own place, privacy, restart and the Hall of Fame passed.");
 } finally {
   await browser.close();
 }
