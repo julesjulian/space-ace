@@ -44,6 +44,7 @@ const MAPS = [
   [95041,13], [102960,13], [110879,3], [118798,5], [126717,7], [134636,7],
   [142555,5], [150474,7], [158394,7], [166312,9], [174231,5], [182150,11],
   [190069,7], [77331,9], [398200,9], [271828,9],
+  [314159,7],
 ];
 const catalog = "1." + MAPS.map(([seed]) => seed).join(".");
 
@@ -107,7 +108,9 @@ export class Room extends DurableObject {
     if (players.some((pid, i) => pid !== this.st.players[i])) this.st.wins = [0, 0];
     this.st = { ...this.st, players, winner: null, map, rid: this.st.rid + 1, taken: {}, live: true };
     this.save();
-    this.all({ t: "go", map, rid: this.st.rid, wins: this.st.wins });
+    // Some maps are different every round. The layout number makes both players build the same one.
+    const layout = crypto.getRandomValues(new Uint32Array(1))[0];
+    this.all({ t: "go", map, layout, rid: this.st.rid, wins: this.st.wins });
   }
   take(slot, i) {
     const st = this.st;

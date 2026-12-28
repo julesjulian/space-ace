@@ -1306,7 +1306,8 @@ function drawTiles() {
   g.lineWidth = 1;
   g.stroke(SEAM);
 }
-function newRound(n) {
+// layout picks the version of a map that has fx.vary; online the room sends it, so both players get the same one.
+function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   hidePostActions();
   map = n;
   parts = [];
@@ -1316,7 +1317,7 @@ function newRound(n) {
   overlay = null;
   omSel = 0;
   if (mode == "time") times.load(MAPS[n][4].seed);
-  const m = MAPS[n],
+  const m = MAPS[n][4].vary?.(layout) ?? MAPS[n],
     h = m[0],
     sat = m[1],
     r = rng(m[4].seed),
@@ -2506,7 +2507,7 @@ function net(m) {
     joinAlerts?.clear();
     wins = m.wins;
     document.title = baseTitle;
-    newRound(m.map);
+    newRound(m.map, m.layout);
     P2.tx = P2.x;
     P2.ty = P2.y;
     P2.th = 0;

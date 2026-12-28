@@ -179,6 +179,29 @@ try {
   });
   assert.deepEqual(restarted, ["bot", "play", 0, true, true]);
   console.log("Restarting against the bot starts over and counts for nothing.");
+  // A map with a vary option is different every time, Restart included, and the bot can finish each version.
+  const mazes = await page.evaluate(async () => {
+    const game = await import("/game.js");
+    const press = (code) => dispatchEvent(new KeyboardEvent("keydown", { code }));
+    const shape = () => JSON.stringify(game.circ.map((c) => [c.x, c.y]));
+    const seen = [], stalled = [];
+    MAPS.forEach((map, i) => {
+      if (!map[4].vary) return;
+      game.changeMap(i);
+      for (let k = 0; k < 8; k++) {
+        seen.push(shape());
+        if (game.pads.length !== map[4].pads) stalled.push(`${NAMES[i]}: ${game.pads.length} pads`);
+        for (let frame = 0; frame < 6 * 60 * 60 && game.state === "play"; frame++) game.update();
+        if (game.P2.n < game.need) stalled.push(`${NAMES[i]}: bot at ${game.P2.n}/${game.need} with circles ${shape()}`);
+        game.changeMap(i);
+        ["KeyM", "Enter"].forEach(press);
+      }
+    });
+    return { seen, stalled };
+  });
+  assert.deepEqual(mazes.stalled, []);
+  assert.equal(new Set(mazes.seen).size, mazes.seen.length);
+  console.log(`Bot finished ${mazes.seen.length} different mazes.`);
   assert.ok(races.length > 0);
   for (const race of races) {
     assert.equal(race.circles, race.expected, race.name);

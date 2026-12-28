@@ -39,7 +39,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
   const names = new Set();
   const seeds = new Set();
   const allowedOptions = new Set([
-    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust",
+    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary",
   ]);
 
   for (const { name, map, file } of maps) {
@@ -176,4 +176,46 @@ test("Hadrons pushes ships around the ring, never past its speed of light", asyn
     physics.step(slow, 0, 0, 1);
   }
   assert.ok(physics.ringAt(slow.x, slow.y).angle > before);
+});
+
+test("Knossos is a different maze every round, always open, and always about as much flying", () => {
+  const { map } = maps.find((m) => m.name === "Knossos");
+  const N = 9, PITCH = 2016 / N, cell = ([x, y]) => Math.floor(y / PITCH) * N + Math.floor(x / PITCH);
+  const seen = new Set(), tours = [];
+  for (let layout = 0; layout < 80; layout++) {
+    const maze = map[4].vary(layout * 53687091), { circ, stops } = maze[4], open = Array.from({ length: N * N }, () => []);
+    const calls = drawCalls(maze);
+    assert.deepEqual(drawCalls(map[4].vary(layout * 53687091)), calls, "the same layout gives the same maze");
+    assert.equal(maze[4].seed, map[4].seed);
+    assert.equal(circ.length, map[4].circ.length);
+    seen.add(JSON.stringify(calls));
+    for (const { op, args: [, x, y, X, Y] } of calls) {
+      assert.equal(op, "P");
+      const a = cell([x, y]), b = cell([X, Y]);
+      assert.ok(Math.abs(x - X) + Math.abs(y - Y) === PITCH, "passages join neighbouring cells");
+      open[a].push(b);
+      open[b].push(a);
+    }
+    const walk = (from) => {
+      const steps = new Map([[from, 0]]);
+      for (const [c, n] of steps) for (const o of open[c]) if (!steps.has(o)) steps.set(o, n + 1);
+      return steps;
+    };
+    const start = cell(maze[2]), circles = circ.map(cell), pads = [start, ...stops.map(cell)];
+    assert.equal(walk(start).size, N * N, "every cell can be reached");
+    assert.equal(new Set([...circles, ...pads]).size, circles.length + pads.length, "circles and pads keep apart");
+    for (const p of pads) assert.ok(!open[p].includes(p + N), "every pad has a floor");
+    // The shortest way through all circles, trying every order.
+    const far = new Map([start, ...circles].map((c) => [c, walk(c)]));
+    let best = Infinity;
+    const visit = (at, left, n) => {
+      if (n >= best) return;
+      if (!left.length) best = n;
+      for (const c of left) visit(c, left.filter((o) => o !== c), n + far.get(at).get(c));
+    };
+    visit(start, circles, 0);
+    tours.push(best);
+  }
+  assert.equal(seen.size, 80);
+  assert.ok(Math.max(...tours) / Math.min(...tours) < 1.25, `${Math.min(...tours)} to ${Math.max(...tours)} cells`);
 });

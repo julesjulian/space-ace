@@ -157,6 +157,19 @@ try {
       await waitForState(player.page, "play");
     }
   };
+  // Both players fly the same maze, and the next round has another one.
+  const mazes = [];
+  for (let k = 0; k < 2; k++) {
+    await changeMap(host, "Knossos");
+    const [a, b] = await Promise.all(players.map(({ page }) => page.evaluate(() => {
+      let walls = "";
+      for (let y = 8; y < 4032; y += 32) for (let x = 8; x < 4032; x += 32) walls += game.physics.solid(x, y) ? 1 : 0;
+      return JSON.stringify([walls, game.circ.map((c) => [c.x, c.y]), game.pads.map((p) => [p.x, p.py])]);
+    })));
+    assert.equal(a, b);
+    mazes.push(a);
+  }
+  assert.notEqual(mazes[0], mazes[1]);
   // The host collects one of Genesis's three circles, and both players see it.
   const collectOne = async () => {
     await host.page.evaluate(() => {

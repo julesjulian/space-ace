@@ -94,6 +94,8 @@ test("a race starts only after both players are ready and broadcasts the same ma
   assert.equal(room.att(b).ready, true);
   const goA = a.sent.find((m) => m.t === "go");
   const goB = b.sent.find((m) => m.t === "go");
+  assert.ok(Number.isInteger(goA.layout));
+  assert.equal(goB.layout, goA.layout, "both players build the same layout");
   assert.ok(goA && goB);
   assert.equal(goA.map, room.st.map);
   assert.equal(goA.rid, 1);
