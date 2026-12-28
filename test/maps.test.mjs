@@ -39,7 +39,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
   const names = new Set();
   const seeds = new Set();
   const allowedOptions = new Set([
-    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary",
+    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin",
   ]);
 
   for (const { name, map, file } of maps) {
@@ -88,6 +88,10 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
     if ("radial" in options) {
       assert.ok(Array.isArray(options.radial) && (options.radial.length === 3 || options.radial.length === 4), `${file}: radial gravity`);
       assert.ok(options.radial.every(Number.isFinite), `${file}: radial gravity should be numeric`);
+    }
+    if ("spin" in options) {
+      assert.ok(Array.isArray(options.spin) && options.spin.length === 3, `${file}: spin`);
+      assert.ok(options.spin.every(Number.isFinite), `${file}: spin should be numeric`);
     }
     if ("circ" in options) {
       assert.ok(Array.isArray(options.circ) && options.circ.length >= 3, `${file}: circ list`);
@@ -218,4 +222,22 @@ test("Knossos is a different maze every round, always open, and always about as 
   }
   assert.equal(seen.size, 80);
   assert.ok(Math.max(...tours) / Math.min(...tours) < 1.25, `${Math.min(...tours)} to ${Math.max(...tours)} cells`);
+});
+
+test("Broken Spoke flings ships outwards, in proportion to their distance from the hub", async () => {
+  const { createPhysics } = await import("../public/physics.js");
+  const { map } = maps.find((m) => m.name === "Broken Spoke");
+  const fx = map[4],
+    [hx, hy] = fx.spin.map((v) => v * 2);
+  const physics = createPhysics({ mask: new Uint8Array(2016 * 2016), pads: [], options: fx });
+  assert.deepEqual(physics.gravAt(hx, hy), [0, 0]);
+  const near = physics.gravAt(hx + 600, hy)[0],
+    far = physics.gravAt(hx - 1800, hy)[0];
+  assert.ok(near > 0 && Math.abs(far + 3 * near) < 1e-12);
+  // Weightless in the hub, where ships start.
+  const ship = physics.spawn({ x: map[2][0] * 2, py: map[2][1] * 2, air: 1 });
+  for (let i = 0; i < 600; i++) physics.step(ship, 0, 0, 0);
+  assert.deepEqual([ship.x, ship.y], [hx, hy]);
+  // Thrust still beats the pull at the rim, with room to spare.
+  assert.ok(Math.abs(physics.gravAt(hx, hy + 1880)[1]) < 0.13 * 0.6);
 });
