@@ -102,6 +102,28 @@ test("a race starts only after both players are ready and broadcasts the same ma
   assert.deepEqual(goA, goB);
 });
 
+test("the map picked while waiting is raced first, and only once", async () => {
+  const { room, ctx } = await makeRoom();
+  const host = join(ctx, { slot: 0, pid: "a", room: "TEST", ready: false });
+  for (const i of [-1, MAPS.length, 1.5, "3"]) await send(room, host, { t: "pick", i });
+  assert.equal(room.st.pick, null);
+  await send(room, host, { t: "pick", i: 3 });
+  await send(room, host, { t: "pick", i: null });
+  assert.equal(host.sent.at(-1).map, null);
+  await send(room, host, { t: "pick", i: 5 });
+  assert.equal(host.sent.at(-1).map, 5);
+
+  const guest = join(ctx, { slot: 1, pid: "b", room: "TEST", ready: true });
+  await send(room, guest, { t: "pick", i: 7 });
+  assert.equal(room.st.pick, 5, "the map is up to whoever is waiting");
+  await send(room, host, { t: "start" });
+  assert.equal(guest.sent.find((m) => m.t === "go").map, 5);
+  assert.equal(room.st.pick, null);
+  await send(room, host, { t: "pick", i: 6 });
+  assert.equal(room.st.pick, null, "not during a race");
+  assert.notEqual(room.nextMap(), 5, "not twice in a row");
+});
+
 test("ship updates relay only to the other player with clamped values", async () => {
   const { room, ctx } = await makeRoom();
   const a = join(ctx, { slot: 0, pid: "a", room: "TEST", ready: true });
@@ -222,7 +244,7 @@ test("closing one connection makes the remaining player wait again", async () =>
   assert.equal(room.att(a).gone, 1);
   assert.equal(room.att(b).ready, false);
   assert.equal(room.st.live, false);
-  assert.deepEqual(b.sent.at(-1), { t: "peer", n: 1, me: false, them: false });
+  assert.deepEqual(b.sent.at(-1), { t: "peer", n: 1, me: false, them: false, map: null });
 });
 
 const enc = new TextEncoder();

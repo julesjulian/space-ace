@@ -54,7 +54,7 @@ const catalog = "1." + MAPS.map(([seed]) => seed).join(".");
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.st = { map: -1, rid: 0, taken: {}, live: false, catalog, bag: [], wins: [0, 0], players: [] };
+    this.st = { map: -1, pick: null, rid: 0, taken: {}, live: false, catalog, bag: [], wins: [0, 0], players: [] };
     ctx.blockConcurrencyWhile(async () => {
       const s = await ctx.storage.get("st");
       if (s?.catalog === catalog) Object.assign(this.st, s);
@@ -74,17 +74,17 @@ export class Room extends DurableObject {
   all(o, except) {
     for (const w of this.socks(except)) { try { w.send(j(o)); } catch {} }
   }
-  // Tell each player how many are here and who is ready.
+  // Tell each player how many are here, who is ready, and which map was picked for the first race, if any.
   peers(except) {
     const s = this.socks(except);
     for (const w of s) {
       const o = s.find((x) => x !== w);
-      try { w.send(j({ t: "peer", n: s.length, me: !!this.att(w).ready, them: !!(o && this.att(o).ready) })); } catch {}
+      try { w.send(j({ t: "peer", n: s.length, me: !!this.att(w).ready, them: !!(o && this.att(o).ready), map: this.st.pick ?? null })); } catch {}
     }
   }
   maybeGo() {
     const s = this.socks();
-    if (s.length === 2 && !this.st.live && s.every((w) => this.att(w).ready)) this.go(this.nextMap());
+    if (s.length === 2 && !this.st.live && s.every((w) => this.att(w).ready)) this.go(this.st.pick ?? this.nextMap());
   }
   // Maps come in a shuffled order: a random first map, then none again until the room has raced them all, and
   // never the same map twice in a row. The room picks, so both players always fly the same one.
@@ -106,7 +106,7 @@ export class Room extends DurableObject {
     }
     // Keep the score across reconnects, but start fresh for a different pairing.
     if (players.some((pid, i) => pid !== this.st.players[i])) this.st.wins = [0, 0];
-    this.st = { ...this.st, players, winner: null, map, rid: this.st.rid + 1, taken: {}, live: true };
+    this.st = { ...this.st, players, winner: null, map, pick: null, bag: this.st.bag.filter((i) => i !== map), rid: this.st.rid + 1, taken: {}, live: true };
     this.save();
     // Some maps are different every round. The layout number makes both players build the same one.
     const layout = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -205,6 +205,14 @@ export class Room extends DurableObject {
     if (!old && !socks.length) {
       this.st.players = [];
       this.st.wins = [0, 0];
+      this.st.pick = null;
+      this.save();
+    }
+    // An invite link can name the map for the first race. What was picked in the room comes first, since the link may
+    // be older, and once the two have raced, opening the link again changes nothing.
+    const map = u.searchParams.get("map");
+    if (/^\d{1,3}$/.test(map) && +map < MAPS.length && this.st.pick == null && !this.st.players.length) {
+      this.st.pick = +map;
       this.save();
     }
     if (slot === undefined) slot = socks.map((w) => this.att(w).slot).includes(0) ? 1 : 0;
@@ -234,6 +242,10 @@ export class Room extends DurableObject {
       this.go(this.nextMap());
     } else if (m.t === "map" && Number.isInteger(m.i) && m.i >= 0 && m.i < MAPS.length) {
       this.go(m.i);
+    } else if (m.t === "pick" && !st.live && !a.ready && (m.i === null || (Number.isInteger(m.i) && m.i >= 0 && m.i < MAPS.length))) {
+      // Whoever is waiting picks the map for the first race, or null for any.
+      st.pick = m.i;
+      this.save(); this.peers();
     } else if (m.t === "start") {
       this.set(ws, { ready: true }); this.peers(); this.maybeGo();
     } else if (m.t === "me" && typeof m.c === "string" && /^[A-Z]{2}$/.test(m.c)) {

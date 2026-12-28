@@ -3,7 +3,7 @@ import { createJoinAlerts } from "./join-alerts.js";
 import { createLobby } from "./lobby.js";
 import { createNavigation } from "./navigation.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
-import { connectRoom, roomUrl, lobbyUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
+import { connectRoom, roomUrl, mapSlug, findMap, lobbyUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
 import { createTimes } from "./times.js";
 import { createRecord } from "./record.js";
 let W = 800,
@@ -246,11 +246,7 @@ function tgSync() {
 }
 function back() {
   if (overlay) {
-    if (overlay == "main") closeOverlay();
-    else {
-      overlay = "main";
-      omSel = 0;
-    }
+    overlayBack();
   } else if (state == "join") {
     history.replaceState(null, "", location.pathname + location.hash);
     state = "menu";
@@ -351,7 +347,7 @@ if (!CTRLS.includes(ctrl)) ctrl = "multi";
 function syncLobbyAndSettings() {
   const on = state == "settings",
     r = cv.getBoundingClientRect(),
-    waiting = !!(joinAlerts && !rival && state === "lobby" && mp?.open && mp.n === 1),
+    waiting = !!(joinAlerts && !overlay && !rival && state === "lobby" && mp?.open && mp.n === 1),
     k = [on, waiting, r.left, r.top, r.width, H].join(",");
   if (k === selKey) return;
   selKey = k;
@@ -449,11 +445,7 @@ addEventListener("keydown", (e) => {
     }
     if (e.code == "Escape") {
       e.preventDefault();
-      if (overlay == "main") closeOverlay();
-      else {
-        overlay = "main";
-        omSel = 0;
-      }
+      overlayBack();
       return;
     }
     const n =
@@ -716,6 +708,14 @@ function closeOverlay() {
   clearInputs();
   syncControlDOM();
 }
+// One step back. The map list also opens in the waiting room, where there's no menu behind it.
+function overlayBack() {
+  if (overlay == "main" || state == "lobby") closeOverlay();
+  else {
+    overlay = "main";
+    omSel = 0;
+  }
+}
 function overlayBox() {
   if (overlay == "maps") {
     const bw = Math.min(W - 40, 720),
@@ -773,8 +773,18 @@ function ctrlHit(mx, my, L) {
   }
   return -1;
 }
+// While you wait for a friend, you can pick the map for your first race. The room keeps it and tells you both.
+const canPick = () => state == "lobby" && !rival && !!mp?.open && mp.n === 1;
+function pickMap(i) {
+  pick = i;
+  send({ t: "pick", i });
+  closeOverlay();
+}
+// The last line of the map list: back to the menu, or no particular map in the waiting room.
+const mapListEnd = () => (state == "lobby" ? pickMap(null) : overlayBack());
 function changeMap(i) {
   if (!Number.isInteger(i) || i < 0 || i >= MAPS.length) return;
+  if (state == "lobby") return pickMap(i);
   if (mp) {
     forfeit();
     send({ t: "map", i });
@@ -812,20 +822,14 @@ function activateOverlay() {
       omSel = 0;
     }
   } else if (overlay == "maps") {
-    if (omSel === MAP_ORDER.length) {
-      overlay = "main";
-      omSel = 0;
-    } else changeMap(MAP_ORDER[omSel]);
+    if (omSel === MAP_ORDER.length) mapListEnd();
+    else changeMap(MAP_ORDER[omSel]);
   }
 }
 function overlayClick(mx, my) {
   const b = overlayBox();
   if (mx < b.x || mx > b.x + b.w || my < b.y || my > b.y + b.h) {
-    if (overlay == "main") closeOverlay();
-    else {
-      overlay = "main";
-      omSel = 0;
-    }
+    overlayBack();
     return;
   }
   if (overlay == "main") {
@@ -851,8 +855,7 @@ function overlayClick(mx, my) {
     }
   } else if (overlay == "maps") {
     if (my >= b.y + b.h - 46 && my <= b.y + b.h) {
-      overlay = "main";
-      omSel = 0;
+      mapListEnd();
       return;
     }
     const x0 = b.x + 16,
@@ -1019,7 +1022,7 @@ function click(e) {
       msel = 3;
     }
   } else if (state == "join") {
-    if (!e || (y >= 330 && y < 410)) startMP(room);
+    if (!e || (y >= 330 && y < 410)) startMP(room, false, null, pick);
     else if (y >= 520) back();
   } else if (state == "over") advanceMap();
   else if (state == "lobby") {
@@ -1028,7 +1031,10 @@ function click(e) {
     else if (mp.open && mp.n >= 2) {
       if (!mp.me) send({ t: "start" });
     } // your friend is here: start the race
-    else if (mp.open) rival || share();
+    else if (has && canPick() && y >= 300 && y < 346) {
+      overlay = "maps";
+      omSel = pick == null ? MAP_ORDER.length : MAP_ORDER.indexOf(pick);
+    } else if (mp.open) rival || share();
     else if (mp.closed && !mp.full) rejoin();
   }
 }
@@ -2012,17 +2018,18 @@ function drawOverlay() {
       txt("Back", W / 2, b.y + b.h - 34, 22, omSel === 0 ? "#7dff9a" : "#cfd2ff");
     }
   } else if (overlay == "maps") {
-    txt("Change Map", W / 2, b.y + 48, 30, "#b9bdff");
+    txt(state == "lobby" ? "Pick a map" : "Change Map", W / 2, b.y + 48, 30, "#b9bdff");
     const x0 = b.x + 16,
       y0 = b.y + 80,
       cw = (b.w - 32) / b.cols,
-      rh = 34;
+      rh = 34,
+      current = state == "lobby" ? pick : map;
     MAP_ORDER.forEach((mi, k) => {
       const col = k % b.cols,
         row = Math.floor(k / b.cols),
         x = x0 + col * cw,
         y = y0 + row * rh + 24;
-      if (omSel === k || map === mi) {
+      if (omSel === k || current === mi) {
         g.fillStyle = omSel === k ? "rgba(255,220,60,.15)" : "rgba(125,255,154,.12)";
         g.fillRect(x + 2, y - 20, cw - 4, 28);
       }
@@ -2036,10 +2043,10 @@ function drawOverlay() {
         g.stroke();
         g.restore();
       }
-      txt(NAMES[mi], x + 6, y, 15, omSel === k ? "#ffdc3c" : map === mi ? "#7dff9a" : "#cfd2ff", "left");
+      txt(NAMES[mi], x + 6, y, 15, omSel === k ? "#ffdc3c" : current === mi ? "#7dff9a" : "#cfd2ff", "left");
     });
     if (omSel === MAP_ORDER.length) frame(b.y + b.h - 47, 44, "#7dff9a");
-    txt("Back", W / 2, b.y + b.h - 16, 20, omSel === MAP_ORDER.length ? "#7dff9a" : "#cfd2ff");
+    txt(state == "lobby" ? "Any map" : "Back", W / 2, b.y + b.h - 16, 20, omSel === MAP_ORDER.length || current == null ? "#7dff9a" : "#cfd2ff");
   }
   g.restore();
 }
@@ -2108,14 +2115,15 @@ function draw() {
   g.fillStyle = "#000";
   g.fillRect(0, 0, W, H);
   const o = oy();
-  picker.sync(picking(), state == "join" ? "Then join the race in room " + room : "It\u2019s shown next to your times and to your opponents");
+  picker.sync(picking(), state == "join" ? "Then join the race in room " + room + (pick == null ? "" : " on " + NAMES[pick]) : "It\u2019s shown next to your times and to your opponents");
   if (picking()) {
     menuSceneInit();
     drawMenuScene();
     return;
   }
   if (state == "lobby") {
-    txt(rival ? "Online race" : "Play a friend", W / 2, o + 200, 40, "#b79bff");
+    const alone = !rival && !(mp && mp.open && mp.n >= 2);
+    txt(rival ? "Online race" : "Play a friend", W / 2, o + (alone ? 160 : 200), 40, "#b79bff");
     if (rival) {
       // Matched through the lobby: the race starts by itself, so there's no code to share and nothing to tap.
       txt(mp?.closed ? lmsg : "Waiting for " + (rival.n || "your opponent from " + cname(rival.c)) + "…", W / 2, o + 300, 20, "#cfd2ff");
@@ -2126,9 +2134,11 @@ function draw() {
         txt((oppN || "Your friend") + " is here!", W / 2, o + 300, 36, "#7dff9a");
         txt("Tap to start the race", W / 2, o + 370, 26, "#ffdc3c");
       } else txt("Waiting for " + (oppN || "your friend") + " to start the race…", W / 2, o + 300, 20, "#cfd2ff");
+      if (pick != null) txt("Map: " + NAMES[pick], W / 2, o + 425, 24, "#cfd2ff");
     } else {
-      txt(lmsg, W / 2, o + 270, 19, "#cfd2ff");
-      txt("Room " + room, W / 2, o + 335, 38, "#7dff9a");
+      txt(lmsg, W / 2, o + 215, 19, "#cfd2ff");
+      txt("Room " + room, W / 2, o + 275, 38, "#7dff9a");
+      if (canPick()) txt("Map: " + (pick == null ? "any" : NAMES[pick]) + " ▾", W / 2, o + 332, 26, "#cfd2ff");
       if (mp && mp.open) txt("Tap to share the invite link", W / 2, o + 390, 22, "#ffdc3c");
       else if (mp && mp.closed && !mp.full) txt("Tap to reconnect", W / 2, o + 405, 22, "#ffdc3c");
       if (mp && mp.open && mp.tgok && tgWrite !== false)
@@ -2136,11 +2146,13 @@ function draw() {
     }
     txt("Tap down here to leave", W / 2, H - 60, 16, "#8f93c8");
     fsIcon();
+    if (overlay) drawOverlay();
     return;
   }
   if (state == "join") {
     txt("Space Ace", W / 2, o + 150, 64, "#b9bdff");
     txt("You\u2019re invited to room " + room, W / 2, o + 230, 22, "#cfd2ff");
+    if (pick != null) txt("Map: " + NAMES[pick], W / 2, o + 285, 28, "#ffdc3c");
     txt("▶ Join the race", W / 2, o + 378, 32, "#7dff9a");
     txt("or go to the menu", W / 2, o + 560, 16, "#8f93c8");
     fsIcon();
@@ -2349,6 +2361,7 @@ let mp = null,
   oppC = null,
   oppN = "",
   room = "",
+  pick = null, // the map for the first race in this room, by position, or null for any
   lmsg = "";
 const RESIGNED = "Your opponent resigned",
   CALLED_OFF = "Called Off";
@@ -2392,7 +2405,7 @@ function awaitRival() {
     lobby.notice(who, "left");
   }, 12000);
 }
-const rejoin = () => startMP(room, false, rival);
+const rejoin = () => startMP(room, false, rival, pick);
 function leave() {
   clearTimeout(rivalTimer);
   rival = null;
@@ -2401,6 +2414,7 @@ function leave() {
   mp = null;
   oppC = null;
   oppN = "";
+  pick = null;
   cd = 0;
   menuArm = 0;
   overlay = null;
@@ -2411,19 +2425,20 @@ function leave() {
   document.title = baseTitle;
 }
 function share() {
-  const u = location.origin + location.pathname + "?r=" + room;
+  const u = location.origin + location.pathname + "?r=" + room + (pick == null ? "" : "&map=" + mapSlug(NAMES[pick])),
+    text = `Race me ${pick == null ? "" : `on ${NAMES[pick]} `}in Space Ace!`;
   if (tg) {
     try {
-      const l = TG_BOT ? `https://t.me/${TG_BOT}?startapp=${room}` : u; // Telegram's chat picker
+      const l = TG_BOT ? `https://t.me/${TG_BOT}?startapp=${room}${pick == null ? "" : "_" + mapSlug(NAMES[pick])}` : u; // Telegram's chat picker
       tg.openTelegramLink(
         "https://t.me/share/url?url=" +
           encodeURIComponent(l) +
           "&text=" +
-          encodeURIComponent("Race me in Space Ace! Room " + room),
+          encodeURIComponent(`${text} Room ${room}`),
       );
     } catch (e) {}
   } else if (navigator.share)
-    navigator.share({ title: "Space Ace", text: "Race me in Space Ace!", url: u }).catch(() => {});
+    navigator.share({ title: "Space Ace", text, url: u }).catch(() => {});
   else if (navigator.clipboard) {
     navigator.clipboard.writeText(u);
     lmsg = "Invite link copied!";
@@ -2431,8 +2446,10 @@ function share() {
 }
 // host: you opened a new room. In Telegram, Telegram then asks whether the bot may message you (once).
 // who: the opponent, when the lobby matched you.
-function startMP(code, host, who = null) {
+// at: the map for the first race, if the invite link names one or you had picked one before the connection dropped.
+function startMP(code, host, who = null, at = null) {
   leave();
+  pick = at;
   rival = who;
   room = code;
   mode = "online";
@@ -2449,7 +2466,7 @@ function startMP(code, host, who = null) {
         });
       } catch (e) {}
   }
-  const ws = new WebSocket(roomUrl(location.origin, code, myPid, MAPS));
+  const ws = new WebSocket(roomUrl(location.origin, code, myPid, MAPS, pick));
   mp = connectRoom(ws, MAPS, {
     onOpen() {
       lmsg = "Waiting for your friend…";
@@ -2479,6 +2496,7 @@ function net(m) {
     if (/^[A-Z]{2}$/.test(m.c)) oppC = m.c;
     oppN = clean(m.n);
   } else if (m.t == "peer") {
+    pick = MAPS[m.map] ? m.map : null;
     if (rival && !m.me) send({ t: "start" }); // both of you already said yes
     document.title = !rival && m.n >= 2 && !m.me ? "▶ Your friend is here · " + baseTitle : baseTitle;
     if (m.friendJoined && state === "lobby") joinAlerts?.joined(room);
@@ -2505,6 +2523,7 @@ function net(m) {
     endRound(CALLED_OFF, m.p === mp.slot ? "You withdrew" : "Your opponent withdrew");
   } else if (m.t == "go") {
     joinAlerts?.clear();
+    pick = null;
     wins = m.wins;
     document.title = baseTitle;
     newRound(m.map, m.layout);
@@ -2550,18 +2569,21 @@ function loop(t) {
 requestAnimationFrame(loop);
 // Invite links open a join screen first, so the friend can pick a country before the race: ?r=CODE on the web,
 // t.me/<bot>?startapp=CODE in Telegram (Telegram passes the code on as ?tgWebAppStartParam=CODE).
+// The link can name a map for the first race, as in ?r=CODE&map=seven-seas or startapp=CODE_seven-seas. A name we
+// don't know is ignored, and the room picks as usual.
 // CODE_back comes from the bot's "your friend joined" message: that's you coming back, so it goes straight in.
-function openInvite(s) {
+function openInvite(s, at) {
   const [c, back] = String(s).split("_");
   room = roomOf(c);
   if (!room) return;
-  if (back == "back") startMP(room);
-  else state = "join";
+  if (back == "back") return startMP(room);
+  pick = findMap(NAMES, at || back);
+  state = "join";
 }
 if (typeof location != "undefined") {
   const q = new URLSearchParams(location.search),
     qr = q.get("r") || q.get("tgWebAppStartParam");
-  if (qr) openInvite(qr);
+  if (qr) openInvite(qr, q.get("map"));
 }
 
 export { changeMap, update, draw, state, mode, W, H, camx, camy, P1, P2, need, circ, pads, physics, WP as openPath };

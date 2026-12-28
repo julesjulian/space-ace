@@ -8,7 +8,7 @@ const invite = origin + "/?r=" + randomUUID().slice(0, 8);
 const browser = await chromium.launch();
 const errors = [];
 
-async function join() {
+async function join(url = invite, keys = ["Enter"]) {
   // Each new browser context gets a distinct localStorage player ID.
   const page = await browser.newPage();
   const messages = [];
@@ -24,13 +24,13 @@ async function join() {
     window.requestAnimationFrame = () => {};
     localStorage.setItem("sa_country", "DE");
   });
-  await page.goto(invite);
+  await page.goto(url);
   await page.evaluate(async () => {
     window.game = await import("/game.js");
     game.draw();
   });
   const socket = page.waitForEvent("websocket", { timeout: 5000 });
-  await page.keyboard.press("Enter");
+  for (const key of keys) await page.keyboard.press(key);
   return { page, messages, ws: await socket };
 }
 
@@ -213,6 +213,71 @@ try {
   await shot(host.page, "opponent-left");
   await guest.page.close();
   await waitForState(host.page, "lobby");
+
+  // Challenge a friend on a particular map: pick it in the waiting room, and the link you share carries it.
+  const tap = (page, y) => page.evaluate((y) => {
+    const c = document.getElementById("c"), r = c.getBoundingClientRect();
+    c.dispatchEvent(new PointerEvent("pointerdown", {
+      clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 + ((y - 300) * r.height) / game.H, bubbles: true,
+    }));
+  }, y);
+  const peers = async (player, map) => {
+    while (player.messages.findLast((m) => m.t === "peer")?.map !== map) await player.page.waitForTimeout(50);
+  };
+  const share = async ({ page }) => {
+    await page.evaluate(() => {
+      navigator.share = async ({ url }) => { window.shared = url; };
+    });
+    await tap(page, 390);
+    return page.evaluate(() => window.shared);
+  };
+  const first = ({ messages }) => messages.find((m) => m.t === "go").map;
+  const nameOf = (player) => player.page.evaluate((i) => NAMES[i], first(player));
+  const ann = await join(origin, ["ArrowDown", "ArrowDown", "Enter"]);
+  await peers(ann, null);
+  await shot(ann.page, "pick-any");
+  assert.equal(new URL(await share(ann)).searchParams.get("map"), null);
+  // Backing out of the list changes nothing, and closes it.
+  await tap(ann.page, 325);
+  await shot(ann.page, "pick-list");
+  await press(ann, "Escape", "Escape");
+  await waitForState(ann.page, "menu");
+  const bob = await join(origin, ["ArrowDown", "ArrowDown", "Enter"]);
+  await peers(bob, null);
+  const wanted = await bob.page.evaluate(() => NAMES.indexOf("L'Hexagone"));
+  await tap(bob.page, 325);
+  // The list opens on "Any map", below the maps in alphabetical order.
+  const up = await bob.page.evaluate(() => NAMES.length - 1 - [...NAMES].sort((a, b) => a.localeCompare(b)).indexOf("L'Hexagone"));
+  await press(bob, "ArrowUp", ...Array(up).fill("ArrowLeft"), "Enter");
+  await peers(bob, wanted);
+  await shot(bob.page, "picked");
+  const link = await share(bob);
+  assert.equal(new URL(link).searchParams.get("map"), "lhexagone");
+  const cat = await browser.newPage();
+  await cat.addInitScript(() => localStorage.setItem("sa_country", "DE"));
+  await cat.goto(link);
+  await cat.evaluate(async () => { window.game = await import("/game.js"); });
+  assert.equal(await cat.evaluate(() => game.state), "join");
+  await shot(cat, "invited");
+  await cat.close();
+  const dan = await join(link);
+  await peers(dan, wanted);
+  await shot(dan.page, "guest-waiting");
+  await shot(bob.page, "friend-here");
+  await press(bob, "Enter");
+  for (const player of [bob, dan]) {
+    await waitForState(player.page, "play");
+    assert.equal(await nameOf(player), "L'Hexagone");
+  }
+  // With nobody in the room, the link alone is enough. Telegram has a single value for the room and the map.
+  const code = randomUUID().slice(0, 8);
+  const eve = await join(`${origin}/?tgWebAppStartParam=${code}_seven-seas`);
+  const fay = await join(`${origin}/?r=${code}&map=genesis`);
+  await peers(fay, await fay.page.evaluate(() => NAMES.indexOf("Seven Seas")));
+  await press(eve, "Enter");
+  await waitForState(fay.page, "play");
+  assert.equal(await nameOf(fay), "Seven Seas");
+
   assert.deepEqual(errors, []);
   console.log("Two-player race, scoring, rematch, withdrawing, resigning and disconnect passed.");
 } finally {

@@ -24,6 +24,12 @@ When someone else has the game open too, a line at the top names their country w
 
 You're visible while you're in the menu or flying alone, not in an online room, on an invite screen or in a hidden tab. Others see only your country and, in Telegram, your first name. Dismissing someone hides them until you reload the page. **Settings → Show when others are online** turns the line off and hides you.
 
+## Challenging a friend on a map
+
+After **Play a friend online**, tap **Map: any** in the waiting room to pick the map for your first race. The invite link then names it, as in `?r=ROOM&map=seven-seas`, and your friend sees it before joining. You can also add `&map=` to an invite link by hand, with the map's name in lower case and hyphens for spaces. Without it, or with a name the game doesn't know, the room picks a random map. After the first race, the room carries on as usual.
+
+If you change your mind after sharing the link, what you picked last counts. In Telegram the link is `?startapp=ROOM_seven-seas`.
+
 ## Highscores
 
 Every time trial you finish goes into the highscores, so one player can hold all five places, and the map's five best times appear above your result a moment after you finish. While you fly, the map's highscore is shown under the score as the time to beat, if it has one. Everyone sees only the country and the time. There are no accounts: each browser has a random ID, which marks your own runs for you and is never shown to anyone else.

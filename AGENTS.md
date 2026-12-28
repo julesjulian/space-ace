@@ -33,7 +33,7 @@ Run the first two after any change to the game or a map, and the third after a c
 - `state` in `game.js` says which screen you're on (`menu`, `settings`, `join`, `lobby`, `play`, `over`), and `mode` is `bot`, `time` or `online`. Check a change in all three modes. They share most code, but the rules differ.
 - Online, each phone simulates its own ship. The Room decides who got a circle, who won and which map is next. Wait for its answer instead of deciding on the page.
 - Messages about a race carry its round ID (`rid`), and the Room ignores those from an earlier round.
-- Maps are known by position in online messages and by seed in highscores and win counts. The order in `index.html` and in `MAPS` in `src/worker.js` must match.
+- Maps are known by position in online messages, by seed in highscores and win counts, and by name in invite links (`mapSlug()`), so renaming a map breaks links to it. The order in `index.html` and in `MAPS` in `src/worker.js` must match.
 - `sa_pid` in `localStorage` is the player's random ID. It reclaims a seat in a room, so never send it to another player.
 - Never list a private room's invite code anywhere.
 - The Lobby has no timers, so that it can sleep and stay within Cloudflare's free plan. Keep it that way.

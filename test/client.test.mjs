@@ -5,7 +5,7 @@ import { createTimes } from "../public/times.js";
 import { createRecord } from "../public/record.js";
 import assert from "node:assert/strict";
 import { createPhysics, WW, HH, WD } from "../public/physics.js";
-import { connectRoom, interpolateShip, roomUrl, resolvePostRoundControls, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "../public/multiplayer.js";
+import { connectRoom, findMap, interpolateShip, mapSlug, roomUrl, resolvePostRoundControls, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "../public/multiplayer.js";
 
 function world(options = {}) {
   return createPhysics({ mask: new Uint8Array(WW * HH), pads: [], options });
@@ -64,6 +64,17 @@ test("client sends ordered seeds, scopes commands and applies wins without a fra
   assert.deepEqual(events[1].wins, [1, 0]);
   assert.deepEqual(events[2].wins, [1, 0]);
   assert.equal(room.rid, 8);
+});
+
+test("an invite link can name a map", () => {
+  const names = ["Seven Seas", "L'Hexagone", "Das U"];
+  assert.deepEqual(names.map(mapSlug), ["seven-seas", "lhexagone", "das-u"]);
+  names.forEach((name, i) => assert.equal(findMap(names, mapSlug(name)), i));
+  for (const typed of ["Seven Seas", "sevenseas", "SEVEN_SEAS"]) assert.equal(findMap(names, typed), 0);
+  for (const none of [null, undefined, "", "--", "atlantis"]) assert.equal(findMap(names, none), null);
+  const maps = names.map((_, i) => [0, 0, [], null, { seed: i }]);
+  assert.equal(roomUrl("https://example.test", "TEST", "me", maps, 0).searchParams.get("map"), "0");
+  assert.equal(roomUrl("https://example.test", "TEST", "me", maps).searchParams.has("map"), false);
 });
 
 test("post-round controls preserve rotation, disable thrust, and allow next/rematch gestures in every mode", () => {

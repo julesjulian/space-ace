@@ -34,8 +34,25 @@ function socketUrl(path, origin, params, maps) {
   url.search = new URLSearchParams({ ...params, catalog });
   return url;
 }
-export const roomUrl = (origin, code, pid, maps) => socketUrl("/ws", origin, { room: code, pid }, maps);
+// map: the position of the map picked for the first race, if any.
+export const roomUrl = (origin, code, pid, maps, map = null) =>
+  socketUrl("/ws", origin, { room: code, pid, ...(map != null && { map }) }, maps);
 export const lobbyUrl = (origin, pid, maps) => socketUrl("/lobby", origin, { pid }, maps);
+
+// A map's name in an invite link: "L'Hexagone" is lhexagone, "Seven Seas" is seven-seas.
+export const mapSlug = (name) =>
+  name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f'\u2019]/g, "")
+    .replace(/[^a-z0-9]+/gi, "-")
+    .replace(/^-|-$/g, "")
+    .toLowerCase();
+// The position of the map a link names, or null. Links get typed by hand too, so "Seven Seas" and "sevenseas" also work.
+export function findMap(names, text) {
+  const bare = (s) => mapSlug(s).replaceAll("-", "");
+  const i = text ? names.findIndex((name) => bare(name) === bare(text)) : -1;
+  return i < 0 ? null : i;
+}
 
 // The connection owns the slot, round and readiness state. The game handles
 // only events for its current race, with scores ordered as [you, opponent].
