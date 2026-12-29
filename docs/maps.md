@@ -8,7 +8,7 @@ A map is one file in `public/maps/` that draws a cave and sets a few options. Th
 2. Add its script tag to `public/index.html`, after the last map.
 3. Add `[seed, number of circles]` to the end of `MAPS` in `src/worker.js`. With no `circ` option, the number is 13.
 4. Run `npm test` and `npm run test:game`. The second lets the bot fly every map and fails if it can't win within six minutes.
-5. Look at it in the browser, and fly it. Take a screenshot of the whole map and of the view in flight.
+5. Look at it in the browser, and fly it. `?mode=time&map=<name>` opens it directly, with the name in lower case and hyphens for spaces. Take a screenshot of the whole map and of the view in flight.
 
 Always add at the end, because online rooms pick maps by position. The game's own list is alphabetical anyway. Once a new map is live, tabs that were already open have to reload before they can race online.
 
@@ -93,7 +93,7 @@ Small changes in the pull matter a lot. On Broken Spoke, with the normal thrust 
 
 On a map with `forms`, ships fly through open tiles and wall tiles alike. What stops them is the edge between the two, and the crossings are tiles that are open on all sides.
 
-The colours depend on where the player is, in flight and on the minimap: the kind of tile you're in is black, and the other one has the wall colour. In a crossing, the side that the ship's nose points at is black (`forms.js`). It's only a matter of drawing, so nothing about it is sent online. The pattern goes on outside in much darker tiles that nobody can reach. The minimap shows only the part of the grid that the map fills, with plain dark grey around it. So you can always see which circles are on your side. A crossing is striped in black and the wall colour. The end of the map has the same line as the walls. Faint grey lines show the edges between tiles in the wall colour. What's black is plain.
+The colours depend on where the player is, in flight and on the minimap: the kind of tile you're in is black, and the other one has the wall colour. In a crossing, the side that the ship's nose points at is black (`forms.js`). Against an opponent, the world is the same for both: whoever flies out of a crossing turns the side they get to black, and only the circles there are shown and count. The other player can fly on through the purple, and turns it back at any crossing. Online, the Room keeps track of the side. The pattern goes on outside in much darker tiles that nobody can reach. The minimap shows only the part of the grid that the map fills, with plain dark grey around it. So you can always see which circles are on your side. A crossing is striped in black and the wall colour. The end of the map has the same line as the walls. Faint grey lines show the edges between tiles in the wall colour. What's black is plain.
 
 `forms` is `{ tiles, walls, rim, around }`. `tiles` holds three lists of polygons: the open tiles, the wall tiles and the crossings. The others are lists of lines `[x, y, x, y]`: `walls` along the edges that stop you, and `rim` along the end of the map. `around` holds two lists of polygons outside the map, which are only for show: the second is a little lighter.
 

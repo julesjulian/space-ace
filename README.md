@@ -16,7 +16,7 @@ The first time someone opens the game in a browser, it asks which country they r
 
 ## Learning to fly
 
-After the country question, a new player is offered a short tutorial: catch three circles, one at a time, land, then race a slow bot to three circles. It has its own small cave and explains the controls the player has. On a touch screen it first shows the three ways to steer, and lets you switch between them in the cave. A crash starts again from the last pad and keeps what's done, and a line says what went wrong or cheers you up. The lines are in `public/tutorial.js`. Someone who skips it finds it as the first line of the menu. Once it's finished, and for people who played before it existed, it's further down, above Settings. Whoever follows an invite link goes straight to the race and finds the tutorial in the menu later.
+After the country question, a new player is offered a short tutorial: catch three circles, one at a time, land, then race a slow bot to three circles. It has its own small cave and explains the controls the player has. On a touch screen it first shows the three ways to steer, and lets you switch between them in the cave. A crash starts again from the last pad and keeps what's done, and a line says what went wrong or cheers you up. The lines are in `public/tutorial.js`. Someone who skips it finds it as the first line of the menu. Once it's finished, and for people who played before it existed, it's further down, above Settings. Whoever follows an invite link or a link to a race goes straight there and finds the tutorial in the menu later.
 
 The browser remembers this as `sa_tutorial`, which is `new` or `done`.
 
@@ -35,6 +35,12 @@ You're visible while you're in the menu or flying alone, not in an online room, 
 After **Play a friend online**, tap **Map: any** in the waiting room to pick the map for your first race. The invite link then names it, as in `?r=ROOM&map=seven-seas`, and your friend sees it before joining. You can also add `&map=` to an invite link by hand, with the map's name in lower case and hyphens for spaces. Without it, or with a name the game doesn't know, the room picks a random map. After the first race, the room carries on as usual.
 
 If you change your mind after sharing the link, what you picked last counts. In Telegram the link is `?startapp=ROOM_seven-seas`.
+
+## Linking straight to a race
+
+`?mode=bot` starts a race against the bot and `?mode=time` a time trial, without going through the menu. Add `&map=` to pick the map, as in `?mode=time&map=seven-seas`. The name is written as in an invite link, and without it, or with one the game doesn't know, you get a random map. This works on preview builds too, so you can link to a new map there.
+
+Someone who hasn't picked a country yet is asked first, then the race starts. Reloading the page starts the linked race again, until you leave for the menu. An invite (`?r=`) wins over `mode`.
 
 ## Changing the map during a race
 
@@ -108,7 +114,7 @@ With `npm run dev` running, use `npm run test:online` in another terminal to exe
 - `public/multiplayer.js` manages the WebSocket protocol, round IDs, and opponent movement between updates.
 - `public/maps/` holds one file per map. To add a map, give it a unique seed, append its script tag to `index.html`, and append its seed and circle count to `MAPS` in `src/worker.js`. Generated layouts use 13 circles. A map that changes every round has a `vary` option, which builds it from a layout number (see `knossos.js`); online, the room picks the number so that both players fly the same one. Run the unit and browser checks after a change.
 - `src/worker.js` runs one Durable Object per invite code. It checks the ordered map seeds before admitting a player, relays ship positions, awards circles, and tracks wins for the current pair. Each round has its own ID so delayed messages cannot affect the next race.
-- `public/forms.js` works out which side of the Penrose map a ship is on, which decides the colours.
+- `public/forms.js` works out which side of the Penrose map a ship is on. That decides the colours and, against an opponent, which circles count.
 - `public/map-ask.js` shows the question about a new map during an online race. The Room decides whether an answer still counts.
 - One `Lobby` Durable Object, also in `src/worker.js`, knows who is free to race and passes challenges between them. An accepted challenge sends both players to a `Room` with a new code. It never shares player IDs, since those reclaim seats in a room. It keeps everything on the sockets and uses no timers, so it can hibernate and stay within the free plan. `public/lobby.js` is the page's side of it.
 - One `Ranking` Durable Object keeps the time trial times in its own SQLite table, so there is no separate database to set up. `public/times.js` is the page's side of it.

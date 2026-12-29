@@ -1,4 +1,4 @@
-// On a map with fx.forms (see game.js), the tiles on the player's side are black: 0 for the open tiles, 1 for the wall tiles.
+// On a map with fx.forms (see game.js), a ship's side is 0 in the open tiles and 1 in the wall tiles.
 // polygons are [x, y, x, y, ...] in mask pixels, half of the world's.
 const inside = (polygon, x, y) => {
   let odd = false;
@@ -10,6 +10,7 @@ const inside = (polygon, x, y) => {
       odd = !odd;
   return odd;
 };
+export const inCrossing = ({ tiles }, { x, y }) => tiles[2].some((p) => inside(p, x / 2, y / 2));
 // In a crossing, it's the side that the ship's nose points at, so the colours are right before it gets there.
 export function sideOf({ tiles }, ship) {
   let x = ship.x / 2,

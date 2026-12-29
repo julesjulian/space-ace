@@ -33,7 +33,8 @@ Run the first two after any change to the game or a map, and the third after a c
 - `state` in `game.js` says which screen you're on (`welcome`, `steer`, `menu`, `fame`, `settings`, `join`, `lobby`, `play`, `over`), and `mode` is `bot`, `time`, `online` or `learn` (the tutorial). Check a change in all of them. They share most code, but the rules differ.
 - Online, each phone simulates its own ship. The Room decides who got a circle, who won and which map is next. Wait for its answer instead of deciding on the page.
 - Messages about a race carry its round ID (`rid`), and the Room ignores those from an earlier round.
-- Maps are known by position in online messages, by seed in highscores and win counts, and by name in invite links (`mapSlug()`), so renaming a map breaks links to it. The order in `index.html` and in `MAPS` in `src/worker.js` must match.
+- Maps are known by position in online messages, by seed in highscores and win counts, and by name in links (`mapSlug()`), so renaming a map breaks links to it. The order in `index.html` and in `MAPS` in `src/worker.js` must match.
+- `?mode=bot&map=seven-seas` or `?mode=time&map=seven-seas` opens a map directly. Use it to try a map, and give the owner such a link to the preview when you've built one.
 - `sa_pid` in `localStorage` is the player's random ID. It reclaims a seat in a room, so never send it to another player.
 - Never list a private room's invite code anywhere.
 - The Lobby has no timers, so that it can sleep and stay within Cloudflare's free plan. Keep it that way.
@@ -46,7 +47,7 @@ These are the owner's decisions so far. Follow them unless asked to change one.
 
 - Titles, results and buttons use the arcade font, Audiowide. Small text on the canvas is Georgia. `txt()` picks by size.
 - Boxes are dark, slightly rounded and thinly outlined, as in `resultBox()`. Touch buttons are round and glow. Reuse these styles.
-- On a map with `forms` (Penrose), the area you're in is always black and the other one is purple, on the minimap too. Crossings are whole tiles striped in both, without a third colour and without walls, so you fly straight through. In one, the side that the ship's nose points at is black. Black and purple meet in the same thin edge as on other maps. Faint grey lines show the tiles in the purple areas only, and the pattern goes on outside the map in much darker tiles.
+- On a map with `forms` (Penrose), black is the area that counts and the other one is purple, on the minimap too. Crossings are whole tiles striped in both, without a third colour and without walls, so you fly straight through. Flying alone, the side that the ship's nose points at in a crossing is black. Against an opponent, there's one world for both: flying out of a crossing turns the side you get to black, and circles show and count only there. The other player isn't harmed and flies on through the purple. Black and purple meet in the same thin edge as on other maps. Faint grey lines show the tiles in the purple areas only, and the pattern goes on outside the map in much darker tiles.
 - Keyboard keys are drawn as outlined keycaps wherever a text names one. Write `[Ctrl]` or `[←]` and draw the line with `keyTxt()`.
 - Yellow (`#ffdc3c`) marks pads and what matters right now. Green (`#7dff9a`) is you, purple (`#b79bff`) is the opponent.
 - On a map with `climb` (Alpe d'Huez), the pad you'd start again from after a crash is green with a light above it.

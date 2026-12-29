@@ -187,6 +187,25 @@ try {
     mazes.push(a);
   }
   assert.notEqual(mazes[0], mazes[1]);
+  // On Penrose, flying out of a crossing turns the world for both players, and only one side's circles are left.
+  await changeMap(host, "Penrose");
+  const worlds = async (expected) => {
+    for (const { page } of players) await page.waitForFunction((side) => game.circ.every((c) => c.off === (c.side !== side)), expected, { polling: 50, timeout: 5000 });
+  };
+  await worlds(0);
+  const fly = ({ page }, side) => page.evaluate((side) => {
+    for (let i = 0; i < 180; i++) game.update();
+    const { tiles } = MAPS[NAMES.indexOf("Penrose")][4].forms;
+    for (const [p] of [tiles[2], tiles[side]]) {
+      Object.assign(game.P1, { x: p[0] + p[4], y: p[1] + p[5], vx: 0, vy: 0, land: 0 });
+      game.update();
+    }
+  }, side);
+  await fly(host, 1);
+  await worlds(1);
+  await shot(guest.page, "world-turned");
+  await fly(guest, 0);
+  await worlds(0);
   // The host collects one of Genesis's three circles, and both players see it.
   const collectOne = async () => {
     await host.page.evaluate(() => {
