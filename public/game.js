@@ -1694,7 +1694,8 @@ function tapTab(e) {
 // fx.forms: a map made of tiles, some open and some of wall, where ships ride through the walls too. What stops them is the
 // edge between the two, which is in the map's mask as a very thin wall. The colours say where you are and never change: open
 // tiles are black and wall tiles have the wall colour. The tiles outside are much darker. The crossings are tiles that are striped in
-// both colours and open on all sides. Faint grey lines show the other edges, and don't stop anyone.
+// both colours. Their edges towards the other colour are shut until you fly into the middle, which shuts those behind you instead.
+// Faint grey lines show the edges between wall tiles, and don't stop anyone.
 const linesPath = (list) => {
   const p = new Path2D();
   for (const [x1, y1, x2, y2] of list) {
@@ -1709,7 +1710,7 @@ const stripes = (width) => {
   for (let d = 0; d < 2 * WW; d += 2 * width * Math.SQRT2) lines.push([d, 0, d - WW, WW]);
   return { width, path: linesPath(lines) };
 };
-function buildForms({ tiles, walls, rim, around }, h) {
+function buildForms({ tiles, walls, rim, doors, around }, h) {
   // The minimap shows only the square around the map.
   const xs = rim.flatMap(([x, , X]) => [x, X]),
     ys = rim.flatMap(([, y, , Y]) => [y, Y]),
@@ -1723,7 +1724,7 @@ function buildForms({ tiles, walls, rim, around }, h) {
     open: wallPath([...tiles[0], ...tiles[2]]),
     wall: wallPath(tiles[1]),
     crossings: wallPath(tiles[2]),
-    all: wallPath(tiles.flat()),
+    shut: [1, 0].map((other) => linesPath(doors.flatMap((d) => d.edges[other]))), // the doors that are shut on each side
     edges: linesPath([...walls, ...rim]),
     stripes: stripes(8),
     miniStripes: stripes(size / 72),
@@ -1743,11 +1744,11 @@ function botPhysics(q, fx) {
   const d = q.getImageData(0, 0, WW, HH).data,
     thick = new Uint8Array(WW * HH);
   for (let i = 0; i < thick.length; i++) thick[i] = d[i * 4] < 128 ? 1 : 0;
-  return { ...physics, solid: createPhysics({ mask: thick, pads, options: fx }).solid };
+  return { ...physics, solid: createPhysics({ mask: thick, pads, options: { ...fx, doorWidth: 8 } }).solid };
 }
 // Draws such a map, also as the minimap. px is the size of a pixel there.
 function drawForms(ctx, wallColour, px = 0) {
-  const { open, wall, crossings, all, edges, around, aroundThin, outside, outsideThin, miniOutside } = FORMS;
+  const { open, wall, crossings, edges, around, aroundThin, outside, outsideThin, miniOutside } = FORMS;
   ctx.fillStyle = px ? miniOutside : outside;
   ctx.fillRect(0, 0, WW, HH);
   if (!px) {
@@ -1773,7 +1774,7 @@ function drawForms(ctx, wallColour, px = 0) {
   ctx.strokeStyle = "#fff"; // a faint grey, so that nobody takes these lines for walls
   ctx.lineWidth = px || 1;
   ctx.globalAlpha = px ? 0.15 : 0.25;
-  ctx.stroke(all);
+  ctx.stroke(wall);
   ctx.globalAlpha = 1;
   ctx.strokeStyle = ED;
   ctx.lineWidth = px || 1.5;
@@ -2723,6 +2724,7 @@ function draw() {
   if (TILE) drawTiles();
   if (FORMS) {
     drawForms(g, RK);
+    g.stroke(FORMS.shut[P1.side]);
     drawPads(g, 1.25);
   }
   g.restore();

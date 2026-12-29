@@ -160,7 +160,8 @@ export function createNavigation(physics, fx, p0, r) {
     });
   }
   // Can a ship fly from (x0,y0) to (x1,y1) in a straight line with r px to spare on both sides?
-  function clearLine(x0, y0, x1, y1, r) {
+  // side: which doors are shut (see fx.forms.doors in physics.js).
+  function clearLine(x0, y0, x1, y1, r, side) {
     const dx = x1 - x0,
       dy = y1 - y0,
       L = Math.hypot(dx, dy) || 1,
@@ -170,10 +171,35 @@ export function createNavigation(physics, fx, p0, r) {
     for (let i = 0; i <= N; i++) {
       const x = x0 + (dx * i) / N,
         y = y0 + (dy * i) / N;
-      if (physics.solid(x, y) || physics.solid(x + nx * r, y + ny * r) || physics.solid(x - nx * r, y - ny * r))
+      if (physics.solid(x, y, side) || physics.solid(x + nx * r, y + ny * r, side) || physics.solid(x - nx * r, y - ny * r, side))
         return false;
     }
     return true;
+  }
+  // Where to fly when a shut door is on the way: the middle of that crossing, which opens it. If the ship is there already, it
+  // first has to go back towards an open door, since only flying in counts.
+  function findDoorway(b, f, cell, next) {
+    if (b.side === undefined) return null;
+    const here = physics.doorAt(b.x, b.y);
+    let door = here,
+      x = b.x,
+      y = b.y;
+    for (let k = 0, p = cell; k < 12; k++) {
+      const X = ((p % GW) + 0.5) * T,
+        Y = (Math.floor(p / GW) + 0.5) * T;
+      door = physics.doorAt(X, Y) || door;
+      if (door && !clearLine(x, y, X, Y, 0, b.side)) {
+        if (!clearLine(b.x, b.y, door.x, door.y, 20, b.side)) return null; // not there yet
+        if (door !== here || !physics.inMiddle(door, b.x, b.y)) return { x: door.x, y: door.y, dot: true };
+        const [x0, y0, x1, y1] = door.lines[b.side][0];
+        return { x: door.x + ((x0 + x1) / 2 - door.x) * 0.8, y: door.y + ((y0 + y1) / 2 - door.y) * 0.8, dot: true };
+      }
+      if (f[p] <= 0) return null;
+      x = X;
+      y = Y;
+      p = next(p);
+    }
+    return null;
   }
   function bot(b) {
     if (b.dead) return [0, 0, 0];
@@ -248,13 +274,14 @@ export function createNavigation(physics, fx, p0, r) {
         ? pt
         : { x: pt.x - Math.sign(d) * WD, y: pt.y, dot: pt === circ[target] };
     };
+    const doorway = findDoorway(b, f, cell, nx);
     let p = cell,
       w = null;
     for (let k = 0; k < 8; k++) {
       const pt = nearestCopy(
         f[p] == 0 && !approaching ? circ[target] : { x: ((p % GW) + 0.5) * T, y: (Math.floor(p / GW) + 0.5) * T },
       );
-      if (clearLine(b.x, b.y, pt.x, pt.y, inTightPassage ? 12 : 30)) w = pt;
+      if (clearLine(b.x, b.y, pt.x, pt.y, inTightPassage ? 12 : 30, b.side)) w = pt;
       else if (w) break;
       if (f[p] == 0) break;
       p = nx(p);
@@ -269,6 +296,7 @@ export function createNavigation(physics, fx, p0, r) {
         f[q] == 0 && !approaching ? circ[target] : { x: ((q % GW) + 0.5) * T, y: (Math.floor(q / GW) + 0.5) * T },
       );
     } // never stall on a waypoint it's already at: keep moving along the path
+    if (doorway) w = doorway;
     // Each crash since its last circle makes the bot slower and more careful, so it can't repeat the same crash forever.
     const dx = w.x - b.x,
       dy = w.y - b.y,
@@ -286,14 +314,14 @@ export function createNavigation(physics, fx, p0, r) {
       const a = (k * Math.PI) / 4,
         u = Math.cos(a),
         v = Math.sin(a);
-      if (physics.solid(b.x + u * rp, b.y + v * rp)) {
+      if (physics.solid(b.x + u * rp, b.y + v * rp, b.side)) {
         ax -= u * rs;
         ay -= v * rs;
       }
     }
     if (b.land) {
       // Leave room to rotate and brake before hitting a low ceiling.
-      const headroom = clearLine(b.x, b.y, b.x, b.y - GD * 260, 20);
+      const headroom = clearLine(b.x, b.y, b.x, b.y - GD * 260, 20, b.side);
       const boost = headroom ? 35 : 20;
       b.up = circ[target].tight ? Math.max(12, boost - 4 * (b.care || 0)) : 12;
     }

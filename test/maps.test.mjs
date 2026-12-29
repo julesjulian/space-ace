@@ -316,3 +316,38 @@ test("Penrose has a black and a purple network, which meet only at the crossings
   assert.equal(circ.length, 15);
   assert.equal(circ.filter((p) => purple(...p)).length, 8);
 });
+
+test("Penrose's crossings open one side and shut the other when a ship reaches the middle", async () => {
+  const { createPhysics } = await import("../public/physics.js");
+  const { map } = maps.find(({ name }) => name === "Penrose");
+  const physics = createPhysics({ mask: new Uint8Array(2016 * 2016), pads: [], options: map[4] });
+  const { doors } = map[4].forms;
+  assert.equal(doors.length, 3);
+  // Flies in a straight line, given in map coordinates.
+  const fly = (ship, [X, Y]) => {
+    const dx = X * 2 - ship.x, dy = Y * 2 - ship.y, steps = Math.ceil(Math.hypot(dx, dy) / 3);
+    ship.a = Math.atan2(dy, dx);
+    for (let i = 0; i < steps && !ship.dead; i++) {
+      Object.assign(ship, { vx: dx / steps, vy: dy / steps });
+      physics.step(ship, 0, 0, 0);
+    }
+    return ship;
+  };
+  for (const { p, edges } of doors) {
+    const m = [(p[0] + p[4]) / 2, (p[1] + p[5]) / 2];
+    const along = ([x, y, X, Y], k) => [m[0] + ((x + X) / 2 - m[0]) * k, m[1] + ((y + Y) / 2 - m[1]) * k];
+    for (const from of [0, 1])
+      for (const a of edges[from])
+        for (const b of edges[1 - from]) {
+          const start = (at) => Object.assign(physics.spawn({ x: at[0] * 2, py: at[1] * 2, air: 1 }, ""), { side: from });
+          const ship = fly(start(along(a, 1.6)), m);
+          assert.equal(ship.dead, 0, "the near side is open");
+          assert.equal(ship.side, 1 - from);
+          assert.ok(fly({ ...ship }, along(a, 1.6)).dead, "it has shut behind the ship");
+          assert.ok(!fly(ship, along(b, 1.6)).dead, "the far side has opened");
+          assert.ok(!fly(ship, m).dead);
+          assert.equal(ship.side, from, "the middle works again on the way back");
+          assert.ok(fly(start(along(b, 0.5)), along(b, 1.6)).dead, "without the middle, the far side is shut");
+        }
+  }
+});
