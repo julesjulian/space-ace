@@ -1560,7 +1560,11 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   P1 = physics.spawn(sw ? p1 : p0, "#7dff9a");
   P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
   ({ circ, bot } = createNavigation(FORMS ? botPhysics(q, fx) : physics, fx, p0, r));
-  need = Math.floor(circ.length / 2) + 1;
+  // fx.signs: the circles are numbered like the bends of a mountain road, down to 1 at the top
+  if (fx.signs) for (let i = 0; i < fx.signs; i++) circ[i].sign = String(fx.signs - i);
+  // fx.finish: how many circles the last one counts for in a race
+  if (fx.finish) circ[circ.length - 1].worth = fx.finish;
+  need = Math.floor(circ.reduce((sum, c) => sum + (c.worth || 1), 0) / 2) + 1;
 }
 // fx.forms: a map made of tiles, some open and some of wall, where ships ride through the walls too. What stops them is the
 // edge between the two, which is in the map's mask as a very thin wall. The colours say where you are and never change: open
@@ -1683,6 +1687,7 @@ function buildMini() {
 // Bubble pop when a circle is caught: the circle's ring bursts outward and fades, flinging a few droplets
 // in the catcher's colour.
 function pop(c, col) {
+  if (worth(c) > 1) parts.push({ x: c.x, y: c.y - 26, vx: 0, vy: -0.5, l: 90, L: 90, c: col, text: "+" + c.worth });
   parts.push({ x: c.x, y: c.y, vx: 0, vy: 0, l: 16, L: 16, c: "#fff", ring: 7 });
   for (let i = 0; i < 10; i++) {
     const a = i * 0.628 + Math.random() * 0.4,
@@ -1793,7 +1798,7 @@ function step(s, l, r, t) {
       if (!c.t && Math.hypot(c.x - s.x, c.y - s.y) < 26) {
         if (!mp) {
           c.t = 1;
-          s.n++;
+          s.n += worth(c);
           pop(c, s.col);
         } else if (s === P1 && !c.pend) {
           c.pend = 1;
@@ -1801,6 +1806,8 @@ function step(s, l, r, t) {
         }
       }
 }
+// A time trial takes every circle anyway, so there each counts once.
+const worth = (c) => (mode == "time" ? 1 : c.worth || 1);
 const fmt = (f) => {
   const s = f / 60;
   return Math.floor(s / 60) + ":" + (s % 60).toFixed(1).padStart(4, "0");
@@ -1961,6 +1968,13 @@ function txt(t, x, y, sz, col, al) {
   g.fillStyle = col;
   g.textAlign = al || "center";
   g.fillText(t, x, y);
+}
+// A number centred on a point of the map.
+function label(t, x, y, sz, col) {
+  g.font = `bold ${sz}px Georgia,serif`;
+  g.fillStyle = col;
+  g.textAlign = "center";
+  g.fillText(t, x, y + sz * 0.34);
 }
 // A titled box above the result, with room for this many rows under a heading of the given height. Returns where it is.
 function resultBox(title, rows, heading = 0) {
@@ -2390,14 +2404,22 @@ function draw() {
   g.lineWidth = 1.5;
   for (const c of circ)
     if (!c.t) {
+      g.strokeStyle = worth(c) > 1 ? "#ffdc3c" : "#fff"; // the finish is yellow in a race, where it says how much it's worth
       g.beginPath();
-      g.arc(sx(c.x), sy(c.y), 7, 0, 6.283);
+      g.arc(sx(c.x), sy(c.y), c.worth ? 17 : c.sign ? 14 : 7, 0, 6.283);
       g.stroke();
+      if (c.worth) {
+        g.beginPath();
+        g.arc(sx(c.x), sy(c.y), 22, 0, 6.283);
+        g.stroke();
+        if (worth(c) > 1) label("+" + c.worth, sx(c.x), sy(c.y), 16, "#ffdc3c");
+      } else if (c.sign) label(c.sign, sx(c.x), sy(c.y), 16, "#fff");
     }
   for (const p of parts) {
     const a = p.hold ? 1 : p.l / p.L;
     g.globalAlpha = a;
-    if (p.ring) {
+    if (p.text) label(p.text, sx(p.x), sy(p.y), 26, p.c);
+    else if (p.ring) {
       g.strokeStyle = p.c;
       g.lineWidth = 2 * a + 0.5;
       g.beginPath();
@@ -2456,7 +2478,7 @@ function draw() {
   for (const c of circ)
     if (!c.t) {
       g.beginPath();
-      g.arc(left + c.x * k, top + c.y * k, 1.8, 0, 6.283);
+      g.arc(left + c.x * k, top + c.y * k, c.worth ? 3 : 1.8, 0, 6.283);
       g.fill();
     }
   if (mode != "time") {
@@ -2685,7 +2707,7 @@ function net(m) {
       c.t = 1;
       if (undecided() && overlay == "main") resignFrom = performance.now() + 700;
       const w = m.p == mp.slot ? P1 : P2;
-      w.n++;
+      w.n += worth(c);
       pop(c, w.col);
     }
   } else if (m.t == "s" && (state == "play" || state == "over")) {

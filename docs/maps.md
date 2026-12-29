@@ -59,7 +59,9 @@ The drawing has to come out the same on every device, or online players would fl
 | Option | Effect | Example |
 | --- | --- | --- |
 | `seed` | Required and unique. Fixes the rough edges, random pads and generated circles, and identifies the map in highscores and win counts | all |
-| `circ` | Circle positions, `[[x, y], …]`. An odd number, at least 3. Without it, 13 are placed at random | `fjords.js` |
+| `circ` | Circle positions, `[[x, y], …]`. An odd number, at least 3, so that no race ends in a draw. Without it, 13 are placed at random | `fjords.js` |
+| `finish` | How many circles the last one in `circ` counts for in a race. It gets a second ring, and in a race it's yellow and says how much it's worth. All of them together must still be odd. Goes into `MAPS` as a third number | `alpe-dhuez.js` |
+| `signs` | Numbers this many circles, from the first in `circ` down to 1, like the bends of a mountain road | `alpe-dhuez.js` |
 | `pads` | How many landing pads to aim for, 4 by default | `breath.js` |
 | `stops` | Spots for extra pads | `alhambra.js` |
 | `padw` | Half the width of a pad, 35 by default | `alhambra.js` |

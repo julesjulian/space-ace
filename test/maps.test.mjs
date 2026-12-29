@@ -39,7 +39,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
   const names = new Set();
   const seeds = new Set();
   const allowedOptions = new Set([
-    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "forms",
+    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "forms", "finish", "signs",
   ]);
 
   for (const { name, map, file } of maps) {
@@ -93,9 +93,11 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
       assert.ok(Array.isArray(options.spin) && options.spin.length === 3, `${file}: spin`);
       assert.ok(options.spin.every(Number.isFinite), `${file}: spin should be numeric`);
     }
+    if ("signs" in options) assert.ok(Number.isInteger(options.signs) && options.signs > 0 && options.signs <= options.circ?.length, `${file}: signs`);
+    if ("finish" in options) assert.ok(Number.isInteger(options.finish) && options.finish > 1 && options.circ, `${file}: finish`);
     if ("circ" in options) {
       assert.ok(Array.isArray(options.circ) && options.circ.length >= 3, `${file}: circ list`);
-      assert.equal(options.circ.length % 2, 1, `${file}: fixed circle count should be odd`);
+      assert.equal((options.circ.length - 1 + (options.finish ?? 1)) % 2, 1, `${file}: the circles should add up to an odd number`);
       for (const c of options.circ) {
         assert.ok(Array.isArray(c) && c.length === 2, `${file}: circle should be [x, y]`);
         assert.ok(c.every((v) => Number.isFinite(v) && v >= 0 && v <= 2016), `${file}: circle out of bounds`);

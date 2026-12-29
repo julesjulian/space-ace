@@ -37,14 +37,15 @@ async function tgApi(env, method, body) {
   return r.json();
 }
 
-// Ordered [map seed, circle count] pairs. The map tests check these against the game.
+// Ordered [map seed, circle count] pairs, with how many circles the last one counts for if that's more than one. The map tests
+// check these against the game.
 const MAPS = [
   [13,13], [7932,13], [15851,13], [23770,9], [31689,13], [39608,7],
   [47527,5], [55446,13], [63365,13], [71284,13], [79203,13], [87122,13],
   [95041,13], [102960,13], [110879,3], [118798,5], [126717,7], [134636,7],
   [142555,5], [150474,7], [158394,7], [166312,9], [174231,5], [182150,11],
   [190069,7], [77331,9], [398200,9], [271828,9],
-  [314159,7], [700192,9], [161803,15],
+  [314159,7], [700192,9], [161803,15], [137081,22,10],
 ];
 const catalog = "1." + MAPS.map(([seed]) => seed).join(".");
 
@@ -114,10 +115,11 @@ export class Room extends DurableObject {
   }
   take(slot, i) {
     const st = this.st;
-    const count = MAPS[st.map][1];
+    const [, count, finish = 1] = MAPS[st.map];
     if (st.winner != null || !Number.isInteger(i) || i < 0 || i >= count || st.taken[i] !== undefined) return;
     st.taken[i] = slot;
-    if (Object.values(st.taken).filter(p => p === slot).length > count / 2) {
+    const score = Object.entries(st.taken).reduce((sum, [k, p]) => sum + (p !== slot ? 0 : +k === count - 1 ? finish : 1), 0);
+    if (score > (count - 1 + finish) / 2) {
       st.winner = slot;
       st.wins[slot]++;
     }
