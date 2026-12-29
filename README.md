@@ -36,6 +36,10 @@ After **Play a friend online**, tap **Map: any** in the waiting room to pick the
 
 If you change your mind after sharing the link, what you picked last counts. In Telegram the link is `?startapp=ROOM_seven-seas`.
 
+## Changing the map during a race
+
+Against a person, **Change Map** in the in-game menu asks the other player first. A line under their score says which map you'd like, and the race goes on until they answer. If they accept, you both start on the new map and the race you left counts for nobody. If they decline, you're told that they'd like to finish the race on this map. You can take the question back, and it expires after 30 seconds. Once a race is over, either player can pick the next map without asking.
+
 ## Highscores
 
 Every time trial you finish goes into the highscores, so one player can hold all five places, and the map's five best times appear above your result a moment after you finish. While you fly, the map's highscore is shown under the score as the time to beat, if it has one. Everyone sees only the country and the time. There are no accounts: each browser has a random ID, which marks your own runs for you and is never shown to anyone else.
@@ -48,7 +52,7 @@ If you change a map's layout, give it a new unique seed, in its file and in `MAP
 
 ## Wins and losses
 
-A moment after a race, a box above the result shows how many you've won and lost on that map, against the bot and against humans. The counts live in the browser, next to the player ID, so they don't follow you to another device and clearing the site's data resets them. In a race against a human, the in-game menu offers **Withdraw** until either player has collected a circle, which calls the race off without counting it. After that it offers **Resign**, a loss for you and a win for your opponent, and leaving through the menu or changing the map counts as resigning too. When a connection drops, the race counts for neither. Restarting or leaving a race against the bot never counts.
+A moment after a race, a box above the result shows how many you've won and lost on that map, against the bot and against humans. The counts live in the browser, next to the player ID, so they don't follow you to another device and clearing the site's data resets them. In a race against a human, the in-game menu offers **Withdraw** until either player has collected a circle, which calls the race off without counting it. After that it offers **Resign**, a loss for you and a win for your opponent, and leaving through the menu counts as resigning too. When a connection drops, the race counts for neither. Restarting or leaving a race against the bot never counts.
 
 ## Browser notifications
 
@@ -104,6 +108,7 @@ With `npm run dev` running, use `npm run test:online` in another terminal to exe
 - `public/multiplayer.js` manages the WebSocket protocol, round IDs, and opponent movement between updates.
 - `public/maps/` holds one file per map. To add a map, give it a unique seed, append its script tag to `index.html`, and append its seed and circle count to `MAPS` in `src/worker.js`. Generated layouts use 13 circles. A map that changes every round has a `vary` option, which builds it from a layout number (see `knossos.js`); online, the room picks the number so that both players fly the same one. Run the unit and browser checks after a change.
 - `src/worker.js` runs one Durable Object per invite code. It checks the ordered map seeds before admitting a player, relays ship positions, awards circles, and tracks wins for the current pair. Each round has its own ID so delayed messages cannot affect the next race.
+- `public/map-ask.js` shows the question about a new map during an online race. The Room decides whether an answer still counts.
 - One `Lobby` Durable Object, also in `src/worker.js`, knows who is free to race and passes challenges between them. An accepted challenge sends both players to a `Room` with a new code. It never shares player IDs, since those reclaim seats in a room. It keeps everything on the sockets and uses no timers, so it can hibernate and stay within the free plan. `public/lobby.js` is the page's side of it.
 - One `Ranking` Durable Object keeps the time trial times in its own SQLite table, so there is no separate database to set up. `public/times.js` is the page's side of it.
 - Telegram notifications use the same Durable Object binding with a separate object per verified Telegram user to enforce the one-minute cooldown across rooms.

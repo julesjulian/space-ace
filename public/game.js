@@ -1,6 +1,7 @@
 import { createCountryPicker } from "./country.js";
 import { createJoinAlerts } from "./join-alerts.js";
 import { createLobby } from "./lobby.js";
+import { createMapAsk } from "./map-ask.js";
 import { createNavigation } from "./navigation.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
 import { connectRoom, roomUrl, mapSlug, findMap, lobbyUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
@@ -529,7 +530,7 @@ addEventListener("keydown", (e) => {
     msel = (msel + (e.code == "ArrowUp" ? n - 1 : 1)) % n;
   } // pick a mode, Enter starts it
   if (e.code == "KeyF" && e.target !== cs) toggleFS();
-  if (e.code == "Enter" && e.target !== alertButton && !onlineEl.contains(e.target)) click();
+  if (e.code == "Enter" && e.target !== alertButton && !onlineEl.contains(e.target) && !mapAskEl.contains(e.target)) click();
 });
 addEventListener("keyup", (e) => {
   const k = KM[e.code];
@@ -767,14 +768,12 @@ function giveUp() {
   closeOverlay();
   send({ t });
 }
-// Against a human, leaving or changing the map is giving up too, once either of you has collected a circle.
-function forfeit() {
-  if (!mp?.open || state != "play" || undecided()) return false;
-  send({ t: "resign" });
-  return true;
-}
+// Against a human, leaving is giving up too, once either of you has collected a circle.
 function exitRace() {
-  if (forfeit()) record.add(MAPS[map][4].seed, "humans", false); // the room's answer won't reach us any more
+  if (mp?.open && state == "play" && !undecided()) {
+    send({ t: "resign" });
+    record.add(MAPS[map][4].seed, "humans", false); // the room's answer won't reach us any more
+  }
   leave();
 }
 // keyTxt() draws what's in square brackets as a key.
@@ -813,8 +812,7 @@ function changeMap(i) {
   if (!Number.isInteger(i) || i < 0 || i >= MAPS.length) return;
   if (state == "lobby") return pickMap(i);
   if (mp) {
-    forfeit();
-    send({ t: "map", i });
+    send({ t: "map", i }); // during a race, the room asks your opponent first
     closeOverlay();
     return;
   }
@@ -2461,6 +2459,7 @@ function drawMenuScene() {
 function draw() {
   syncLobbyAndSettings();
   lobby.sync();
+  mapAsk.render();
   if (state == "over") syncPostActions();
   if (tg) tgSync();
   if (TOUCH && ctrl === "slider") syncControlDOM(); // races start and end in many places
@@ -2757,6 +2756,12 @@ const send = (o) => mp?.send(o),
     if (tg && tg.initData && !rival) send({ t: "tg", d: tg.initData });
   }, // Telegram's signed launch data, so the bot can message you
   baseTitle = document.title;
+// The left corner in flight, y below the top: under the score and beside the minimap.
+function cornerPlace(y) {
+  const r = cv.getBoundingClientRect(),
+    sc = r.width / W;
+  return { left: r.left + 10 * sc, top: r.top + y * sc, width: Math.min(r.width - (MW + 26) * sc, 360) };
+}
 // The line that shows up when someone else has the game open, with a button to challenge them.
 const onlineEl = document.getElementById("online"),
   lobby = createLobby(onlineEl, {
@@ -2775,9 +2780,18 @@ const onlineEl = document.getElementById("online"),
       if (inMenu && r.height < 560) return { left: r.left + 10 * sc, top: r.top + 10 * sc, width: 250 }; // a phone on its side: beside the title
       if (inMenu)
         return { mid: true, left: r.left + r.width / 2, top: r.top + 12 * sc, width: Math.min(r.width - 16, 420) };
-      return { left: r.left + 10 * sc, top: r.top + (mode == "time" ? 122 : 100) * sc, width: Math.min(r.width - (MW + 26) * sc, 360) };
+      return cornerPlace(mode == "time" ? 122 : 100);
     },
     onMatch: (code, who) => startMP(code, false, who),
+  });
+// During an online race: one of you would like another map. It sits where the lobby's line does in flight.
+const mapAskEl = document.getElementById("map-ask"),
+  mapAsk = createMapAsk(mapAskEl, {
+    names: NAMES,
+    send,
+    who: () => oppN || (oppC ? cname(oppC) : "Your friend"),
+    current: () => NAMES[map],
+    place: () => cornerPlace(100),
   });
 // Your opponent when the lobby matched you, instead of a friend with an invite link. If they aren't in the room
 // within a few seconds, or drop out and stay away, you go back to the menu.
@@ -2797,6 +2811,7 @@ function leave() {
   clearTimeout(rivalTimer);
   rival = null;
   joinAlerts?.clear();
+  mapAsk.clear();
   mp?.leave();
   mp = null;
   oppC = null;
@@ -2864,6 +2879,7 @@ function startMP(code, host, who = null, at = null) {
     onMessage: net,
     onClose(reason) {
       joinAlerts?.clear();
+      mapAsk.clear();
       document.title = baseTitle;
       state = "lobby";
       overlay = null;
@@ -2889,6 +2905,7 @@ function net(m) {
     if (m.friendJoined && state === "lobby") joinAlerts?.joined(room);
     if (m.n < 2 || m.me) joinAlerts?.clear();
     if (m.n < 2) {
+      mapAsk.clear();
       oppC = null;
       oppN = "";
       if (rival) awaitRival();
@@ -2901,15 +2918,24 @@ function net(m) {
         clearInputs();
       }
     }
+  } else if (m.t == "mapask") {
+    if (MAPS[m.i]) mapAsk.asked(m.i, m.p === mp.slot);
+  } else if (m.t == "mapno") {
+    mapAsk.declined();
+  } else if (m.t == "mapoff") {
+    mapAsk.clear();
   } else if (m.t == "result") {
+    mapAsk.clear();
     wins = m.wins;
     const won = m.winner === mp.slot;
     record.add(MAPS[map][4].seed, "humans", won);
     endRound(won ? "You Win!" : "You Lose", won && m.resigned ? RESIGNED : "");
   } else if (m.t == "withdrawn") {
+    mapAsk.clear();
     endRound(CALLED_OFF, m.p === mp.slot ? "You withdrew" : "Your opponent withdrew");
   } else if (m.t == "go") {
     joinAlerts?.clear();
+    mapAsk.clear();
     pick = null;
     wins = m.wins;
     document.title = baseTitle;

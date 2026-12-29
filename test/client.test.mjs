@@ -1,6 +1,7 @@
 import test from "node:test";
 import { findCountries } from "../public/country.js";
 import { lobbyLine } from "../public/lobby.js";
+import { mapLine } from "../public/map-ask.js";
 import { createTimes } from "../public/times.js";
 import { createRecord } from "../public/record.js";
 import assert from "node:assert/strict";
@@ -193,6 +194,15 @@ test("the online line is empty when alone and puts a challenge to you first", ()
   assert.equal(lobbyLine({ here, asking: here }, cname).kind, "wait");
   assert.equal(words({ here, asking: here, asker }), "Ann: from Germany wants to race");
   assert.equal(words({ asker: here }), "Germany: wants to race");
+});
+
+test("the map line names the map, and says so when it's the one you're on", () => {
+  const words = (o) => mapLine({ who: "Ann", current: "Sands", ...o })?.text;
+  assert.equal(words({}), undefined);
+  assert.equal(words({ asker: "Swirl" }), "wants to switch to Swirl");
+  assert.equal(words({ asker: "Sands" }), "wants to restart this map");
+  assert.equal(words({ asking: "Swirl" }), "has been asked to switch to Swirl\u2026");
+  assert.equal(words({ note: "didn't answer" }), "didn't answer");
 });
 
 test("the ranking ignores late answers for a map you've left and survives being offline", async () => {

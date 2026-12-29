@@ -21,9 +21,33 @@ export function lobbyLine({ asker, asking, notice, here }, cname) {
   return null;
 }
 
-export function createLobby(el, { store, cname, url, me, free, busy, place, onMatch }) {
+// Puts such a line into its element, at a place on the page, or hides it. Touches the page only when something changed.
+export function createLine(el) {
   const [who, text] = el.querySelectorAll("b, i"),
     [go, x] = el.querySelectorAll("button");
+  let shown = "";
+  return (line, at) => {
+    const key = line ? [line.kind, line.who, line.text, ...Object.values(at)].join("|") : "";
+    if (key === shown) return;
+    shown = key;
+    el.hidden = !line;
+    if (!line) return;
+    el.className = "line " + line.kind + (at.mid ? " mid" : "");
+    who.textContent = line.who;
+    text.textContent = line.text;
+    go.hidden = !line.go;
+    go.setAttribute("aria-label", line.go);
+    x.hidden = !line.x;
+    x.setAttribute("aria-label", line.x);
+    el.style.left = at.left + "px";
+    el.style.top = at.top + "px";
+    el.style.maxWidth = at.width + "px";
+  };
+}
+
+export function createLobby(el, { store, cname, url, me, free, busy, place, onMatch }) {
+  const [go, x] = el.querySelectorAll("button"),
+    show = createLine(el);
   const muted = new Set(); // people you've dismissed, until the page reloads
   let on = store.get("sa_lobby") !== "off";
   let ws = null,
@@ -41,8 +65,7 @@ export function createLobby(el, { store, cname, url, me, free, busy, place, onMa
     askingTimer = 0,
     noticeTimer = 0;
   let glance = "", // who the line showed while flying, and since when
-    glanceAt = 0,
-    shown = "";
+    glanceAt = 0;
 
   const send = (m) => {
     if (ws?.readyState === 1) ws.send(JSON.stringify(m));
@@ -179,22 +202,7 @@ export function createLobby(el, { store, cname, url, me, free, busy, place, onMa
       if (performance.now() - glanceAt > GLANCE_MS) here = null;
     }
     const line = free() ? lobbyLine({ asker, asking, notice, here }, cname) : null;
-    const at = line && place();
-    const key = line ? [line.kind, line.who, line.text, ...Object.values(at)].join("|") : "";
-    if (key === shown) return;
-    shown = key;
-    el.hidden = !line;
-    if (!line) return;
-    el.className = line.kind + (at.mid ? " mid" : "");
-    who.textContent = line.who;
-    text.textContent = line.text;
-    go.hidden = !line.go;
-    go.setAttribute("aria-label", line.go);
-    x.hidden = !line.x;
-    x.setAttribute("aria-label", line.x);
-    el.style.left = at.left + "px";
-    el.style.top = at.top + "px";
-    el.style.maxWidth = at.width + "px";
+    show(line, line && place());
   }
 
   // Runs every frame: connect or disconnect to match what you're doing, and keep the line up to date.

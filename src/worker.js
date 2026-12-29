@@ -48,6 +48,8 @@ const MAPS = [
 ];
 const catalog = "1." + MAPS.map(([seed]) => seed).join(".");
 
+const ASK_MS = 30000; // how long a question to another player stands; the page hides it after the same time
+
 // One Room per invite code. It relays ship positions, decides who touched each circle first, and picks the maps.
 // Everything else (drawing the maps, physics) runs on the phones. A race starts once both players are ready: whoever joins is ready at once;
 // whoever was waiting taps to start, since they may have gone off to send the invite.
@@ -106,11 +108,32 @@ export class Room extends DurableObject {
     }
     // Keep the score across reconnects, but start fresh for a different pairing.
     if (players.some((pid, i) => pid !== this.st.players[i])) this.st.wins = [0, 0];
-    this.st = { ...this.st, players, winner: null, map, pick: null, bag: this.st.bag.filter((i) => i !== map), rid: this.st.rid + 1, taken: {}, live: true };
+    this.st = { ...this.st, players, winner: null, map, pick: null, ask: null, bag: this.st.bag.filter((i) => i !== map), rid: this.st.rid + 1, taken: {}, live: true };
     this.save();
     // Some maps are different every round. The layout number makes both players build the same one.
     const layout = crypto.getRandomValues(new Uint32Array(1))[0];
     this.all({ t: "go", map, layout, rid: this.st.rid, wins: this.st.wins });
+  }
+  // During a race, a new map takes both players: one asks, and the race goes on until the other accepts. It then
+  // counts for nobody. Asking again, or asking back for another map, replaces the question. If both want the same
+  // map, that's a yes. Once the race is over, either player can pick the next map.
+  askMap(slot, i) {
+    const st = this.st;
+    if (st.winner != null || this.askedMap(1 - slot) === i) return this.go(i);
+    st.ask = { slot, i, at: Date.now() };
+    this.save();
+    this.all({ t: "mapask", rid: st.rid, i, p: slot });
+  }
+  // The map this player has asked for, while the question stands.
+  askedMap(slot) {
+    const { ask, winner } = this.st;
+    return ask && winner == null && ask.slot === slot && Date.now() - ask.at < ASK_MS ? ask.i : null;
+  }
+  // t: "mapno" from whoever was asked, or "mapoff" from whoever asked.
+  dropAsk(t) {
+    this.st.ask = null;
+    this.save();
+    this.all({ t, rid: this.st.rid });
   }
   take(slot, i) {
     const st = this.st;
@@ -229,7 +252,7 @@ export class Room extends DurableObject {
     const a = this.att(ws), st = this.st;
     if (a.gone) return;
     const n = (v) => Math.max(-9999, Math.min(9999, +v || 0));
-    if (["s", "take", "resign", "withdraw", "next", "map"].includes(m.t) && (!st.live || m.rid !== st.rid)) return;
+    if (["s", "take", "resign", "withdraw", "next", "map", "mapyes", "mapno", "mapoff"].includes(m.t) && (!st.live || m.rid !== st.rid)) return;
     if (m.t === "s") {
       this.all({ t: "s", rid: st.rid, x: n(m.x), y: n(m.y), vx: n(m.vx), vy: n(m.vy), a: n(m.a), d: m.d ? 1 : 0, th: m.th ? 1 : 0 }, ws);
     } else if (m.t === "take") {
@@ -241,7 +264,14 @@ export class Room extends DurableObject {
     } else if (m.t === "next") {
       this.go(this.nextMap());
     } else if (m.t === "map" && Number.isInteger(m.i) && m.i >= 0 && m.i < MAPS.length) {
-      this.go(m.i);
+      this.askMap(a.slot, m.i);
+    } else if (m.t === "mapyes" || m.t === "mapno") {
+      // The answer names the map, in case the question has just changed.
+      if (!Number.isInteger(m.i) || this.askedMap(1 - a.slot) !== m.i) return;
+      if (m.t === "mapyes") this.go(m.i);
+      else this.dropAsk("mapno");
+    } else if (m.t === "mapoff") {
+      if (this.askedMap(a.slot) != null) this.dropAsk("mapoff");
     } else if (m.t === "pick" && !st.live && !a.ready && (m.i === null || (Number.isInteger(m.i) && m.i >= 0 && m.i < MAPS.length))) {
       // Whoever is waiting picks the map for the first race, or null for any.
       st.pick = m.i;
@@ -285,7 +315,6 @@ export class Room extends DurableObject {
 // Everything about a player lives on their socket, so the object can hibernate between events. No timers: that would
 // keep it awake, and an object that is awake all day uses most of the free plan's daily duration.
 // Other players see only { id, c, n }. The pid stays here, because it is what lets a player reclaim a seat in a Room.
-const ASK_MS = 30000; // how long a challenge stands; public/lobby.js hides it after the same time
 const STALE_MS = 70000; // the page pings every 25 s, so by now the phone has lost its connection
 const LISTED = 10;
 export class Lobby extends DurableObject {
