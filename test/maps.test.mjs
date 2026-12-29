@@ -317,16 +317,16 @@ test("Penrose has a black and a purple network, which meet only at the crossings
   assert.equal(circ.filter((p) => purple(...p)).length, 8);
 });
 
-test("Penrose's crossings open one side and shut the other when a ship flies in", async () => {
+test("In Penrose's crossings, the way the ship points is open and the other one is shut", async () => {
   const { createPhysics } = await import("../public/physics.js");
   const { map } = maps.find(({ name }) => name === "Penrose");
   const physics = createPhysics({ mask: new Uint8Array(2016 * 2016), pads: [], options: map[4] });
   const { doors } = map[4].forms;
   assert.equal(doors.length, 3);
-  // Flies in a straight line, given in map coordinates.
-  const fly = (ship, [X, Y]) => {
+  // Flies in a straight line, given in map coordinates, with the nose ahead or at the angle a.
+  const fly = (ship, [X, Y], a) => {
     const dx = X * 2 - ship.x, dy = Y * 2 - ship.y, steps = Math.ceil(Math.hypot(dx, dy) / 3);
-    ship.a = Math.atan2(dy, dx);
+    ship.a = a ?? Math.atan2(dy, dx);
     for (let i = 0; i < steps && !ship.dead; i++) {
       Object.assign(ship, { vx: dx / steps, vy: dy / steps });
       physics.step(ship, 0, 0, 0);
@@ -336,21 +336,20 @@ test("Penrose's crossings open one side and shut the other when a ship flies in"
   for (const { p, edges } of doors) {
     const m = [(p[0] + p[4]) / 2, (p[1] + p[5]) / 2];
     const along = ([x, y, X, Y], k) => [m[0] + ((x + X) / 2 - m[0]) * k, m[1] + ((y + Y) / 2 - m[1]) * k];
+    const towards = (edge) => Math.atan2(along(edge, 1)[1] - m[1], along(edge, 1)[0] - m[0]);
     for (const from of [0, 1])
       for (const a of edges[from])
         for (const b of edges[1 - from]) {
-          const start = (at) => Object.assign(physics.spawn({ x: at[0] * 2, py: at[1] * 2, air: 1 }, ""), { side: from });
-          const ship = fly(start(along(a, 1.6)), m);
-          assert.equal(ship.dead, 0, "the near side is open");
-          assert.equal(ship.side, 1 - from);
-          fly(fly(ship, along(b, 0.4)), m);
-          assert.equal(ship.side, 1 - from, "moving about inside changes nothing");
-          assert.ok(fly({ ...ship }, along(a, 1.6)).dead, "it has shut behind the ship");
-          assert.ok(!fly(ship, along(b, 1.6)).dead, "the far side has opened");
-          assert.ok(!fly(ship, m).dead);
-          assert.equal(ship.side, from, "it works again on the way back");
-          const back = fly(fly(start(along(a, 1.6)), along(a, 0.95)), along(a, 1.6));
-          assert.ok(!back.dead && back.side === from, "turning round on the doorstep is safe");
+          const start = along(a, 1.6);
+          const ship = fly(Object.assign(physics.spawn({ x: start[0] * 2, py: start[1] * 2, air: 1 }, ""), { side: from }), m, towards(a));
+          assert.ok(!ship.dead && ship.side === from, "it can fly in backwards");
+          assert.ok(fly({ ...ship }, along(b, 1.6), towards(a)).dead, "the far side is shut while it points back");
+          ship.a = towards(b);
+          physics.step(Object.assign(ship, { vx: 0, vy: 0 }), 0, 0, 0);
+          assert.equal(ship.side, 1 - from, "turning round changes sides");
+          assert.ok(fly({ ...ship }, along(a, 1.6), towards(b)).dead, "the way back has shut");
+          fly(ship, along(b, 1.6));
+          assert.ok(!ship.dead && ship.side === 1 - from, "the far side has opened");
         }
   }
 });

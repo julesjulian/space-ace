@@ -99,8 +99,8 @@ export function createPhysics({ mask, pads, options, onThrust }) {
     return (px - cx) ** 2 + (py - cy) ** 2 < GR * GR;
   }
   // fx.forms.doors: the crossings between open tiles and wall tiles. A ship has a side, 0 for open tiles and 1 for wall tiles,
-  // and the edges of a crossing towards the other one are shut. Flying into a crossing changes sides, so the way on opens and
-  // the way back shuts.
+  // and the edges of a crossing towards the other one are shut. In a crossing, the side is where the ship's nose points, so
+  // turning round there opens one way and shuts the other.
   const FORMS = options.forms,
     doors = (FORMS?.doors || []).map(({ p, edges }) => {
       const w = p.map((n) => n * 2),
@@ -114,15 +114,30 @@ export function createPhysics({ mask, pads, options, onThrust }) {
       if (p[i + 1] > y !== p[j + 1] > y && x < ((p[j] - p[i]) * (y - p[i + 1])) / (p[j + 1] - p[i + 1]) + p[i]) odd = !odd;
     return odd;
   };
-  const inDoor = (x, y) => doors.some((d) => within(d.p, x, y));
+  const doorAt = (x, y) => doors.find((d) => within(d.p, x, y));
+  // The side of the edge that a ship at (x,y) in this crossing points at.
+  function sideAhead(d, x, y, a) {
+    const c = Math.cos(a),
+      s = Math.sin(a);
+    return d.lines.findIndex((list) =>
+      list.some(([x0, y0, x1, y1]) => {
+        const across = (px, py) => c * (py - y) - s * (px - x),
+          p = across(x0, y0),
+          q = across(x1, y1);
+        if (p > 0 === q > 0) return false;
+        const t = p / (p - q);
+        return c * (x0 + (x1 - x0) * t - x) + s * (y0 + (y1 - y0) * t - y) > 0;
+      }),
+    );
+  }
   const sideAt = (x, y) => (FORMS?.tiles[1].some((p) => within(p, x / 2, y / 2)) ? 1 : 0);
   function changeSide(s) {
-    const inside = inDoor(s.x, s.y),
-      side = inside === s.inside ? s.side : inside ? 1 - s.side : sideAt(s.x, s.y);
+    const d = doorAt(s.x, s.y),
+      ahead = d ? sideAhead(d, s.x, s.y, s.a) : sideAt(s.x, s.y),
+      side = ahead < 0 ? s.side : ahead; // it can point at the end of the map
     if (side !== s.side) s.passing = true;
     s.side = side;
-    s.inside = inside;
-    // A door never shuts on a ship: it's solid only once the ship has cleared it. Until then, turning back is fine too.
+    // A door never shuts on a ship: it's solid only once the ship has cleared it. Until then, the ship can still go through.
     if (s.passing && !outline(s.x, s.y, s.a, (x, y) => atDoor(x, y, side))) s.passing = false;
   }
   // As thick as the other walls, or thicker for the bot (fx.doorWidth).
@@ -171,7 +186,7 @@ export function createPhysics({ mask, pads, options, onThrust }) {
       s = Math.sin(a);
     return Math.max(...HULL.map((p) => -p[0] * s - p[1] * c));
   };
-  const sides = (p) => (doors.length ? { side: sideAt(p.x, p.py - GD * 20), inside: false, passing: false } : {});
+  const sides = (p) => (doors.length ? { side: sideAt(p.x, p.py - GD * 20), passing: false } : {});
   function spawn(p, col) {
     const u = GD > 0 ? -Math.PI / 2 : Math.PI / 2;
     if (p.air)
@@ -314,5 +329,5 @@ export function createPhysics({ mask, pads, options, onThrust }) {
     return "flying";
   }
 
-  return { GD, WRAP, TORUS, spawn, step, solid, gravAt, ringAt, ghostHorizon, doors, inDoor, sideAt };
+  return { GD, WRAP, TORUS, spawn, step, solid, gravAt, ringAt, ghostHorizon, doorAt, sideAhead, sideAt };
 }

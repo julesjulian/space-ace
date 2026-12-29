@@ -1694,7 +1694,7 @@ function tapTab(e) {
 // fx.forms: a map made of tiles, some open and some of wall, where ships ride through the walls too. What stops them is the
 // edge between the two, which is in the map's mask as a very thin wall. The tiles you can reach are black
 // and the others have the wall colour. The tiles outside are much darker. The crossings are tiles that are striped in both colours.
-// Flying into one swaps the colours: the way on opens and the way back shuts. Faint grey lines show the edges between tiles in the
+// In one, the ship's nose decides: the colour it points at turns black and opens, and the other one shuts. Faint grey lines show the edges between tiles in the
 // wall colour, and don't stop anyone.
 const linesPath = (list) => {
   const p = new Path2D();

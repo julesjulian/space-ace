@@ -49,36 +49,7 @@ export function createNavigation(physics, fx, p0, r) {
     }
     return d;
   }
-  // With crossings that change a ship's side (fx.forms.doors in physics.js), you come out on the other side than you went in.
-  // So the distance from a cell in a crossing depends on the side a ship there has. This gives two fields, one for each.
-  // Outside the crossings they're the same.
-  function bfsSides(src) {
-    const d = [0, 1].map(() => new Int16Array(GW * GH).fill(-1)),
-      q = [];
-    const add = (cell, side, dist) => {
-      const [a, b] = kind[cell] == 2 ? [side, side] : [0, 1];
-      if (d[a][cell] >= 0) return;
-      d[a][cell] = d[b][cell] = dist;
-      q.push([cell, side, dist]);
-    };
-    for (const side of kind[src] == 2 ? [0, 1] : [kind[src]]) add(src, side, 0);
-    for (let h = 0; h < q.length; h++) {
-      const [p, side, dist] = q[h]; // look for the cells from which a ship gets here
-      for (const o of cardinal) {
-        const n = neighbor(p, o);
-        if (blocked[n]) continue;
-        if (kind[n] == 2) add(n, side, dist + 1);
-        else if (kind[n] == (kind[p] == 2 ? 1 - side : side)) add(n, kind[n], dist + 1);
-      }
-    }
-    return Object.assign(d[0], { bySide: d });
-  }
   let blocked = new Uint8Array(GW * GH);
-  const kind = physics.doors.length && blocked.map((_, i) => {
-    const x = ((i % GW) + 0.5) * T,
-      y = (Math.floor(i / GW) + 0.5) * T;
-    return physics.inDoor(x, y) ? 2 : physics.sideAt(x, y);
-  });
   const GS = [];
   for (let oy = -26; oy <= 26; oy += 13) for (let ox = -26; ox <= 26; ox += 13) GS.push([ox, oy]);
   for (let i = 0; i < blocked.length; i++) {
@@ -110,7 +81,7 @@ export function createNavigation(physics, fx, p0, r) {
       const x = cx * 2,
         y = cy * 2;
       circ.push({ x, y, t: 0 });
-      fields.push((kind ? bfsSides : bfs)(Math.floor(y / T) * GW + Math.floor(x / T)));
+      fields.push(bfs(Math.floor(y / T) * GW + Math.floor(x / T)));
     }
   for (let t = 0; !fx.circ && circ.length < 13 && t < 3000 && candidates.length; t++) {
     const i = candidates[Math.floor(r() * candidates.length)],
@@ -189,8 +160,7 @@ export function createNavigation(physics, fx, p0, r) {
     });
   }
   // Can a ship fly from (x0,y0) to (x1,y1) in a straight line with r px to spare on both sides?
-  // side: which doors are shut (see fx.forms.doors in physics.js).
-  function clearLine(x0, y0, x1, y1, r, side) {
+  function clearLine(x0, y0, x1, y1, r) {
     const dx = x1 - x0,
       dy = y1 - y0,
       L = Math.hypot(dx, dy) || 1,
@@ -200,10 +170,31 @@ export function createNavigation(physics, fx, p0, r) {
     for (let i = 0; i <= N; i++) {
       const x = x0 + (dx * i) / N,
         y = y0 + (dy * i) / N;
-      if (physics.solid(x, y, side) || physics.solid(x + nx * r, y + ny * r, side) || physics.solid(x - nx * r, y - ny * r, side))
+      if (physics.solid(x, y) || physics.solid(x + nx * r, y + ny * r) || physics.solid(x - nx * r, y - ny * r))
         return false;
     }
     return true;
+  }
+  // In a crossing (fx.forms.doors in physics.js), the way that the nose points at is open. So this gives the heading closest to a that
+  // points at the side where the bot leaves it, or null if any heading is fine.
+  function headingThrough(b, a, cell, next) {
+    let p = cell,
+      door;
+    const at = (q) => [((q % GW) + 0.5) * T, (Math.floor(q / GW) + 0.5) * T];
+    for (let k = 0; k < 12; k++) {
+      const here = physics.doorAt(...at(p));
+      if (door && !here) break;
+      door ??= here;
+      const q = next(p);
+      if (q === p) return null;
+      p = q;
+    }
+    door = physics.doorAt(b.x, b.y);
+    if (!door || physics.doorAt(...at(p))) return null;
+    const side = physics.sideAt(...at(p)),
+      open = (h) => [-0.2, 0, 0.2].every((e) => physics.sideAhead(door, b.x, b.y, h + e) === side);
+    for (let k = 0; k < 32; k++) for (const h of [a + k * 0.1, a - k * 0.1]) if (open(h)) return h;
+    return null;
   }
   function bot(b) {
     if (b.dead) return [0, 0, 0];
@@ -212,10 +203,6 @@ export function createNavigation(physics, fx, p0, r) {
       b.care = 0;
     } // caught a circle: back to full speed
     const c0 = Math.floor(b.y / T) * GW + Math.floor(b.x / T);
-    // The side it has in the next crossing, or in the one it's in.
-    const side = b.inside ? b.side : 1 - b.side,
-      fieldTo = (i) => fields[i].bySide?.[side] || fields[i],
-      reachable = (n) => !kind || kind[n] == 2 || kind[n] == b.side; // not behind a door that's shut
     let cell = c0,
       target = -1,
       bd = 1e9;
@@ -224,7 +211,7 @@ export function createNavigation(physics, fx, p0, r) {
         for (let ox = -rr; ox <= rr; ox++)
           circ.forEach((c, i) => {
             const o = neighbor(c0, oy * GW + ox),
-              d = c.t || !reachable(o) ? -1 : fieldTo(i)[o] + (c.tight && fieldTo(i)[o] >= 0 ? 40 : 0);
+              d = c.t ? -1 : fields[i][o] + (c.tight && fields[i][o] >= 0 ? 40 : 0);
             if (d >= 0 && d + Math.abs(ox) + Math.abs(oy) < bd) {
               bd = d + Math.abs(ox) + Math.abs(oy);
               target = i;
@@ -250,7 +237,7 @@ export function createNavigation(physics, fx, p0, r) {
     b.lifted = 0;
     const inTightPassage = circ[target].tight && !(fromStart[c0] >= 0); // only in the tight part itself: thin margins
     const approaching = circ[target].entry && !inTightPassage && circ[target].entry[c0] > 0,
-      f = approaching ? circ[target].entry : fieldTo(target),
+      f = approaching ? circ[target].entry : fields[target],
       nb = circ[target].tight && !approaching ? diagonalAndCardinal : cardinal,
       canStep = (p, o) =>
         inTightPassage ||
@@ -260,12 +247,12 @@ export function createNavigation(physics, fx, p0, r) {
       let q = p;
       for (const o of nb) {
         const n = neighbor(p, o);
-        if (f[n] >= 0 && f[n] < f[q] && reachable(n) && canStep(p, o)) q = n;
+        if (f[n] >= 0 && f[n] < f[q] && canStep(p, o)) q = n;
       }
       if (q == p)
         for (const o of nb) {
           const n = neighbor(p, o);
-          if (f[n] >= 0 && f[n] < f[q] && reachable(n)) q = n;
+          if (f[n] >= 0 && f[n] < f[q]) q = n;
         }
       return q;
     }; // (if that's the only way down, cut it anyway)
@@ -288,7 +275,7 @@ export function createNavigation(physics, fx, p0, r) {
       const pt = nearestCopy(
         f[p] == 0 && !approaching ? circ[target] : { x: ((p % GW) + 0.5) * T, y: (Math.floor(p / GW) + 0.5) * T },
       );
-      if (clearLine(b.x, b.y, pt.x, pt.y, inTightPassage ? 12 : 30, b.side)) w = pt;
+      if (clearLine(b.x, b.y, pt.x, pt.y, inTightPassage ? 12 : 30)) w = pt;
       else if (w) break;
       if (f[p] == 0) break;
       p = nx(p);
@@ -320,14 +307,14 @@ export function createNavigation(physics, fx, p0, r) {
       const a = (k * Math.PI) / 4,
         u = Math.cos(a),
         v = Math.sin(a);
-      if (physics.solid(b.x + u * rp, b.y + v * rp, b.side)) {
+      if (physics.solid(b.x + u * rp, b.y + v * rp)) {
         ax -= u * rs;
         ay -= v * rs;
       }
     }
     if (b.land) {
       // Leave room to rotate and brake before hitting a low ceiling.
-      const headroom = clearLine(b.x, b.y, b.x, b.y - GD * 260, 20, b.side);
+      const headroom = clearLine(b.x, b.y, b.x, b.y - GD * 260, 20);
       const boost = headroom ? 35 : 20;
       b.up = circ[target].tight ? Math.max(12, boost - 4 * (b.care || 0)) : 12;
     }
@@ -342,9 +329,12 @@ export function createNavigation(physics, fx, p0, r) {
       ty = Math.sin(la) * 0.2;
     }
     const m = lift ? 0.2 : Math.hypot(tx, ty);
-    let e = Math.atan2(ty, tx) - b.a;
+    const want = Math.atan2(ty, tx),
+      through = b.side === undefined || lift ? null : headingThrough(b, want, cell, nx),
+      useful = through === null || Math.cos(through - want) > 0.5; // else just drift
+    let e = (through ?? want) - b.a;
     e = Math.atan2(Math.sin(e), Math.cos(e));
-    return [e < -0.08 ? 1 : 0, e > 0.08 ? 1 : 0, m > 0.06 && Math.abs(e) < (b.land || lift ? 0.2 : 0.6) ? 1 : 0];
+    return [e < -0.08 ? 1 : 0, e > 0.08 ? 1 : 0, useful && m > 0.06 && Math.abs(e) < (b.land || lift ? 0.2 : 0.6) ? 1 : 0];
   }
 
   return { circ, bot };
