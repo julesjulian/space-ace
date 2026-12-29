@@ -175,6 +175,27 @@ export function createNavigation(physics, fx, p0, r) {
     }
     return true;
   }
+  // In a crossing (fx.forms.doors in physics.js), the way that the nose points at is open. So this gives the heading closest to a that
+  // points at the side where the bot leaves it, or null if any heading is fine.
+  function headingThrough(b, a, cell, next) {
+    let p = cell,
+      door;
+    const at = (q) => [((q % GW) + 0.5) * T, (Math.floor(q / GW) + 0.5) * T];
+    for (let k = 0; k < 12; k++) {
+      const here = physics.doorAt(...at(p));
+      if (door && !here) break;
+      door ??= here;
+      const q = next(p);
+      if (q === p) return null;
+      p = q;
+    }
+    door = physics.doorAt(b.x, b.y);
+    if (!door || physics.doorAt(...at(p))) return null;
+    const side = physics.sideAt(...at(p)),
+      open = (h) => [-0.2, 0, 0.2].every((e) => physics.sideAhead(door, b.x, b.y, h + e) === side);
+    for (let k = 0; k < 32; k++) for (const h of [a + k * 0.1, a - k * 0.1]) if (open(h)) return h;
+    return null;
+  }
   function bot(b) {
     if (b.dead) return [0, 0, 0];
     if (b.n !== b.seenN) {
@@ -308,9 +329,12 @@ export function createNavigation(physics, fx, p0, r) {
       ty = Math.sin(la) * 0.2;
     }
     const m = lift ? 0.2 : Math.hypot(tx, ty);
-    let e = Math.atan2(ty, tx) - b.a;
+    const want = Math.atan2(ty, tx),
+      through = b.side === undefined || lift ? null : headingThrough(b, want, cell, nx),
+      useful = through === null || Math.cos(through - want) > 0.5; // else just drift
+    let e = (through ?? want) - b.a;
     e = Math.atan2(Math.sin(e), Math.cos(e));
-    return [e < -0.08 ? 1 : 0, e > 0.08 ? 1 : 0, m > 0.06 && Math.abs(e) < (b.land || lift ? 0.2 : 0.6) ? 1 : 0];
+    return [e < -0.08 ? 1 : 0, e > 0.08 ? 1 : 0, useful && m > 0.06 && Math.abs(e) < (b.land || lift ? 0.2 : 0.6) ? 1 : 0];
   }
 
   return { circ, bot };

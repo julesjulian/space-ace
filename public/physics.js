@@ -98,9 +98,62 @@ export function createPhysics({ mask, pads, options, onThrust }) {
       py = oy + dy * t;
     return (px - cx) ** 2 + (py - cy) ** 2 < GR * GR;
   }
+  // fx.forms.doors: the crossings between open tiles and wall tiles. A ship has a side, 0 for open tiles and 1 for wall tiles,
+  // and the edges of a crossing towards the other one are shut. In a crossing, the side is where the ship's nose points, so
+  // turning round there opens one way and shuts the other.
+  const FORMS = options.forms,
+    doors = (FORMS?.doors || []).map(({ p, edges }) => {
+      const w = p.map((n) => n * 2),
+        lines = edges.map((list) => list.map((l) => l.map((n) => n * 2)));
+      return { p: w, lines };
+    }),
+    shut = [1, 0].map((other) => doors.flatMap((d) => d.lines[other]));
+  const within = (p, x, y) => {
+    let odd = false;
+    for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2)
+      if (p[i + 1] > y !== p[j + 1] > y && x < ((p[j] - p[i]) * (y - p[i + 1])) / (p[j + 1] - p[i + 1]) + p[i]) odd = !odd;
+    return odd;
+  };
+  const doorAt = (x, y) => doors.find((d) => within(d.p, x, y));
+  // The side of the edge that a ship at (x,y) in this crossing points at.
+  function sideAhead(d, x, y, a) {
+    const c = Math.cos(a),
+      s = Math.sin(a);
+    return d.lines.findIndex((list) =>
+      list.some(([x0, y0, x1, y1]) => {
+        const across = (px, py) => c * (py - y) - s * (px - x),
+          p = across(x0, y0),
+          q = across(x1, y1);
+        if (p > 0 === q > 0) return false;
+        const t = p / (p - q);
+        return c * (x0 + (x1 - x0) * t - x) + s * (y0 + (y1 - y0) * t - y) > 0;
+      }),
+    );
+  }
+  const sideAt = (x, y) => (FORMS?.tiles[1].some((p) => within(p, x / 2, y / 2)) ? 1 : 0);
+  function changeSide(s) {
+    const d = doorAt(s.x, s.y),
+      ahead = d ? sideAhead(d, s.x, s.y, s.a) : sideAt(s.x, s.y),
+      side = ahead < 0 ? s.side : ahead; // it can point at the end of the map
+    if (side !== s.side) s.passing = true;
+    s.side = side;
+    // A door never shuts on a ship: it's solid only once the ship has cleared it. Until then, the ship can still go through.
+    if (s.passing && !outline(s.x, s.y, s.a, (x, y) => atDoor(x, y, side))) s.passing = false;
+  }
+  // As thick as the other walls, or thicker for the bot (fx.doorWidth).
+  const DOOR = (options.doorWidth ?? 4) ** 2;
+  const atDoor = (x, y, side) =>
+    shut[side].some(([x0, y0, x1, y1]) => {
+      const dx = x1 - x0,
+        dy = y1 - y0,
+        t = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy)));
+      return (x0 + dx * t - x) ** 2 + (y0 + dy * t - y) ** 2 < DOOR;
+    });
   // On a wraparound map (fx.wrap) the east and west edges meet, and past the top edge (the North Pole) you're on the far side, half the world away.
   // On a torus map (fx.torus), both axes wrap without any pole shift.
-  function solid(x, y) {
+  // Without a side, all doors are open.
+  function solid(x, y, side) {
+    if (side >= 0 && atDoor(x, y, side)) return true;
     if (TORUS) {
       x = ((x % WD) + WD) % WD;
       y = ((y % WD) + WD) % WD;
@@ -116,10 +169,11 @@ export function createPhysics({ mask, pads, options, onThrust }) {
     return x < 0 || y < 0 || px >= WW || py >= HH || mask[py * WW + px];
   }
   // Does the ship at (x,y), pointing at angle a, touch rock anywhere along its outline?
-  const hit = (x, y, a) => {
+  const hit = (x, y, a, side) => outline(x, y, a, (px, py) => solid(px, py, side));
+  const outline = (x, y, a, touches) => {
     const c = Math.cos(a),
       s = Math.sin(a);
-    return OUT.some((p) => solid(x + p[0] * c - p[1] * s, y + p[0] * s + p[1] * c));
+    return OUT.some((p) => touches(x + p[0] * c - p[1] * s, y + p[0] * s + p[1] * c));
   };
   // How far the ship reaches below its centre at angle a (where it touches a pad).
   const low = (a) => {
@@ -132,10 +186,11 @@ export function createPhysics({ mask, pads, options, onThrust }) {
       s = Math.sin(a);
     return Math.max(...HULL.map((p) => -p[0] * s - p[1] * c));
   };
+  const sides = (p) => (doors.length ? { side: sideAt(p.x, p.py - GD * 20), passing: false } : {});
   function spawn(p, col) {
     const u = GD > 0 ? -Math.PI / 2 : Math.PI / 2;
     if (p.air)
-      return { x: p.x, y: p.py, home: p, pad: p, vx: 0, vy: 0, a: options.heading ?? u, dead: 0, n: 0, col, land: 0, fix: 0 };
+      return { x: p.x, y: p.py, home: p, pad: p, vx: 0, vy: 0, a: options.heading ?? u, dead: 0, n: 0, col, land: 0, fix: 0, ...sides(p) };
     return {
       x: p.x,
       y: GD > 0 ? p.py - low(u) - 1 : p.py + hi(u) + 1,
@@ -149,6 +204,7 @@ export function createPhysics({ mask, pads, options, onThrust }) {
       col,
       land: 1,
       fix: 0,
+      ...sides(p),
     };
   }
   // The camera follows the simulated trajectory until respawn.
@@ -188,7 +244,7 @@ export function createPhysics({ mask, pads, options, onThrust }) {
       }
       if (--s.dead > 0) return "dead";
       const { x, y, a, land, pad } = spawn(s.home, s.col);
-      Object.assign(s, { x, y, a, land, pad, vx: 0, vy: 0 });
+      Object.assign(s, { x, y, a, land, pad, vx: 0, vy: 0, ...sides(s.home) });
       return "respawn";
     }
     if (s.land) l = r = 0;
@@ -245,7 +301,9 @@ export function createPhysics({ mask, pads, options, onThrust }) {
       }
       s.x = ((s.x % WD) + WD) % WD;
     }
-    if (hit(s.x, s.y, s.a)) {
+    if (doors.length) changeSide(s);
+    const side = s.passing ? undefined : s.side;
+    if (hit(s.x, s.y, s.a, side)) {
       const lo = GD > 0 ? low(s.a) : -hi(s.a),
         p = pads.find((p) => s.x > p.x0 && s.x < p.x1 && Math.abs(s.y + lo - p.py) < 16),
         d = Math.atan2(
@@ -257,7 +315,7 @@ export function createPhysics({ mask, pads, options, onThrust }) {
         Math.abs(s.vy) < 1.5 &&
         Math.abs(s.vx) < 1.5 &&
         (s.vy * GD < 0 || Math.abs(d) < 0.35) &&
-        !hit(s.x, p.py - lo - GD, s.a)
+        !hit(s.x, p.py - lo - GD, s.a, side)
       ) {
         s.y = p.py - lo - GD;
         if (GD > 0 ? s.vy >= 0 : s.vy <= 0) {
@@ -271,5 +329,5 @@ export function createPhysics({ mask, pads, options, onThrust }) {
     return "flying";
   }
 
-  return { GD, WRAP, TORUS, spawn, step, solid, gravAt, ringAt, ghostHorizon };
+  return { GD, WRAP, TORUS, spawn, step, solid, gravAt, ringAt, ghostHorizon, doorAt, sideAhead, sideAt };
 }
