@@ -92,14 +92,15 @@ try {
     window.tap = (y) => c.dispatchEvent(new PointerEvent("pointerdown", {
       clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 + ((y - 300) * r.height) / game.H, bubbles: true,
     }));
-    tap(500);
+    tap(540);
   });
   await state(ann, "settings");
   await shot(ann, "settings");
-  await ann.evaluate(() => tap(490));
+  await ann.evaluate(() => tap(488));
   await line(cat).waitFor({ state: "hidden" });
   assert.equal(await ann.evaluate(() => localStorage.getItem("sa_lobby")), "off");
-  await ann.evaluate(() => tap(540));
+  await shot(ann, "settings-off");
+  await ann.evaluate(() => tap(556));
   await state(ann, "menu");
   await line(ann).waitFor({ state: "hidden" });
 

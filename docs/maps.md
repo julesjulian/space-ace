@@ -77,7 +77,8 @@ The drawing has to come out the same on every device, or online players would fl
 | `rings` | A particle accelerator, with its own bot. See `physics.js` | `hadrons.js` |
 | `wrap` | East and west edges meet, and the top edge is the North Pole | `seven-seas.js` |
 | `torus` | All opposite edges meet | `galaxy.js` |
-| `tile` | The pattern is drawn on beyond the edge, which is still a wall | `alhambra.js` |
+| `tile` | The pattern is drawn on beyond the edge, which is still a wall. Shapes drawn with `P`, `Q` and `O` may reach past the edge, so a map can also draw its own surroundings there | `alhambra.js`, `nordstadt.js` |
+| `dim` | Quieter walls, and a minimap with bigger dots and no outlines. For a busy map. Avoid hues near 50 all the same: pads get lost, and dark yellow looks green | `nordstadt.js` |
 | `vary` | A function that builds the map from a layout number, for a map that's different every round. See below | `knossos.js` |
 | `forms` | Open tiles and wall tiles that ships can both ride through, with thin walls between them and striped crossings. See below | `penrose.js` |
 | `fineGrid` | With `circ`, a finer grid for the bot in narrow bends | `virtual-photon.js` |

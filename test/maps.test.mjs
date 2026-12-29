@@ -39,7 +39,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
   const names = new Set();
   const seeds = new Set();
   const allowedOptions = new Set([
-    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "forms",
+    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "dim", "forms",
   ]);
 
   for (const { name, map, file } of maps) {
@@ -70,7 +70,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
     for (const key of Object.keys(options)) {
       assert.ok(allowedOptions.has(key), `${file}: unknown option "${key}"`);
     }
-    for (const key of ["wrap", "torus", "air", "fineGrid", "extendPads", "tile", "mirror", "duo", "wide", "inv"]) {
+    for (const key of ["wrap", "torus", "air", "fineGrid", "extendPads", "tile", "mirror", "duo", "wide", "inv", "dim"]) {
       if (key in options) {
         assert.ok([true, false, 0, 1].includes(options[key]), `${file}: ${key} should be a flag`);
       }

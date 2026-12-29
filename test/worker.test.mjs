@@ -186,9 +186,9 @@ test("next round requires the current round id and resets claimed circles", asyn
   assert.deepEqual(b.sent.find((m) => m.t === "go"), a.sent.find((m) => m.t === "go"));
 });
 
-test("a live room can jump to a chosen map, but invalid map indices are ignored", async () => {
+test("after a race, either player can jump to a chosen map, but invalid map indices are ignored", async () => {
   const { room, ctx } = await makeRoom();
-  room.st = { ...room.st, live: true, rid: 2, map: 1 };
+  room.st = { ...room.st, live: true, rid: 2, map: 1, winner: 0 };
   const a = join(ctx, { slot: 0, pid: "a", room: "TEST" });
   const b = join(ctx, { slot: 1, pid: "b", room: "TEST" });
   a.sent = [];
@@ -355,6 +355,7 @@ test("only the first rematch wins and late messages cannot affect the next race"
   const a = join(ctx, { slot: 0 });
   const b = join(ctx, { slot: 1 });
   room.go(2);
+  room.st.winner = 0;
   const rematch = { t: "map", rid: 1, i: 2 };
   await send(room, a, rematch);
   await send(room, b, rematch);
@@ -367,6 +368,55 @@ test("only the first rematch wins and late messages cannot affect the next race"
   assert.equal(room.st.rid, 2);
   assert.deepEqual(room.st.taken, {});
   assert.deepEqual(a.sent.map(m => m.t), ["go", "go"]);
+});
+
+test("during a race, a new map needs the other player's yes", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1e12 });
+  const { room, ctx } = await makeRoom();
+  const a = join(ctx, { slot: 0 });
+  const b = join(ctx, { slot: 1 });
+  room.go(2);
+  await send(room, a, { t: "take", rid: 1, i: 0 });
+  await send(room, a, { t: "map", rid: 1, i: 5 });
+  for (const ws of [a, b]) assert.deepEqual(ws.sent.at(-1), { t: "mapask", rid: 1, i: 5, p: 0 });
+  // Nobody can answer their own question, or one that wasn't asked.
+  await send(room, a, { t: "mapyes", rid: 1, i: 5 });
+  for (const i of [6, null, undefined]) await send(room, b, { t: "mapyes", rid: 1, i });
+  await send(room, b, { t: "mapoff", rid: 1 });
+  assert.equal(room.st.rid, 1);
+  // A no leaves the race as it was, circles included.
+  await send(room, b, { t: "mapno", rid: 1, i: 5 });
+  assert.deepEqual(a.sent.at(-1), { t: "mapno", rid: 1 });
+  assert.deepEqual(room.st.taken, { 0: 0 });
+  await send(room, b, { t: "mapyes", rid: 1, i: 5 });
+  assert.equal(room.st.rid, 1, "too late to change your mind");
+  // Taking the question back, or letting it expire.
+  await send(room, a, { t: "map", rid: 1, i: 5 });
+  await send(room, a, { t: "mapoff", rid: 1 });
+  assert.deepEqual(b.sent.at(-1), { t: "mapoff", rid: 1 });
+  await send(room, b, { t: "mapyes", rid: 1, i: 5 });
+  await send(room, a, { t: "map", rid: 1, i: 5 });
+  t.mock.timers.tick(30000);
+  await send(room, b, { t: "mapyes", rid: 1, i: 5 });
+  assert.equal(room.st.rid, 1);
+  // Asking back for another map replaces the question.
+  await send(room, a, { t: "map", rid: 1, i: 5 });
+  await send(room, b, { t: "map", rid: 1, i: 6 });
+  await send(room, b, { t: "mapyes", rid: 1, i: 5 });
+  assert.equal(room.st.rid, 1);
+  await send(room, a, { t: "mapyes", rid: 1, i: 6 });
+  assert.deepEqual([room.st.rid, room.st.map, room.st.ask], [2, 6, null]);
+  assert.deepEqual(room.st.wins, [0, 0], "the race they left counts for nobody");
+  assert.ok(!a.sent.some((m) => m.t === "result"));
+  // Both asking for the same map is a yes.
+  await send(room, a, { t: "map", rid: 2, i: 7 });
+  await send(room, b, { t: "map", rid: 2, i: 7 });
+  assert.deepEqual([room.st.rid, room.st.map], [3, 7]);
+  // A race that ends first settles it.
+  await send(room, a, { t: "map", rid: 3, i: 8 });
+  await send(room, a, { t: "resign", rid: 3 });
+  await send(room, b, { t: "mapyes", rid: 3, i: 8 });
+  assert.equal(room.st.rid, 3);
 });
 
 test("resigning gives the other player the win, once, and only while the race is undecided", async () => {

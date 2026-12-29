@@ -38,6 +38,16 @@ async function waitForState(page, expected) {
   await page.waitForFunction((state) => game.state === state, expected, { polling: 50, timeout: 5000 });
 }
 
+// During a race, one player asks for a map and the other answers.
+const mapAsk = (player) => player.page.locator("#map-ask");
+const says = (player, text) => mapAsk(player).filter({ hasText: text }).waitFor({ timeout: 5000 });
+async function askMap(player, other, name) {
+  await player.page.evaluate((name) => game.changeMap(NAMES.indexOf(name)), name);
+  await says(player, "has been asked to");
+  await says(other, /wants to (switch to|restart)/);
+}
+const answer = (player, label) => mapAsk(player).getByRole("button", { name: label }).click();
+
 try {
   const host = await join();
   const guest = await join();
@@ -55,7 +65,8 @@ try {
       timeout: 5000,
     }),
   );
-  await host.page.evaluate(() => game.changeMap(NAMES.indexOf("Genesis")));
+  await askMap(host, guest, "Genesis");
+  await answer(guest, "Accept");
   await Promise.all(switched);
   for (const { page } of players) {
     await page.waitForFunction(() => game.circ.length === 3, null, { polling: 50, timeout: 5000 });
@@ -97,7 +108,8 @@ try {
   }
   // Alhambra starts the two players on separate ledges. The first network
   // updates must leave both remote ships exactly where they were drawn.
-  await host.page.evaluate(() => game.changeMap(NAMES.indexOf("Alhambra")));
+  await askMap(host, guest, "Alhambra");
+  await answer(guest, "Accept");
   for (const { page } of players) {
     await page.waitForFunction(() => game.pads.length === 6, null, { polling: 50, timeout: 5000 });
   }
@@ -142,7 +154,7 @@ try {
   }
   if (process.env.SHOTS) await host.page.waitForTimeout(1600);
   await shot(host.page, "opponent-withdrew");
-  // Changing the map or leaving is neutral before the first circle, and resigning after it.
+  // Leaving is neutral before the first circle, and resigning after it. An agreed change of map is always neutral.
   const records = async (expected) => {
     for (const [i, { page }] of players.entries()) {
       await page.waitForFunction((want) => JSON.stringify(JSON.parse(localStorage.getItem("sa_record")).humans) === want, JSON.stringify(expected[i]), { polling: 50, timeout: 5000 });
@@ -151,7 +163,12 @@ try {
   const goes = ({ messages }) => messages.filter((m) => m.t === "go").length;
   const changeMap = async (player, name) => {
     const before = players.map(goes);
-    await player.page.evaluate((name) => game.changeMap(NAMES.indexOf(name)), name);
+    // Once a race is over, either player can pick the next map without asking.
+    if (await player.page.evaluate(() => game.state === "play")) {
+      const other = player === host ? guest : host;
+      await askMap(player, other, name);
+      await answer(other, "Accept");
+    } else await player.page.evaluate((name) => game.changeMap(NAMES.indexOf(name)), name);
     for (const [i, player] of players.entries()) {
       while (goes(player) === before[i]) await player.page.waitForTimeout(50);
       await waitForState(player.page, "play");
@@ -194,16 +211,31 @@ try {
   await records([[2, 0], [0, 2]]);
   await changeMap(host, "Genesis");
   await collectOne();
+  // Declined, taken back or accepted, a question about the map costs nobody the race.
+  const rounds = goes(host);
+  await askMap(host, guest, "Seven Seas");
+  await shot(guest.page, "map-asked");
+  await shot(host.page, "map-asking");
+  await answer(guest, "Decline");
+  await says(host, "would like to finish the race on this map");
+  await shot(host.page, "map-declined");
+  await mapAsk(guest).waitFor({ state: "hidden" });
+  await askMap(guest, host, "Sands");
+  await answer(guest, "Cancel");
+  await mapAsk(host).waitFor({ state: "hidden" });
+  assert.equal(goes(host), rounds);
+  for (const { page } of players) assert.deepEqual(await page.evaluate(() => [game.state, game.P1.n + game.P2.n]), ["play", 1]);
   await changeMap(host, "Genesis");
-  await records([[2, 1], [1, 2]]);
+  for (const player of players) await mapAsk(player).waitFor({ state: "hidden" });
+  await records([[2, 0], [0, 2]]);
   await collectOne();
   for (const key of ["KeyM", "ArrowUp", "Enter"]) await guest.page.keyboard.press(key);
   await waitForState(guest.page, "menu");
   await waitForState(host.page, "lobby");
-  await records([[3, 1], [1, 3]]);
-  // Each race counted on the map it was flown on, also when it ended by changing the map. The one
-  // called off on Alhambra isn't there.
-  for (const [{ page }, genesis] of [[host, [3, 1]], [guest, [1, 3]]]) {
+  await records([[3, 0], [0, 3]]);
+  // Each race counted on the map it was flown on, and the ones called off or
+  // left for another map aren't there.
+  for (const [{ page }, genesis] of [[host, [3, 0]], [guest, [0, 3]]]) {
     const maps = await page.evaluate(() => {
       const saved = JSON.parse(localStorage.getItem("sa_record_maps"));
       return Object.fromEntries(Object.entries(saved).map(([seed, r]) => [NAMES[MAPS.findIndex((m) => m[4].seed == seed)], r.humans]));
@@ -279,7 +311,7 @@ try {
   assert.equal(await nameOf(fay), "Seven Seas");
 
   assert.deepEqual(errors, []);
-  console.log("Two-player race, scoring, rematch, withdrawing, resigning and disconnect passed.");
+  console.log("Two-player race, scoring, rematch, changing the map, withdrawing, resigning and disconnect passed.");
 } finally {
   await browser.close();
 }

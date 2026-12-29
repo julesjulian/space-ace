@@ -14,21 +14,31 @@ Open the game's URL on your phone, tap "Play a friend online", then share the in
 
 The first time someone opens the game in a browser, it asks which country they race for before showing the menu. Nothing is preselected. Someone who follows an invite link is asked before the join screen, and the race waits for them. Players from before this question who never picked a country are asked once too. Change it later under **Settings**.
 
+## Learning to fly
+
+After the country question, a new player is offered a short tutorial: catch three circles, one at a time, land, then race a slow bot to three circles. It has its own small cave and explains the controls the player has. On a touch screen it first shows the three ways to steer, and lets you switch between them in the cave. A crash starts again from the last pad and keeps what's done, and a line says what went wrong or cheers you up. The lines are in `public/tutorial.js`. Someone who skips it finds it as the first line of the menu. Once it's finished, and for people who played before it existed, it's further down, above Settings. Whoever follows an invite link goes straight to the race and finds the tutorial in the menu later.
+
+The browser remembers this as `sa_tutorial`, which is `new` or `done`.
+
 ## Touch controls
 
-The default is **Multi-touch**: the left half of the screen thrusts, the right half turns. **Aim stick** and **Slider** are under **Settings**, and under **Change Controls** in the in-game menu. Whoever picked one keeps it.
+The default is **Multi-touch**: the left half of the screen thrusts, the right half turns. **Aim stick** and **Slider** are under **Settings**, which explains the one you've chosen, and under **Change Controls** in the in-game menu. Whoever picked one keeps it.
 
 ## Racing whoever is around
 
 When someone else has the game open too, a line at the top names their country with a **Race** button. They get **Accept**, and the race starts for both. Challenges expire after 30 seconds. When nobody else is around, nothing shows.
 
-You're visible while you're in the menu or flying alone, not in an online room, on an invite screen or in a hidden tab. Others see only your country and, in Telegram, your first name. Dismissing someone hides them until you reload the page. **Settings → Show when others are online** turns the line off and hides you.
+You're visible while you're in the menu or flying alone, not in an online room, on an invite screen or in a hidden tab. Others see only your country and, in Telegram, your first name. Dismissing someone hides them until you reload the page. **Settings → Online** turns the line off and hides you.
 
 ## Challenging a friend on a map
 
 After **Play a friend online**, tap **Map: any** in the waiting room to pick the map for your first race. The invite link then names it, as in `?r=ROOM&map=seven-seas`, and your friend sees it before joining. You can also add `&map=` to an invite link by hand, with the map's name in lower case and hyphens for spaces. Without it, or with a name the game doesn't know, the room picks a random map. After the first race, the room carries on as usual.
 
 If you change your mind after sharing the link, what you picked last counts. In Telegram the link is `?startapp=ROOM_seven-seas`.
+
+## Changing the map during a race
+
+Against a person, **Change Map** in the in-game menu asks the other player first. A line under their score says which map you'd like, and the race goes on until they answer. If they accept, you both start on the new map and the race you left counts for nobody. If they decline, you're told that they'd like to finish the race on this map. You can take the question back, and it expires after 30 seconds. Once a race is over, either player can pick the next map without asking.
 
 ## Highscores
 
@@ -42,7 +52,7 @@ If you change a map's layout, give it a new unique seed, in its file and in `MAP
 
 ## Wins and losses
 
-A moment after a race, a box above the result shows how many you've won and lost on that map, against the bot and against humans. The counts live in the browser, next to the player ID, so they don't follow you to another device and clearing the site's data resets them. In a race against a human, the in-game menu offers **Withdraw** until either player has collected a circle, which calls the race off without counting it. After that it offers **Resign**, a loss for you and a win for your opponent, and leaving through the menu or changing the map counts as resigning too. When a connection drops, the race counts for neither. Restarting or leaving a race against the bot never counts.
+A moment after a race, a box above the result shows how many you've won and lost on that map, against the bot and against humans. The counts live in the browser, next to the player ID, so they don't follow you to another device and clearing the site's data resets them. In a race against a human, the in-game menu offers **Withdraw** until either player has collected a circle, which calls the race off without counting it. After that it offers **Resign**, a loss for you and a win for your opponent, and leaving through the menu counts as resigning too. When a connection drops, the race counts for neither. Restarting or leaving a race against the bot never counts.
 
 ## Browser notifications
 
@@ -93,10 +103,16 @@ With `npm run dev` running, use `npm run test:online` in another terminal to exe
 
 - `public/index.html` registers the maps in order. `public/game.js` handles input, rendering, and the game loop.
 - `public/country.js` is the list new players pick their country from.
+- `public/tutorial.js` holds the tutorial's cave and the text of its steps. The cave isn't in the list of maps, so it has no highscores and never comes up in a race.
 - `public/physics.js` simulates flight, gravity, collisions, and respawns. `public/navigation.js` places circles and plans the bot's route. `public/ring-pilot.js` is the bot for accelerator maps (`rings` in the map's options).
 - `public/multiplayer.js` manages the WebSocket protocol, round IDs, and opponent movement between updates.
 - `public/maps/` holds one file per map. To add a map, give it a unique seed, append its script tag to `index.html`, and append its seed and circle count to `MAPS` in `src/worker.js`. Generated layouts use 13 circles. A map that changes every round has a `vary` option, which builds it from a layout number (see `knossos.js`); online, the room picks the number so that both players fly the same one. Run the unit and browser checks after a change.
 - `src/worker.js` runs one Durable Object per invite code. It checks the ordered map seeds before admitting a player, relays ship positions, awards circles, and tracks wins for the current pair. Each round has its own ID so delayed messages cannot affect the next race.
+- `public/map-ask.js` shows the question about a new map during an online race. The Room decides whether an answer still counts.
 - One `Lobby` Durable Object, also in `src/worker.js`, knows who is free to race and passes challenges between them. An accepted challenge sends both players to a `Room` with a new code. It never shares player IDs, since those reclaim seats in a room. It keeps everything on the sockets and uses no timers, so it can hibernate and stay within the free plan. `public/lobby.js` is the page's side of it.
 - One `Ranking` Durable Object keeps the time trial times in its own SQLite table, so there is no separate database to set up. `public/times.js` is the page's side of it.
 - Telegram notifications use the same Durable Object binding with a separate object per verified Telegram user to enforce the one-minute cooldown across rooms.
+
+## Credits
+
+The streets, railway tracks and station building in the Nordstadt map come from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the Open Database License. They were extracted from the [Overture Maps](https://overturemaps.org/) release of December 2026. Settings carries the credit in the game, with a link to the licence.
