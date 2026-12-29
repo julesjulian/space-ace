@@ -3,7 +3,7 @@ import { createJoinAlerts } from "./join-alerts.js";
 import { createLobby } from "./lobby.js";
 import { createMapAsk } from "./map-ask.js";
 import { createNavigation } from "./navigation.js";
-import { sideOf } from "./forms.js";
+import { inCrossing, sideOf } from "./forms.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
 import { connectRoom, roomUrl, mapSlug, findMap, lobbyUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
 import { createTimes } from "./times.js";
@@ -412,6 +412,7 @@ let msel = 0,
   WE = null,
   TILE = null,
   FORMS = null,
+  world = 0, // against an opponent on such a map, the side that's black and has its circles, for both
   SEAM = null,
   state = "menu",
   overlay = null,
@@ -1621,6 +1622,10 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
   ({ circ, bot } = createNavigation(FORMS ? botPhysics(q, fx) : physics, fx, p0, r));
   need = Math.floor(circ.length / 2) + 1;
+  if (FORMS) {
+    for (const c of circ) c.side = sideOf(FORMS, { ...c, a: 0 });
+    setWorld(sideOf(FORMS, P1));
+  }
   if (mode == "learn") {
     stage = 0;
     note = "";
@@ -1700,7 +1705,7 @@ function tapTab(e) {
 }
 // fx.forms: a map made of tiles, some open and some of wall, where ships ride through the walls too. What stops them is the
 // edge between the two, which is in the map's mask as a very thin wall. The kind of tile you're in is
-// black and the other one has the wall colour (see forms.js). The tiles outside are much darker. The crossings are tiles that are
+// black and the other one has the wall colour (see forms.js). Against an opponent, whoever last flew through a crossing decides. The tiles outside are much darker. The crossings are tiles that are
 // striped in both colours and open on all sides. Faint grey lines show the edges between tiles in the wall colour, and don't stop
 // anyone.
 const linesPath = (list) => {
@@ -1921,6 +1926,24 @@ function boom(s) {
       flash: EXP.flashSize,
     });
 }
+// Flying out of a crossing turns the world to the side you get to. The circles on the other side are gone until someone
+// turns it back.
+function setWorld(side) {
+  world = side;
+  for (const c of circ) {
+    c.off = duel() && c.side !== side;
+    c.pend = 0; // the Room drops a claim that came after the turn
+  }
+}
+function crossed(s) {
+  const before = s.crossing;
+  s.crossing = !s.dead && inCrossing(FORMS, s);
+  if (!before || s.crossing || s.dead || !duel() || state != "play") return;
+  const side = sideOf(FORMS, s);
+  // Always tell the Room, even if it looks right here: the opponent may have just turned it.
+  if (mp) send({ t: "side", side });
+  else if (side !== world) setWorld(side);
+}
 function step(s, l, r, t) {
   const event = physics.step(s, l, r, t, state === "play");
   if (event === "crash") {
@@ -1929,17 +1952,18 @@ function step(s, l, r, t) {
     if (s === P1 && mode == "learn" && state == "play") noteCrash();
   }
   if (event === "respawn") parts = parts.filter((p) => p.owner !== s);
+  if (FORMS) crossed(s);
   if (event !== "flying" && event !== "landed") return;
   if (state == "play")
     for (const c of circ)
-      if (!c.t && Math.hypot(c.x - s.x, c.y - s.y) < 26) {
+      if (!c.t && !c.off && Math.hypot(c.x - s.x, c.y - s.y) < 26) {
         if (!mp) {
           c.t = 1;
           s.n++;
           pop(c, s.col);
         } else if (s === P1 && !c.pend) {
           c.pend = 1;
-          send({ t: "take", i: circ.indexOf(c) });
+          send({ t: "take", i: circ.indexOf(c), ...(FORMS && { side: world }) });
         }
       }
 }
@@ -2560,7 +2584,7 @@ function drawMenuScene() {
   g.fillRect(0, 0, W, H);
 }
 function draw() {
-  const side = FORMS ? sideOf(FORMS, P1) : 0;
+  const side = !FORMS ? 0 : duel() ? world : sideOf(FORMS, P1);
   syncLobbyAndSettings();
   lobby.sync();
   mapAsk.render();
@@ -2739,7 +2763,7 @@ function draw() {
   g.strokeStyle = "#fff";
   g.lineWidth = 1.5;
   for (const c of circ)
-    if (!c.t) {
+    if (!c.t && !c.off) {
       g.beginPath();
       g.arc(sx(c.x), sy(c.y), 7, 0, 6.283);
       g.stroke();
@@ -2804,7 +2828,7 @@ function draw() {
   g.restore();
   g.fillStyle = "#fff";
   for (const c of circ)
-    if (!c.t) {
+    if (!c.t && !c.off) {
       g.beginPath();
       g.arc(left + c.x * k, top + c.y * k, DIM ? 2.8 : 1.8, 0, 6.283);
       g.fill();
@@ -3057,6 +3081,8 @@ function net(m) {
     cd = 180;
     hidePostActions();
     state = "play";
+  } else if (m.t == "side") {
+    if (FORMS) setWorld(m.side ? 1 : 0);
   } else if (m.t == "took") {
     const c = circ && circ[m.i];
     if (c && !c.t) {

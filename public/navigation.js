@@ -1,4 +1,5 @@
 import { WD } from "./physics.js";
+import { inCrossing, sideOf } from "./forms.js";
 import { createRingPilot } from "./ring-pilot.js";
 
 // Use the same reachability grid for circle placement and the bot's paths.
@@ -175,6 +176,20 @@ export function createNavigation(physics, fx, p0, r) {
     }
     return true;
   }
+  // On a map with fx.forms, the circles on one side can be off (see setWorld in game.js). If only those are left, fly through a
+  // crossing to that side. If the bot is there already, it has to go to a crossing and back.
+  const goals = [...circ];
+  for (const p of fx.forms?.tiles[2] || []) {
+    const c = { x: p[0] + p[4], y: p[1] + p[5], crossing: 1 };
+    goals.push(c);
+    fields.push(bfs(Math.floor(c.y / T) * GW + Math.floor(c.x / T)));
+  }
+  function choice(b) {
+    if (!fx.forms || circ.some((c) => !c.t && !c.off)) return (c) => !c.t && !c.off && !c.crossing;
+    const off = circ.find((c) => !c.t);
+    if (off && !inCrossing(fx.forms, b) && sideOf(fx.forms, b) === off.side) return (c) => c.crossing;
+    return (c) => !c.t && !c.crossing;
+  }
   function bot(b) {
     if (b.dead) return [0, 0, 0];
     if (b.n !== b.seenN) {
@@ -182,15 +197,16 @@ export function createNavigation(physics, fx, p0, r) {
       b.care = 0;
     } // caught a circle: back to full speed
     const c0 = Math.floor(b.y / T) * GW + Math.floor(b.x / T);
+    const wanted = choice(b);
     let cell = c0,
       target = -1,
       bd = 1e9;
     for (let rr = 1; rr <= 3 && target < 0; rr++)
       for (let oy = -rr; oy <= rr; oy++)
         for (let ox = -rr; ox <= rr; ox++)
-          circ.forEach((c, i) => {
+          goals.forEach((c, i) => {
             const o = neighbor(c0, oy * GW + ox),
-              d = c.t ? -1 : fields[i][o] + (c.tight && fields[i][o] >= 0 ? 40 : 0);
+              d = !wanted(c) ? -1 : fields[i][o] + (c.tight && fields[i][o] >= 0 ? 40 : 0);
             if (d >= 0 && d + Math.abs(ox) + Math.abs(oy) < bd) {
               bd = d + Math.abs(ox) + Math.abs(oy);
               target = i;
@@ -214,10 +230,10 @@ export function createNavigation(physics, fx, p0, r) {
     // Follow the distance field towards the nearest circle (tight ones count as farther, so it catches the easy ones first), aiming at the farthest point on it that we can
     // reach in a straight line without clipping a wall (so it doesn't cut corners).
     b.lifted = 0;
-    const inTightPassage = circ[target].tight && !(fromStart[c0] >= 0); // only in the tight part itself: thin margins
-    const approaching = circ[target].entry && !inTightPassage && circ[target].entry[c0] > 0,
-      f = approaching ? circ[target].entry : fields[target],
-      nb = circ[target].tight && !approaching ? diagonalAndCardinal : cardinal,
+    const inTightPassage = goals[target].tight && !(fromStart[c0] >= 0); // only in the tight part itself: thin margins
+    const approaching = goals[target].entry && !inTightPassage && goals[target].entry[c0] > 0,
+      f = approaching ? goals[target].entry : fields[target],
+      nb = goals[target].tight && !approaching ? diagonalAndCardinal : cardinal,
       canStep = (p, o) =>
         inTightPassage ||
         !(o % GW && Math.abs(o) > 1) ||
@@ -241,32 +257,32 @@ export function createNavigation(physics, fx, p0, r) {
         return {
           x: pt.x - Math.round((pt.x - b.x) / WD) * WD,
           y: pt.y - Math.round((pt.y - b.y) / WD) * WD,
-          dot: pt === circ[target],
+          dot: pt === goals[target],
         };
       const d = pt.x - b.x;
       return !WRAP || Math.abs(d) <= WD / 2
         ? pt
-        : { x: pt.x - Math.sign(d) * WD, y: pt.y, dot: pt === circ[target] };
+        : { x: pt.x - Math.sign(d) * WD, y: pt.y, dot: pt === goals[target] };
     };
     let p = cell,
       w = null;
     for (let k = 0; k < 8; k++) {
       const pt = nearestCopy(
-        f[p] == 0 && !approaching ? circ[target] : { x: ((p % GW) + 0.5) * T, y: (Math.floor(p / GW) + 0.5) * T },
+        f[p] == 0 && !approaching ? goals[target] : { x: ((p % GW) + 0.5) * T, y: (Math.floor(p / GW) + 0.5) * T },
       );
       if (clearLine(b.x, b.y, pt.x, pt.y, inTightPassage ? 12 : 30)) w = pt;
       else if (w) break;
       if (f[p] == 0) break;
       p = nx(p);
     }
-    if (!w || (w !== circ[target] && !w.dot && Math.hypot(w.x - b.x, w.y - b.y) < 50)) {
+    if (!w || (w !== goals[target] && !w.dot && Math.hypot(w.x - b.x, w.y - b.y) < 50)) {
       // never stall on a waypoint it's already at: aim a few steps further along the path
       let q = cell;
       for (let k = 0; k < 3 && f[q] > 0; k++) {
         q = nx(q);
       }
       w = nearestCopy(
-        f[q] == 0 && !approaching ? circ[target] : { x: ((q % GW) + 0.5) * T, y: (Math.floor(q / GW) + 0.5) * T },
+        f[q] == 0 && !approaching ? goals[target] : { x: ((q % GW) + 0.5) * T, y: (Math.floor(q / GW) + 0.5) * T },
       );
     } // never stall on a waypoint it's already at: keep moving along the path
     // Each crash since its last circle makes the bot slower and more careful, so it can't repeat the same crash forever.
@@ -295,7 +311,7 @@ export function createNavigation(physics, fx, p0, r) {
       // Leave room to rotate and brake before hitting a low ceiling.
       const headroom = clearLine(b.x, b.y, b.x, b.y - GD * 260, 20);
       const boost = headroom ? 35 : 20;
-      b.up = circ[target].tight ? Math.max(12, boost - 4 * (b.care || 0)) : 12;
+      b.up = goals[target].tight ? Math.max(12, boost - 4 * (b.care || 0)) : 12;
     }
     const lift = b.up > 0;
     if (lift) b.up--;
