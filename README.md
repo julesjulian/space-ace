@@ -14,15 +14,21 @@ Open the game's URL on your phone, tap "Play a friend online", then share the in
 
 The first time someone opens the game in a browser, it asks which country they race for before showing the menu. Nothing is preselected. Someone who follows an invite link is asked before the join screen, and the race waits for them. Players from before this question who never picked a country are asked once too. Change it later under **Settings**.
 
+## Learning to fly
+
+After the country question, a new player is offered a short tutorial: catch three circles, one at a time, land, then race a slow bot to three circles. It has its own small cave and explains the controls the player has. On a touch screen it first shows the three ways to steer, and lets you switch between them in the cave. A crash starts again from the last pad and keeps what's done, and a line says what went wrong or cheers you up. The lines are in `public/tutorial.js`. Someone who skips it finds it as the first line of the menu. Once it's finished, and for people who played before it existed, it's further down, above Settings. Whoever follows an invite link goes straight to the race and finds the tutorial in the menu later.
+
+The browser remembers this as `sa_tutorial`, which is `new` or `done`.
+
 ## Touch controls
 
-The default is **Multi-touch**: the left half of the screen thrusts, the right half turns. **Aim stick** and **Slider** are under **Settings**, and under **Change Controls** in the in-game menu. Whoever picked one keeps it.
+The default is **Multi-touch**: the left half of the screen thrusts, the right half turns. **Aim stick** and **Slider** are under **Settings**, which explains the one you've chosen, and under **Change Controls** in the in-game menu. Whoever picked one keeps it.
 
 ## Racing whoever is around
 
 When someone else has the game open too, a line at the top names their country with a **Race** button. They get **Accept**, and the race starts for both. Challenges expire after 30 seconds. When nobody else is around, nothing shows.
 
-You're visible while you're in the menu or flying alone, not in an online room, on an invite screen or in a hidden tab. Others see only your country and, in Telegram, your first name. Dismissing someone hides them until you reload the page. **Settings → Show when others are online** turns the line off and hides you.
+You're visible while you're in the menu or flying alone, not in an online room, on an invite screen or in a hidden tab. Others see only your country and, in Telegram, your first name. Dismissing someone hides them until you reload the page. **Settings → Online** turns the line off and hides you.
 
 ## Challenging a friend on a map
 
@@ -93,6 +99,7 @@ With `npm run dev` running, use `npm run test:online` in another terminal to exe
 
 - `public/index.html` registers the maps in order. `public/game.js` handles input, rendering, and the game loop.
 - `public/country.js` is the list new players pick their country from.
+- `public/tutorial.js` holds the tutorial's cave and the text of its steps. The cave isn't in the list of maps, so it has no highscores and never comes up in a race.
 - `public/physics.js` simulates flight, gravity, collisions, and respawns. `public/navigation.js` places circles and plans the bot's route. `public/ring-pilot.js` is the bot for accelerator maps (`rings` in the map's options).
 - `public/multiplayer.js` manages the WebSocket protocol, round IDs, and opponent movement between updates.
 - `public/maps/` holds one file per map. To add a map, give it a unique seed, append its script tag to `index.html`, and append its seed and circle count to `MAPS` in `src/worker.js`. Generated layouts use 13 circles. A map that changes every round has a `vary` option, which builds it from a layout number (see `knossos.js`); online, the room picks the number so that both players fly the same one. Run the unit and browser checks after a change.

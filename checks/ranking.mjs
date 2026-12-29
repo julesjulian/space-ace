@@ -81,7 +81,6 @@ try {
   await ann.keyboard.press("Enter");
   assert.deepEqual(await ann.evaluate(() => [game.state, game.P1.n, game.circ.length]), ["play", 0, before]);
   // The Hall of Fame, the fourth line of the main menu, has the record on every map and marks the holder's own.
-  await finish(bob, 1000 - Math.floor(Math.random() * 300)); // quicker than runs left over from an earlier check, most likely
   const record = (await (await fetch(origin + "/times?map=13")).json()).top[0];
   for (const [page, name] of [[ann, "fame-wide"], [bob, "fame-phone"]]) {
     await page.reload();

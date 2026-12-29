@@ -17,8 +17,8 @@ Space Ace is a browser game: fly a small ship through a cave and collect circles
 | Command | Covers | Needs |
 | --- | --- | --- |
 | `npm test` | Map files, game logic, Worker | Nothing beyond Node |
-| `npm run test:game` | Every map in a real browser: pads, camera, and whether the bot can win | Chromium |
-| `npm run test:online` | Country question, rooms, lobby, highscores, notifications | Chromium, and `npm run dev` running |
+| `npm run test:game` | Every map in a real browser: pads, camera, and whether the bot can win. Clicks in the in-game menu | Chromium |
+| `npm run test:online` | Country question, tutorial, rooms, lobby, highscores, notifications | Chromium, and `npm run dev` running |
 
 Run the first two after any change to the game or a map, and the third after a change to the Worker or anything online.
 
@@ -30,7 +30,7 @@ Run the first two after any change to the game or a map, and the third after a c
 
 - The simulation runs at a fixed 60 steps a second, and times are counted in those frames. Keep game logic in `update()`, not `draw()`.
 - World coordinates are twice the map's: maps are drawn on a 2016 x 2016 grid, and ships fly in 4032 x 4032. `physics.js` and `navigation.js` convert map options to world coordinates.
-- `state` in `game.js` says which screen you're on (`menu`, `fame`, `settings`, `join`, `lobby`, `play`, `over`), and `mode` is `bot`, `time` or `online`. Check a change in all three modes. They share most code, but the rules differ.
+- `state` in `game.js` says which screen you're on (`welcome`, `steer`, `menu`, `fame`, `settings`, `join`, `lobby`, `play`, `over`), and `mode` is `bot`, `time`, `online` or `learn` (the tutorial). Check a change in all of them. They share most code, but the rules differ.
 - Online, each phone simulates its own ship. The Room decides who got a circle, who won and which map is next. Wait for its answer instead of deciding on the page.
 - Messages about a race carry its round ID (`rid`), and the Room ignores those from an earlier round.
 - Maps are known by position in online messages, by seed in highscores and win counts, and by name in invite links (`mapSlug()`), so renaming a map breaks links to it. The order in `index.html` and in `MAPS` in `src/worker.js` must match.
@@ -53,6 +53,7 @@ These are the owner's decisions so far. Follow them unless asked to change one.
 **Behaviour**
 
 - Don't explain what players can find out by flying. No new hints or markings for a map's physics unless the owner agrees.
+- The tutorial teaches the controls, braking, landing and how to win, and nothing about particular maps. It comes first in the menu until a new player has finished it, then above Settings. The main menu has no instructions, and the settings explain only the controls you've chosen.
 - Show something only when it's useful. With nobody else online there's no lobby, and a run outside the top five gets no line.
 - No accounts, names or sign-ups. Others see your country and, in Telegram, your first name in a race or the online line. Highscores show only country and time.
 - The time trial has one time to beat, the map's highscore. There's no personal best next to it.
