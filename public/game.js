@@ -1692,10 +1692,10 @@ function tapTab(e) {
   return true;
 }
 // fx.forms: a map made of tiles, some open and some of wall, where ships ride through the walls too. What stops them is the
-// edge between the two, which is in the map's mask as a very thin wall. The colours say where you are and never change: open
-// tiles are black and wall tiles have the wall colour. The tiles outside are much darker. The crossings are tiles that are striped in
-// both colours. Their edges towards the other colour are shut until you fly into the middle, which shuts those behind you instead.
-// Faint grey lines show the edges between wall tiles, and don't stop anyone.
+// edge between the two, which is in the map's mask as a very thin wall. The tiles you can reach are black
+// and the others have the wall colour. The tiles outside are much darker. The crossings are tiles that are striped in both colours.
+// Flying into one swaps the colours: the way on opens and the way back shuts. Faint grey lines show the edges between tiles in the
+// wall colour, and don't stop anyone.
 const linesPath = (list) => {
   const p = new Path2D();
   for (const [x1, y1, x2, y2] of list) {
@@ -1721,9 +1721,7 @@ function buildForms({ tiles, walls, rim, doors, around }, h) {
     size = Math.max(w, t) * 1.08;
   return {
     view: [x + (w - size) / 2, y + (t - size) / 2, size],
-    open: wallPath([...tiles[0], ...tiles[2]]),
-    wall: wallPath(tiles[1]),
-    crossings: wallPath(tiles[2]),
+    tiles: tiles.map(wallPath), // open, wall and crossings
     shut: [1, 0].map((other) => linesPath(doors.flatMap((d) => d.edges[other]))), // the doors that are shut on each side
     edges: linesPath([...walls, ...rim]),
     stripes: stripes(8),
@@ -1747,8 +1745,9 @@ function botPhysics(q, fx) {
   return { ...physics, solid: createPhysics({ mask: thick, pads, options: { ...fx, doorWidth: 8 } }).solid };
 }
 // Draws such a map, also as the minimap. px is the size of a pixel there.
-function drawForms(ctx, wallColour, px = 0) {
-  const { open, wall, crossings, edges, around, aroundThin, outside, outsideThin, miniOutside } = FORMS;
+// side is the player's: 0 in the open tiles, 1 in the wall tiles.
+function drawForms(ctx, wallColour, side, px = 0) {
+  const { tiles, edges, shut, around, aroundThin, outside, outsideThin, miniOutside } = FORMS;
   ctx.fillStyle = px ? miniOutside : outside;
   ctx.fillRect(0, 0, WW, HH);
   if (!px) {
@@ -1760,8 +1759,11 @@ function drawForms(ctx, wallColour, px = 0) {
     ctx.stroke(around);
     ctx.globalAlpha = 1;
   }
+  const wall = tiles[1 - side],
+    crossings = tiles[2];
   ctx.fillStyle = "#000";
-  ctx.fill(open);
+  ctx.fill(tiles[side]);
+  ctx.fill(crossings);
   ctx.fillStyle = wallColour;
   ctx.fill(wall);
   const { width, path } = px ? FORMS.miniStripes : FORMS.stripes;
@@ -1779,6 +1781,7 @@ function drawForms(ctx, wallColour, px = 0) {
   ctx.strokeStyle = ED;
   ctx.lineWidth = px || 1.5;
   ctx.stroke(edges);
+  ctx.stroke(shut[side]);
 }
 function drawPads(ctx, width) {
   ctx.strokeStyle = "#ffdc3c";
@@ -1809,7 +1812,7 @@ function buildMini() {
     m.lineJoin = "round";
     m.stroke(WE);
   }
-  if (FORMS) drawForms(m, FORMS.miniWall, S / k);
+  if (FORMS) drawForms(m, FORMS.miniWall, P1.side, S / k);
   drawPads(m, (2 * S) / k);
   return c;
 }
@@ -2723,8 +2726,7 @@ function draw() {
     }
   if (TILE) drawTiles();
   if (FORMS) {
-    drawForms(g, RK);
-    g.stroke(FORMS.shut[P1.side]);
+    drawForms(g, RK, P1.side);
     drawPads(g, 1.25);
   }
   g.restore();
@@ -2773,7 +2775,7 @@ function draw() {
     k = MW / (2 * size),
     left = mx - 2 * vx0 * k, // where the grid begins
     top = my - 2 * vy0 * k;
-  if (!mini) mini = buildMini();
+  if (!mini || mini.side !== P1.side) mini = Object.assign(buildMini(), { side: P1.side });
   g.globalAlpha = 0.85;
   g.drawImage(mini, mx, my, MW, MW);
   g.globalAlpha = 1;

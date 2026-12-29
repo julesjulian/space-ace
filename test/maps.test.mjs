@@ -317,7 +317,7 @@ test("Penrose has a black and a purple network, which meet only at the crossings
   assert.equal(circ.filter((p) => purple(...p)).length, 8);
 });
 
-test("Penrose's crossings open one side and shut the other when a ship reaches the middle", async () => {
+test("Penrose's crossings open one side and shut the other when a ship flies in", async () => {
   const { createPhysics } = await import("../public/physics.js");
   const { map } = maps.find(({ name }) => name === "Penrose");
   const physics = createPhysics({ mask: new Uint8Array(2016 * 2016), pads: [], options: map[4] });
@@ -343,11 +343,14 @@ test("Penrose's crossings open one side and shut the other when a ship reaches t
           const ship = fly(start(along(a, 1.6)), m);
           assert.equal(ship.dead, 0, "the near side is open");
           assert.equal(ship.side, 1 - from);
+          fly(fly(ship, along(b, 0.4)), m);
+          assert.equal(ship.side, 1 - from, "moving about inside changes nothing");
           assert.ok(fly({ ...ship }, along(a, 1.6)).dead, "it has shut behind the ship");
           assert.ok(!fly(ship, along(b, 1.6)).dead, "the far side has opened");
           assert.ok(!fly(ship, m).dead);
-          assert.equal(ship.side, from, "the middle works again on the way back");
-          assert.ok(fly(start(along(b, 0.5)), along(b, 1.6)).dead, "without the middle, the far side is shut");
+          assert.equal(ship.side, from, "it works again on the way back");
+          const back = fly(fly(start(along(a, 1.6)), along(a, 0.95)), along(a, 1.6));
+          assert.ok(!back.dead && back.side === from, "turning round on the doorstep is safe");
         }
   }
 });

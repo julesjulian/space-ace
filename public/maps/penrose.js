@@ -1,6 +1,6 @@
 // Penrose: the aperiodic tiling with a fat and a thin rhomb. Whole tiles are either open space or wall, but the
 // ship can ride through both. What stops it is the line between the two (see fx.forms in game.js). Striped tiles lead across:
-// their middle opens the way into one colour and shuts the way into the other.
+// flying into one opens the way into the other colour and shuts the way back.
 addMap('Penrose',(()=>{
  const X=971,Y=1008,L=241,WALL=4,MARGIN=20,SCALE=.5,FAR=2700,PHI=(1+Math.sqrt(5))/2,TURN=Math.PI/10;
  // Start from a wheel of ten triangles and keep cutting them up by the golden ratio. Two halves make a rhomb. thin: 1 for the thin one.

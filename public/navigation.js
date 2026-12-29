@@ -49,7 +49,36 @@ export function createNavigation(physics, fx, p0, r) {
     }
     return d;
   }
+  // With crossings that change a ship's side (fx.forms.doors in physics.js), you come out on the other side than you went in.
+  // So the distance from a cell in a crossing depends on the side a ship there has. This gives two fields, one for each.
+  // Outside the crossings they're the same.
+  function bfsSides(src) {
+    const d = [0, 1].map(() => new Int16Array(GW * GH).fill(-1)),
+      q = [];
+    const add = (cell, side, dist) => {
+      const [a, b] = kind[cell] == 2 ? [side, side] : [0, 1];
+      if (d[a][cell] >= 0) return;
+      d[a][cell] = d[b][cell] = dist;
+      q.push([cell, side, dist]);
+    };
+    for (const side of kind[src] == 2 ? [0, 1] : [kind[src]]) add(src, side, 0);
+    for (let h = 0; h < q.length; h++) {
+      const [p, side, dist] = q[h]; // look for the cells from which a ship gets here
+      for (const o of cardinal) {
+        const n = neighbor(p, o);
+        if (blocked[n]) continue;
+        if (kind[n] == 2) add(n, side, dist + 1);
+        else if (kind[n] == (kind[p] == 2 ? 1 - side : side)) add(n, kind[n], dist + 1);
+      }
+    }
+    return Object.assign(d[0], { bySide: d });
+  }
   let blocked = new Uint8Array(GW * GH);
+  const kind = physics.doors.length && blocked.map((_, i) => {
+    const x = ((i % GW) + 0.5) * T,
+      y = (Math.floor(i / GW) + 0.5) * T;
+    return physics.inDoor(x, y) ? 2 : physics.sideAt(x, y);
+  });
   const GS = [];
   for (let oy = -26; oy <= 26; oy += 13) for (let ox = -26; ox <= 26; ox += 13) GS.push([ox, oy]);
   for (let i = 0; i < blocked.length; i++) {
@@ -81,7 +110,7 @@ export function createNavigation(physics, fx, p0, r) {
       const x = cx * 2,
         y = cy * 2;
       circ.push({ x, y, t: 0 });
-      fields.push(bfs(Math.floor(y / T) * GW + Math.floor(x / T)));
+      fields.push((kind ? bfsSides : bfs)(Math.floor(y / T) * GW + Math.floor(x / T)));
     }
   for (let t = 0; !fx.circ && circ.length < 13 && t < 3000 && candidates.length; t++) {
     const i = candidates[Math.floor(r() * candidates.length)],
@@ -176,31 +205,6 @@ export function createNavigation(physics, fx, p0, r) {
     }
     return true;
   }
-  // Where to fly when a shut door is on the way: the middle of that crossing, which opens it. If the ship is there already, it
-  // first has to go back towards an open door, since only flying in counts.
-  function findDoorway(b, f, cell, next) {
-    if (b.side === undefined) return null;
-    const here = physics.doorAt(b.x, b.y);
-    let door = here,
-      x = b.x,
-      y = b.y;
-    for (let k = 0, p = cell; k < 12; k++) {
-      const X = ((p % GW) + 0.5) * T,
-        Y = (Math.floor(p / GW) + 0.5) * T;
-      door = physics.doorAt(X, Y) || door;
-      if (door && !clearLine(x, y, X, Y, 0, b.side)) {
-        if (!clearLine(b.x, b.y, door.x, door.y, 20, b.side)) return null; // not there yet
-        if (door !== here || !physics.inMiddle(door, b.x, b.y)) return { x: door.x, y: door.y, dot: true };
-        const [x0, y0, x1, y1] = door.lines[b.side][0];
-        return { x: door.x + ((x0 + x1) / 2 - door.x) * 0.8, y: door.y + ((y0 + y1) / 2 - door.y) * 0.8, dot: true };
-      }
-      if (f[p] <= 0) return null;
-      x = X;
-      y = Y;
-      p = next(p);
-    }
-    return null;
-  }
   function bot(b) {
     if (b.dead) return [0, 0, 0];
     if (b.n !== b.seenN) {
@@ -208,6 +212,10 @@ export function createNavigation(physics, fx, p0, r) {
       b.care = 0;
     } // caught a circle: back to full speed
     const c0 = Math.floor(b.y / T) * GW + Math.floor(b.x / T);
+    // The side it has in the next crossing, or in the one it's in.
+    const side = b.inside ? b.side : 1 - b.side,
+      fieldTo = (i) => fields[i].bySide?.[side] || fields[i],
+      reachable = (n) => !kind || kind[n] == 2 || kind[n] == b.side; // not behind a door that's shut
     let cell = c0,
       target = -1,
       bd = 1e9;
@@ -216,7 +224,7 @@ export function createNavigation(physics, fx, p0, r) {
         for (let ox = -rr; ox <= rr; ox++)
           circ.forEach((c, i) => {
             const o = neighbor(c0, oy * GW + ox),
-              d = c.t ? -1 : fields[i][o] + (c.tight && fields[i][o] >= 0 ? 40 : 0);
+              d = c.t || !reachable(o) ? -1 : fieldTo(i)[o] + (c.tight && fieldTo(i)[o] >= 0 ? 40 : 0);
             if (d >= 0 && d + Math.abs(ox) + Math.abs(oy) < bd) {
               bd = d + Math.abs(ox) + Math.abs(oy);
               target = i;
@@ -242,7 +250,7 @@ export function createNavigation(physics, fx, p0, r) {
     b.lifted = 0;
     const inTightPassage = circ[target].tight && !(fromStart[c0] >= 0); // only in the tight part itself: thin margins
     const approaching = circ[target].entry && !inTightPassage && circ[target].entry[c0] > 0,
-      f = approaching ? circ[target].entry : fields[target],
+      f = approaching ? circ[target].entry : fieldTo(target),
       nb = circ[target].tight && !approaching ? diagonalAndCardinal : cardinal,
       canStep = (p, o) =>
         inTightPassage ||
@@ -252,12 +260,12 @@ export function createNavigation(physics, fx, p0, r) {
       let q = p;
       for (const o of nb) {
         const n = neighbor(p, o);
-        if (f[n] >= 0 && f[n] < f[q] && canStep(p, o)) q = n;
+        if (f[n] >= 0 && f[n] < f[q] && reachable(n) && canStep(p, o)) q = n;
       }
       if (q == p)
         for (const o of nb) {
           const n = neighbor(p, o);
-          if (f[n] >= 0 && f[n] < f[q]) q = n;
+          if (f[n] >= 0 && f[n] < f[q] && reachable(n)) q = n;
         }
       return q;
     }; // (if that's the only way down, cut it anyway)
@@ -274,7 +282,6 @@ export function createNavigation(physics, fx, p0, r) {
         ? pt
         : { x: pt.x - Math.sign(d) * WD, y: pt.y, dot: pt === circ[target] };
     };
-    const doorway = findDoorway(b, f, cell, nx);
     let p = cell,
       w = null;
     for (let k = 0; k < 8; k++) {
@@ -296,7 +303,6 @@ export function createNavigation(physics, fx, p0, r) {
         f[q] == 0 && !approaching ? circ[target] : { x: ((q % GW) + 0.5) * T, y: (Math.floor(q / GW) + 0.5) * T },
       );
     } // never stall on a waypoint it's already at: keep moving along the path
-    if (doorway) w = doorway;
     // Each crash since its last circle makes the bot slower and more careful, so it can't repeat the same crash forever.
     const dx = w.x - b.x,
       dy = w.y - b.y,
