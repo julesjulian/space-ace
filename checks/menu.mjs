@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
-// Clicks through the in-game menu, during a race and after it, with a mouse and with a finger.
+// Clicks through the in-game menu, during a race and after it, with a mouse and with a finger. Then opens links that go
+// straight to a race.
 const browser = await chromium.launch();
 async function run(touch) {
   const context = await browser.newContext(
@@ -13,7 +14,7 @@ async function run(touch) {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
-    if (url.origin !== "http://localhost") return route.abort();
+    if (url.origin !== "http://localhost" || url.pathname === "/times") return route.abort(); // no Worker here
     return route.fulfill({ path: fileURLToPath(new URL("../public" + url.pathname, import.meta.url)) });
   });
   await page.addInitScript(() => {
@@ -80,12 +81,36 @@ async function run(touch) {
     await press("Exit to Main Menu");
     assert.equal(await state(), "menu", `Exit ignored a click (${when})`);
   }
+  // What a link opens, and which map: its name is on the screen during the countdown.
+  const open = async (query) => {
+    await page.goto("http://localhost/index.html" + query);
+    const drawn = new Set((await texts()).map(([s]) => s));
+    return page.evaluate(async (drawn) => {
+      const { state, mode } = await import("/game.js");
+      return [state, mode, state == "play" ? NAMES.find((name) => drawn.includes(name)) : null];
+    }, [...drawn]);
+  };
+  assert.deepEqual(await open("?mode=bot&map=seven-seas"), ["play", "bot", "Seven Seas"]);
+  assert.deepEqual(await open("?mode=time&map=lhexagone"), ["play", "time", "L'Hexagone"]);
+  for (const query of ["?mode=bot", "?mode=time", "?mode=time&map=atlantis"]) {
+    const [state, mode, map] = await open(query);
+    assert.deepEqual([state, mode], ["play", query.slice(6).split("&")[0]]);
+    assert(map, `${query} has no map`);
+  }
+  for (const query of ["?mode=online", "?map=genesis"]) assert.equal((await open(query))[0], "menu");
+  assert.equal((await open("?r=TEST&mode=bot"))[0], "join", "an invite comes first");
+  // Leaving for the menu forgets the link, so that a reload doesn't start the race again.
+  await open("?mode=time&map=seven-seas");
+  await page.keyboard.press("p");
+  await press("Exit to Main Menu");
+  assert.equal(await state(), "menu");
+  assert.equal(new URL(page.url()).search, "");
   assert.deepEqual(errors, []);
   await context.close();
 }
 try {
   await Promise.all([run(false), run(true)]);
-  console.log("In-game menu: every line takes clicks and taps, during a race and after it.");
+  console.log("In-game menu: every line takes clicks and taps, during a race and after it. Links go straight to a race.");
 } finally {
   await browser.close();
 }

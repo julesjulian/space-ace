@@ -91,6 +91,16 @@ try {
   await cat.keyboard.press("Enter");
   assert.equal(JSON.parse((await me).payload).c, "AL");
 
+  // A link to a race: the question comes first, then the race, without the tutorial in between.
+  const eve = await open({ path: "/?mode=time&map=seven-seas" });
+  await panel(eve).waitFor();
+  assert.equal(await state(eve), "menu");
+  await eve.keyboard.type("fran");
+  await eve.keyboard.press("Enter");
+  await panel(eve).waitFor({ state: "hidden" });
+  assert.deepEqual(await eve.evaluate(() => [game.state, game.mode]), ["play", "time"]);
+  assert.equal(await eve.evaluate(() => localStorage.getItem("sa_tutorial")), "new", "it's still first in the menu");
+
   // Coming back into a room from the bot's message isn't held up. The question waits until you're in the menu.
   const dan = await open({ path: "/?r=" + randomUUID().slice(0, 8) + "_back" });
   await dan.waitForTimeout(500);
