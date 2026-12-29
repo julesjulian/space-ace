@@ -91,7 +91,7 @@ Small changes in the pull matter a lot. On Broken Spoke, with the normal thrust 
 
 On a map with `forms`, ships fly through open tiles and wall tiles alike. What stops them is the edge between the two, and the crossings are tiles that are open on all sides.
 
-The colours never change, in flight or on the minimap: open tiles are black, wall tiles have the wall colour, and the pattern goes on outside in much darker tiles that nobody can reach. The minimap shows only the part of the grid that the map fills, with plain dark grey around it. So it's always clear whether a circle is in a wall. A crossing is striped in black and the wall colour. The end of the map has the same line as the walls. Faint lines show the other edges of the tiles, and ships fly right through them.
+The colours never change, in flight or on the minimap: open tiles are black, wall tiles have the wall colour, and the pattern goes on outside in much darker tiles that nobody can reach. The minimap shows only the part of the grid that the map fills, with plain dark grey around it. So it's always clear whether a circle is in a wall. A crossing is striped in black and the wall colour. The end of the map has the same line as the walls. Faint grey lines show the other edges of the tiles, and ships fly right through them.
 
 `forms` is `{ tiles, walls, rim, around }`. `tiles` holds three lists of polygons: the open tiles, the wall tiles and the crossings. The others are lists of lines `[x, y, x, y]`: `walls` along the edges that stop you, and `rim` along the end of the map. `around` holds two lists of polygons outside the map, which are only for show: the second is a little lighter.
 

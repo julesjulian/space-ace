@@ -1694,7 +1694,7 @@ function tapTab(e) {
 // fx.forms: a map made of tiles, some open and some of wall, where ships ride through the walls too. What stops them is the
 // edge between the two, which is in the map's mask as a very thin wall. The colours say where you are and never change: open
 // tiles are black and wall tiles have the wall colour. The tiles outside are much darker. The crossings are tiles that are striped in
-// both colours and open on all sides. Faint lines show the other edges, and don't stop anyone.
+// both colours and open on all sides. Faint grey lines show the other edges, and don't stop anyone.
 const linesPath = (list) => {
   const p = new Path2D();
   for (const [x1, y1, x2, y2] of list) {
@@ -1770,11 +1770,12 @@ function drawForms(ctx, wallColour, px = 0) {
   ctx.lineWidth = width;
   ctx.stroke(path);
   ctx.restore();
-  ctx.strokeStyle = ED;
+  ctx.strokeStyle = "#fff"; // a faint grey, so that nobody takes these lines for walls
   ctx.lineWidth = px || 1;
-  ctx.globalAlpha = px ? 0.3 : 0.5;
+  ctx.globalAlpha = px ? 0.15 : 0.25;
   ctx.stroke(all);
   ctx.globalAlpha = 1;
+  ctx.strokeStyle = ED;
   ctx.lineWidth = px || 1.5;
   ctx.stroke(edges);
 }
