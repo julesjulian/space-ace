@@ -8,7 +8,7 @@ A map is one file in `public/maps/` that draws a cave and sets a few options. Th
 2. Add its script tag to `public/index.html`, after the last map.
 3. Add `[seed, number of circles]` to the end of `MAPS` in `src/worker.js`. With no `circ` option, the number is 13.
 4. Run `npm test` and `npm run test:game`. The second lets the bot fly every map and fails if it can't win within six minutes.
-5. Look at it in the browser, and fly it. Take a screenshot of the whole map and of the view in flight.
+5. Look at it in the browser, and fly it. `?mode=time&map=<name>` opens it directly, with the name in lower case and hyphens for spaces. Take a screenshot of the whole map and of the view in flight.
 
 Always add at the end, because online rooms pick maps by position. The game's own list is alphabetical anyway. Once a new map is live, tabs that were already open have to reload before they can race online.
 

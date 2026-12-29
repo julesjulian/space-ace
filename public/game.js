@@ -344,16 +344,18 @@ const record = createRecord(store);
 // The tutorial: "new" until a new player has finished it, then "done". Whoever played before there was one has neither,
 // and isn't pushed to take it.
 let learned = store.get("sa_tutorial");
+let soloLink = null; // the race against the bot or the time trial that the page's link names
 function setLearned(v) {
   learned = v;
   store.set("sa_tutorial", v);
 }
-// A new player is offered the tutorial next, except on an invite, where a friend is waiting.
+// A new player is offered the tutorial next, except on a link: a friend is waiting, or it goes to a particular race.
 function firstCountry(c) {
   setCountry(c);
-  if (learned) return;
-  setLearned("new");
-  if (state != "menu") return;
+  const isNew = !learned;
+  if (isNew) setLearned("new");
+  if (soloLink) return startLink();
+  if (!isNew || state != "menu") return;
   state = "welcome";
   msel = 0;
 }
@@ -774,6 +776,10 @@ function exitRace() {
     send({ t: "resign" });
     record.add(MAPS[map][4].seed, "humans", false); // the room's answer won't reach us any more
   }
+  if (soloLink) {
+    soloLink = null;
+    history.replaceState(null, "", location.pathname + location.hash); // so that a reload stays in the menu
+  }
   leave();
 }
 // keyTxt() draws what's in square brackets as a key.
@@ -1093,11 +1099,11 @@ function toMenu(id) {
   state = "menu";
   msel = menuLines().findIndex((l) => l.id == id);
 }
-function solo(m) {
+function solo(m, at = null) {
   leave();
   mode = m;
   wins = [0, 0];
-  newRound(nextMap());
+  newRound(at == null ? nextMap() : (lastMap = at));
   state = "play";
   cd = 180;
 }
@@ -2993,10 +2999,19 @@ function openInvite(s, at) {
   pick = findMap(NAMES, at || back);
   state = "join";
 }
+// ?mode=bot or ?mode=time goes straight into a race against the bot or a time trial, on a random map unless the link
+// names one, as in ?mode=time&map=seven-seas. A reload starts the same race again.
+function startLink() {
+  solo(soloLink.mode, soloLink.map);
+}
 if (typeof location != "undefined") {
   const q = new URLSearchParams(location.search),
     qr = q.get("r") || q.get("tgWebAppStartParam");
   if (qr) openInvite(qr, q.get("map"));
+  else if (["bot", "time"].includes(q.get("mode"))) {
+    soloLink = { mode: q.get("mode"), map: findMap(NAMES, q.get("map")) };
+    if (chosen) startLink(); // a new player says first which country they race for
+  }
 }
 
 export { changeMap, update, draw, state, mode, W, H, camx, camy, P1, P2, need, circ, pads, physics, WP as openPath };
