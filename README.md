@@ -107,3 +107,7 @@ With `npm run dev` running, use `npm run test:online` in another terminal to exe
 - One `Lobby` Durable Object, also in `src/worker.js`, knows who is free to race and passes challenges between them. An accepted challenge sends both players to a `Room` with a new code. It never shares player IDs, since those reclaim seats in a room. It keeps everything on the sockets and uses no timers, so it can hibernate and stay within the free plan. `public/lobby.js` is the page's side of it.
 - One `Ranking` Durable Object keeps the time trial times in its own SQLite table, so there is no separate database to set up. `public/times.js` is the page's side of it.
 - Telegram notifications use the same Durable Object binding with a separate object per verified Telegram user to enforce the one-minute cooldown across rooms.
+
+## Credits
+
+The streets, railway tracks and station building in the Nordstadt map come from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the Open Database License. They were extracted from the [Overture Maps](https://overturemaps.org/) release of December 2026. Settings carries the credit in the game, with a link to the licence.

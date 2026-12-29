@@ -166,6 +166,35 @@ try {
   });
   assert.deepEqual(tiles, []);
   console.log("Checked that tile maps carry on beyond their edges.");
+  // On a dim map the walls stay well below the brightness of pads and circles, in flight and on the minimap.
+  const bright = await page.evaluate(async () => {
+    const game = await import("/game.js");
+    const canvas = document.getElementById("c");
+    const problems = [];
+    MAPS.forEach((map, i) => {
+      if (!map[4].dim) return;
+      game.changeMap(i);
+      const { P1, pads, circ } = game;
+      const scale = canvas.height / game.H;
+      let walls = 0;
+      // Look around the ship in several places, away from its own outline and from any pad or circle.
+      for (let x = 400; x < 4032; x += 500)
+        for (let y = 400; y < 4032; y += 500) {
+          if ([...pads.map((p) => [p.x, p.py]), ...circ.map((c) => [c.x, c.y])].some(([a, b]) => Math.hypot(a - x, b - y) < 260)) continue;
+          Object.assign(P1, { x, y });
+          game.draw();
+          const { data } = canvas.getContext("2d").getImageData((game.W / 2 - 100) * scale, (game.H / 2 + 30) * scale, 200 * scale, 60 * scale);
+          let max = 0;
+          for (let k = 0; k < data.length; k += 4) max = Math.max(max, data[k], data[k + 1], data[k + 2]);
+          if (max > 100) walls++;
+          if (max > 215) problems.push(`${NAMES[i]}: bright wall near ${x},${y}`);
+        }
+      if (!walls) problems.push(`${NAMES[i]}: saw no walls`);
+    });
+    return problems;
+  });
+  assert.deepEqual(bright, []);
+  console.log("Checked that dim maps keep their walls quieter than pads and circles.");
   // Restart, the first line of the menu against the bot, flies the same map again without counting a loss.
   const restarted = await page.evaluate(async () => {
     const game = await import("/game.js");

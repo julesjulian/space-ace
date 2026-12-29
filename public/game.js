@@ -418,6 +418,7 @@ let msel = 0,
   RK,
   ED,
   RKm,
+  DIM,
   pads = [],
   need = 7,
   circ,
@@ -785,7 +786,9 @@ const KEYBINDS = [
   "[Esc] back / close menu (exits fullscreen)",
 ];
 // The settings from top to bottom: the baseline of the country, and where the controls, the switch and Back are.
-const SETTINGS = { country: 226, controls: 288, row: 468, back: 564 };
+const OSM = "https://www.openstreetmap.org/copyright";
+const openLink = (url) => (tg?.openLink ? tg.openLink(url) : window.open(url, "_blank", "noopener"));
+const SETTINGS = { country: 226, controls: 288, row: 468, back: 560, credit: 593 };
 function ctrlLayout(y) {
   const cw = Math.min(150, (W - 80) / 3);
   return { x: W / 2 - cw * 1.5, y, cw, h: 48 };
@@ -1027,9 +1030,10 @@ function click(e) {
         return;
       }
     }
-    const { row, back } = SETTINGS;
+    const { row, back, credit } = SETTINGS;
     if (y >= row && y < row + 52 && Math.abs(mx - W / 2) < 220) lobby.toggle();
-    else if (y >= back - 34 && y < back + 26) toMenu("settings");
+    else if (y >= back - 34 && y < back + 16) toMenu("settings");
+    else if (y >= back + 16 && y < credit + 30 && Math.abs(mx - W / 2) < 220) openLink(OSM);
   } else if (state == "fame") {
     if (!e || y + oy() >= H - 64) toMenu("fame");
   } else if (state == "join") {
@@ -1593,6 +1597,13 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   RK = rgb(hs(h, sat ? 40 : 0, 20));
   ED = rgb(hs(h, sat ? 85 : 0, sat ? 62 : 72));
   RKm = rgb(hs(h, sat ? 45 : 0, 30));
+  // fx.dim: quieter walls, so that they don't outshine pads and circles
+  DIM = !!fx.dim;
+  if (DIM) {
+    RK = rgb(hs(h, sat ? 48 : 0, 16));
+    ED = rgb(hs(h, sat ? 78 : 0, sat ? 43 : 50));
+    RKm = rgb(hs(h, sat ? 60 : 0, 27));
+  }
   mini = null;
   const p0 = AIR ? { mx: m[2][0], my: m[2][1], hw: 0, x: m[2][0] * 2, py: m[2][1] * 2, air: 1 } : pads[0];
   // fx.duo: the players start apart, on the start pad and its mirror twin; online, slot 0 takes the left one and slot 1 the right
@@ -1700,10 +1711,12 @@ function buildMini() {
   m.fillRect(0, 0, WW, HH);
   m.fillStyle = "#000";
   m.fill(WP, "evenodd");
-  m.strokeStyle = ED;
-  m.lineWidth = S / k;
-  m.lineJoin = "round";
-  m.stroke(WE);
+  if (!DIM) {
+    m.strokeStyle = ED;
+    m.lineWidth = S / k;
+    m.lineJoin = "round";
+    m.stroke(WE);
+  }
   drawPads(m, (2 * S) / k);
   return c;
 }
@@ -2524,7 +2537,7 @@ function draw() {
       STEERING[ctrl].forEach((s, i) => txt(s, W / 2, L.y + L.h + 26 + i * 22, 17, "#cfd2ff"));
     } else KEYBINDS.forEach((s, i) => keyTxt(s, W / 2, o + SETTINGS.controls + 9 + i * 28, 16, "#cfd2ff", "center", W - 32));
     // Who's online: a switch, with the whole row to tap.
-    const { row, back } = SETTINGS,
+    const { row, back, credit } = SETTINGS,
       on = lobby.on,
       x = W / 2 - 220;
     txt("Online", W / 2, o + row - 18, 15, "#8f93c8");
@@ -2545,6 +2558,8 @@ function draw() {
     g.arc(x + (on ? 408 : 382), o + row + 26, 10, 0, 6.283);
     g.fill();
     txt("Back", W / 2, o + back, 26, "#cfd2ff");
+    // Their licence asks for this credit. A tap opens it.
+    txt("Nordstadt: map data © OpenStreetMap contributors", W / 2, o + credit, 14, "#8f93c8");
     fsIcon();
     return;
   }
@@ -2609,7 +2624,7 @@ function draw() {
       g.lineJoin = "miter";
       g.miterLimit = 4;
       g.stroke(WE);
-      drawPads(g, 1.25);
+      drawPads(g, DIM ? 2 : 1.25);
       if (off) g.restore();
     }
   if (TILE) drawTiles();
@@ -2681,7 +2696,7 @@ function draw() {
   for (const c of circ)
     if (!c.t) {
       g.beginPath();
-      g.arc(mx + c.x * k, my + c.y * k, 1.8, 0, 6.283);
+      g.arc(mx + c.x * k, my + c.y * k, DIM ? 2.8 : 1.8, 0, 6.283);
       g.fill();
     }
   if (duel()) {
