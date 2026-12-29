@@ -207,6 +207,34 @@ export function createPhysics({ mask, pads, options, onThrust }) {
       ...sides(p),
     };
   }
+  // fx.climb: a way from the start to the finish, as points [x, y, x, y, ...] in mask pixels. After a crash, a ship starts again
+  // from the last pad it has come past on the way, without having to land there.
+  const WAY = [];
+  for (let i = 0, from = 0; i + 3 < (options.climb?.length || 0); i += 2) {
+    const [x, y, X, Y] = options.climb.slice(i, i + 4).map((v) => v * 2),
+      long = Math.hypot(X - x, Y - y);
+    WAY.push({ x, y, dx: X - x, dy: Y - y, long, from });
+    from += long;
+  }
+  // How far along it (x,y) is.
+  function along(x, y) {
+    let near = Infinity,
+      at = 0;
+    for (const w of WAY) {
+      const t = Math.max(0, Math.min(1, ((x - w.x) * w.dx + (y - w.y) * w.dy) / (w.long * w.long))),
+        d = Math.hypot(w.x + w.dx * t - x, w.y + w.dy * t - y);
+      if (d < near) {
+        near = d;
+        at = w.from + w.long * t;
+      }
+    }
+    return at;
+  }
+  const rests = WAY.length ? pads.map((pad) => ({ pad, at: along(pad.x, pad.py - GD * 60) })).sort((a, b) => b.at - a.at) : [];
+  function lastPad(x, y) {
+    const at = along(x, y) + 100; // taking off from a pad still counts as being there
+    return (rests.find((r) => r.at <= at) || rests[rests.length - 1]).pad;
+  }
   // The camera follows the simulated trajectory until respawn.
   function crash(s) {
     s.dead = 100;
@@ -326,6 +354,7 @@ export function createPhysics({ mask, pads, options, onThrust }) {
         }
       } else return crash(s);
     }
+    if (rests.length && !s.land) s.home = lastPad(s.x, s.y);
     return "flying";
   }
 

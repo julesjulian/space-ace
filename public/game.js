@@ -1521,7 +1521,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
         f >= HH - 60 ||
         x < 60 ||
         x > WW - 60 ||
-        pads.some((p) => Math.hypot(p.mx - x, p.my - f) < 350) ||
+        pads.some((p) => Math.hypot(p.mx - x, p.my - f) < (fx.padgap || 350)) ||
         (strict && !roomy(x, f))
       )
         return 0;
@@ -1532,7 +1532,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
         f <= 60 ||
         x < 60 ||
         x > WW - 60 ||
-        pads.some((p) => Math.hypot(p.mx - x, p.my - f) < 350) ||
+        pads.some((p) => Math.hypot(p.mx - x, p.my - f) < (fx.padgap || 350)) ||
         (strict && !roomy(x, f))
       )
         return 0;
@@ -1613,11 +1613,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   P1 = physics.spawn(sw ? p1 : p0, "#7dff9a");
   P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
   ({ circ, bot } = createNavigation(FORMS ? botPhysics(q, fx) : physics, fx, p0, r));
-  // fx.signs: the circles are numbered like the bends of a mountain road, down to 1 at the top
-  if (fx.signs) for (let i = 0; i < fx.signs; i++) circ[i].sign = String(fx.signs - i);
-  // fx.finish: how many circles the last one counts for in a race
-  if (fx.finish) circ[circ.length - 1].worth = fx.finish;
-  need = Math.floor(circ.reduce((sum, c) => sum + (c.worth || 1), 0) / 2) + 1;
+  need = Math.floor(circ.length / 2) + 1;
   if (mode == "learn") {
     stage = 0;
     note = "";
@@ -1797,6 +1793,31 @@ function drawPads(ctx, width) {
   }
   ctx.stroke();
 }
+// fx.climb: the pad you'd start again from after a crash is green, like you, with a light above it.
+let restPad = null,
+  restGlow = 0; // brighter for a moment when it changes
+function drawRestPad() {
+  const p = P1.home;
+  if (p !== restPad) {
+    restPad = p;
+    restGlow = 1;
+  }
+  const x = sx(p.x0),
+    y = sy(p.py),
+    w = p.x1 - p.x0,
+    tall = 46 + 40 * restGlow,
+    light = g.createLinearGradient(0, y, 0, y - physics.GD * tall);
+  light.addColorStop(0, `rgba(125,255,154,${0.32 + 0.4 * restGlow})`);
+  light.addColorStop(1, "rgba(125,255,154,0)");
+  g.fillStyle = light;
+  g.fillRect(x, y, w, -physics.GD * tall);
+  g.strokeStyle = P1.col;
+  g.lineWidth = 4;
+  g.beginPath();
+  g.moveTo(x, y);
+  g.lineTo(x + w, y);
+  g.stroke();
+}
 function buildMini() {
   const n = Math.max(1, Math.round(MW * S)),
     c = document.createElement("canvas");
@@ -1823,7 +1844,6 @@ function buildMini() {
 // Bubble pop when a circle is caught: the circle's ring bursts outward and fades, flinging a few droplets
 // in the catcher's colour.
 function pop(c, col) {
-  if (worth(c) > 1) parts.push({ x: c.x, y: c.y - 26, vx: 0, vy: -0.5, l: 90, L: 90, c: col, text: "+" + c.worth });
   parts.push({ x: c.x, y: c.y, vx: 0, vy: 0, l: 16, L: 16, c: "#fff", ring: 7 });
   for (let i = 0; i < 10; i++) {
     const a = i * 0.628 + Math.random() * 0.4,
@@ -1935,7 +1955,7 @@ function step(s, l, r, t) {
       if (!c.t && Math.hypot(c.x - s.x, c.y - s.y) < 26) {
         if (!mp) {
           c.t = 1;
-          s.n += worth(c);
+          s.n++;
           pop(c, s.col);
         } else if (s === P1 && !c.pend) {
           c.pend = 1;
@@ -1943,8 +1963,6 @@ function step(s, l, r, t) {
         }
       }
 }
-// A time trial takes every circle anyway, so there each counts once.
-const worth = (c) => (mode == "time" ? 1 : c.worth || 1);
 const fmt = (f) => {
   const s = f / 60;
   return Math.floor(s / 60) + ":" + (s % 60).toFixed(1).padStart(4, "0");
@@ -1952,6 +1970,7 @@ const fmt = (f) => {
 function update() {
   if (overlay && mode != "online") return;
   if (shake > 0) shake--;
+  if (restGlow > 0) restGlow = Math.max(0, restGlow - 1 / 60);
   for (const p of parts) {
     const ox = p.x,
       oy = p.y;
@@ -2107,13 +2126,6 @@ function txt(t, x, y, sz, col, al) {
   g.fillStyle = col;
   g.textAlign = al || "center";
   g.fillText(t, x, y);
-}
-// A number centred on a point of the map.
-function label(t, x, y, sz, col) {
-  g.font = `bold ${sz}px Georgia,serif`;
-  g.fillStyle = col;
-  g.textAlign = "center";
-  g.fillText(t, x, y + sz * 0.34);
 }
 // A line of small text in which [A], [Ctrl] or [←] is drawn as that key on a keyboard. Shrinks to fit the room, if given.
 function keyTxt(t, x, y, sz, col, al, room = Infinity) {
@@ -2744,26 +2756,19 @@ function draw() {
     drawPads(g, 1.25);
   }
   g.restore();
+  if (MAPS[map][4].climb) drawRestPad();
   g.strokeStyle = "#fff";
   g.lineWidth = 1.5;
   for (const c of circ)
     if (!c.t) {
-      g.strokeStyle = worth(c) > 1 ? "#ffdc3c" : "#fff"; // the finish is yellow in a race, where it says how much it's worth
       g.beginPath();
-      g.arc(sx(c.x), sy(c.y), c.worth ? 17 : c.sign ? 14 : 7, 0, 6.283);
+      g.arc(sx(c.x), sy(c.y), 7, 0, 6.283);
       g.stroke();
-      if (c.worth) {
-        g.beginPath();
-        g.arc(sx(c.x), sy(c.y), 22, 0, 6.283);
-        g.stroke();
-        if (worth(c) > 1) label("+" + c.worth, sx(c.x), sy(c.y), 16, "#ffdc3c");
-      } else if (c.sign) label(c.sign, sx(c.x), sy(c.y), 16, "#fff");
     }
   for (const p of parts) {
     const a = p.hold ? 1 : p.l / p.L;
     g.globalAlpha = a;
-    if (p.text) label(p.text, sx(p.x), sy(p.y), 26, p.c);
-    else if (p.ring) {
+    if (p.ring) {
       g.strokeStyle = p.c;
       g.lineWidth = 2 * a + 0.5;
       g.beginPath();
@@ -2822,7 +2827,7 @@ function draw() {
   for (const c of circ)
     if (!c.t) {
       g.beginPath();
-      g.arc(left + c.x * k, top + c.y * k, c.worth ? 3 : DIM ? 2.8 : 1.8, 0, 6.283);
+      g.arc(left + c.x * k, top + c.y * k, DIM ? 2.8 : 1.8, 0, 6.283);
       g.fill();
     }
   if (duel()) {
@@ -2830,6 +2835,7 @@ function draw() {
     g.fillRect(left + P2.x * k - 2, top + P2.y * k - 2, 4, 4);
   }
   g.fillStyle = P1.col;
+  if (MAPS[map][4].climb) g.fillRect(left + P1.home.x0 * k - 1, top + P1.home.py * k - 1, (P1.home.x1 - P1.home.x0) * k + 2, 2);
   g.fillRect(left + P1.x * k - 2.5, top + P1.y * k - 2.5, 5, 5);
   if (mode == "learn" && (stage != RACE || cd > 0)) drawLesson();
   else if (mode == "time") {
@@ -3079,7 +3085,7 @@ function net(m) {
       c.t = 1;
       if (undecided() && overlay == "main") resignFrom = performance.now() + 700;
       const w = m.p == mp.slot ? P1 : P2;
-      w.n += worth(c);
+      w.n++;
       pop(c, w.col);
     }
   } else if (m.t == "s" && (state == "play" || state == "over")) {

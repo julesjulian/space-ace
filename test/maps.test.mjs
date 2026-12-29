@@ -39,7 +39,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
   const names = new Set();
   const seeds = new Set();
   const allowedOptions = new Set([
-    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "dim", "forms", "finish", "signs",
+    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "dim", "forms", "padgap", "climb",
   ]);
 
   for (const { name, map, file } of maps) {
@@ -93,11 +93,14 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
       assert.ok(Array.isArray(options.spin) && options.spin.length === 3, `${file}: spin`);
       assert.ok(options.spin.every(Number.isFinite), `${file}: spin should be numeric`);
     }
-    if ("signs" in options) assert.ok(Number.isInteger(options.signs) && options.signs > 0 && options.signs <= options.circ?.length, `${file}: signs`);
-    if ("finish" in options) assert.ok(Number.isInteger(options.finish) && options.finish > 1 && options.circ, `${file}: finish`);
+    if ("padgap" in options) assert.ok(Number.isFinite(options.padgap) && options.padgap > 0, `${file}: padgap`);
+    if ("climb" in options) {
+      assert.ok(options.climb.length >= 4 && options.climb.length % 2 === 0, `${file}: climb`);
+      assert.ok(options.climb.every(Number.isFinite), `${file}: climb should be numeric`);
+    }
     if ("circ" in options) {
       assert.ok(Array.isArray(options.circ) && options.circ.length >= 3, `${file}: circ list`);
-      assert.equal((options.circ.length - 1 + (options.finish ?? 1)) % 2, 1, `${file}: the circles should add up to an odd number`);
+      assert.equal(options.circ.length % 2, 1, `${file}: fixed circle count should be odd`);
       for (const c of options.circ) {
         assert.ok(Array.isArray(c) && c.length === 2, `${file}: circle should be [x, y]`);
         assert.ok(c.every((v) => Number.isFinite(v) && v >= 0 && v <= 2016), `${file}: circle out of bounds`);
@@ -126,6 +129,36 @@ test("map drawing is deterministic, finite, and actually draws geometry", () => 
       }
     }
   }
+});
+
+test("on Alpe d'Huez, a ship starts again from the last pad it came past, without landing there", async () => {
+  const { createPhysics } = await import("../public/physics.js");
+  const { map } = maps.find((m) => m.name === "Alpe d'Huez");
+  const { climb, stops, circ } = map[4];
+  assert.equal(circ.length, 31);
+  const mask = new Uint8Array(2016 * 2016);
+  const pads = [map[2], ...stops].map(([x, y]) => ({ x: x * 2, py: (y + 31) * 2, x0: x * 2 - 70, x1: x * 2 + 70 }));
+  const physics = createPhysics({ mask, pads, options: map[4] });
+  const ship = physics.spawn(pads[0], "green");
+  // Along the straight from bend a to the next one, this far.
+  const fly = (a, t) => {
+    const i = 2 * (22 - a),
+      at = (k) => (climb[i + k] + (climb[i + k + 2] - climb[i + k]) * t) * 2;
+    Object.assign(ship, { x: at(0), y: at(1), vx: 0, vy: 0, dead: 0, land: 0 });
+    physics.step(ship, 0, 0, 0);
+    return pads.indexOf(ship.home);
+  };
+  assert.equal(fly(22, 0.5), 0, "still the start");
+  assert.equal(fly(21, 0.5), 1, "past bend 21");
+  assert.equal(fly(19, 0.5), 2, "there's no pad at bend 19");
+  assert.equal(fly(16, 0.5), 3, "past bend 17");
+  assert.equal(fly(1, 0.5), stops.length - 1, "past bend 1");
+  assert.equal(fly(16, 0.5), 3, "falling back down counts too");
+  mask.fill(1);
+  assert.equal(physics.step(ship, 0, 0, 0), "crash");
+  mask.fill(0);
+  for (let i = 0; i < 100; i++) physics.step(ship, 0, 0, 0);
+  assert.deepEqual([ship.x, ship.land, pads.indexOf(ship.pad)], [pads[3].x, 1, 3]);
 });
 
 test("Seven Seas uses the wraparound map options", () => {

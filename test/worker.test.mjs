@@ -308,7 +308,7 @@ test("the Worker catalog matches the maps loaded by the page in order", () => {
   const loaded = [];
   for (const [, file] of html.matchAll(/<script src="(maps\/[^"?]+)/g)) {
     new Function("addMap", fs.readFileSync(path.join(root, "public", file), "utf8"))(
-      (_, map) => loaded.push([map[4].seed, map[4].circ?.length ?? 13, ...(map[4].finish ? [map[4].finish] : [])]),
+      (_, map) => loaded.push([map[4].seed, map[4].circ?.length ?? 13]),
     );
   }
   assert.deepEqual(MAPS, loaded);
@@ -484,26 +484,6 @@ test("one authoritative result survives an immediate rematch and reconnect, but 
   await send(room, a, { t: "start" });
   assert.deepEqual(other.sent.at(-1).wins, [0, 0]);
   assert.deepEqual(a.sent.at(-1), other.sent.at(-1));
-});
-
-test("the circle at the finish of Alpe d'Huez counts for ten", async (t) => {
-  const connect = mockUpgrades(t);
-  const { room } = await makeRoom();
-  const a = await connect(room, "a");
-  const b = await connect(room, "b");
-  const alpe = MAPS.findIndex(([, , finish]) => finish === 10);
-  const race = async (order) => {
-    room.go(alpe);
-    for (const [ws, i] of order) {
-      assert.equal(room.st.winner, null);
-      await send(room, ws, { t: "take", rid: room.st.rid, i });
-    }
-    return room.st.winner;
-  };
-  const bends = (ws, from, to) => Array.from({ length: to - from }, (_, k) => [ws, from + k]);
-  // Fifteen bends aren't enough, but six and the finish are. So are sixteen bends.
-  assert.equal(await race([...bends(a, 0, 15), ...bends(b, 15, 21), [b, 21]]), 1);
-  assert.equal(await race(bends(a, 0, 16)), 0);
 });
 
 test("Telegram joins wait for verification and share a per-user cooldown across rooms", async (t) => {

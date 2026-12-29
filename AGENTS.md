@@ -49,6 +49,7 @@ These are the owner's decisions so far. Follow them unless asked to change one.
 - On a map with `forms` (Penrose), you always fly in black, and purple is wall. Crossings are whole tiles striped in both, without a third colour. In one, the ship's nose decides: the side it points at turns black and is open, and the other one turns purple and is shut, everywhere and on the minimap too. Black and purple meet in the same thin edge as on other maps. Faint grey lines show the tiles in the purple areas only, and the pattern goes on outside the map in much darker tiles.
 - Keyboard keys are drawn as outlined keycaps wherever a text names one. Write `[Ctrl]` or `[←]` and draw the line with `keyTxt()`.
 - Yellow (`#ffdc3c`) marks pads and what matters right now. Green (`#7dff9a`) is you, purple (`#b79bff`) is the opponent.
+- On a map with `climb` (Alpe d'Huez), the pad you'd start again from after a crash is green with a light above it.
 - On phones, nothing may cover the middle of the screen during a race.
 - The ship is always at the centre of the screen, at the map's edges too. The view never stops at an edge; you see what lies beyond.
 
