@@ -63,7 +63,7 @@ The drawing has to come out the same on every device, or online players would fl
 | `pads` | How many landing pads to aim for, 4 by default | `breath.js` |
 | `stops` | Spots for extra pads | `alhambra.js` |
 | `padgap` | How far apart pads have to be, 350 by default | `alpe-dhuez.js` |
-| `climb` | The way from the start to the finish, `[x, y, x, y, …]`. After a crash, a ship starts again from the last pad it came past on the way, without having landed there. That pad is green, with a light above it | `alpe-dhuez.js` |
+| `climb` | The way from the start to the finish, `[x, y, x, y, …]`. After a crash, a ship starts again from the last pad it came past on the way, without having landed there. Only that pad shows, green with a light above it | `alpe-dhuez.js` |
 | `padw` | Half the width of a pad, 35 by default | `alhambra.js` |
 | `wide` | The start pad covers the whole flat floor it's on | `swirl.js` |
 | `extendPads: false` | Leaves the ground beside a pad as drawn | `all-hallows.js` |

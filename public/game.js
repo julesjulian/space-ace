@@ -406,7 +406,8 @@ const MW = 150;
 let physics,
   GD = 1,
   TORUS = false,
-  AIR = false;
+  AIR = false,
+  CLIMB = false;
 let msel = 0,
   WRAP = false,
   WE = null,
@@ -1477,6 +1478,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   WRAP = !!fx.wrap || TORUS;
   GD = fx.inv ? -1 : 1;
   AIR = !!fx.air;
+  CLIMB = !!fx.climb;
   // fx.rag: roughen every wall by stamping small open and solid blobs along the edges
   if (fx.rag) {
     const d = q.getImageData(0, 0, WW, HH).data,
@@ -1794,6 +1796,7 @@ function drawForms(ctx, wallColour, side, px = 0) {
   ctx.stroke(edges);
 }
 function drawPads(ctx, width) {
+  if (CLIMB) return; // only the one from drawRestPad shows
   ctx.strokeStyle = "#ffdc3c";
   ctx.lineWidth = width;
   ctx.beginPath();
@@ -1803,7 +1806,7 @@ function drawPads(ctx, width) {
   }
   ctx.stroke();
 }
-// fx.climb: the pad you'd start again from after a crash is green, like you, with a light above it.
+// fx.climb: only the pad you'd start again from after a crash shows, green like you, with a light above it.
 let restPad = null,
   restGlow = 0; // brighter for a moment when it changes
 function drawRestPad() {
@@ -2786,7 +2789,7 @@ function draw() {
     drawPads(g, 1.25);
   }
   g.restore();
-  if (MAPS[map][4].climb) drawRestPad();
+  if (CLIMB) drawRestPad();
   g.strokeStyle = "#fff";
   g.lineWidth = 1.5;
   for (const c of circ)
@@ -2865,7 +2868,7 @@ function draw() {
     g.fillRect(left + P2.x * k - 2, top + P2.y * k - 2, 4, 4);
   }
   g.fillStyle = P1.col;
-  if (MAPS[map][4].climb) g.fillRect(left + P1.home.x0 * k - 1, top + P1.home.py * k - 1, (P1.home.x1 - P1.home.x0) * k + 2, 2);
+  if (CLIMB) g.fillRect(left + P1.home.x0 * k - 1, top + P1.home.py * k - 1, (P1.home.x1 - P1.home.x0) * k + 2, 2);
   g.fillRect(left + P1.x * k - 2.5, top + P1.y * k - 2.5, 5, 5);
   if (mode == "learn" && (stage != RACE || cd > 0)) drawLesson();
   else if (mode == "time") {
