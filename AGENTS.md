@@ -46,6 +46,7 @@ These are the owner's decisions so far. Follow them unless asked to change one.
 
 - Titles, results and buttons use the arcade font, Audiowide. Small text on the canvas is Georgia. `txt()` picks by size.
 - Boxes are dark, slightly rounded and thinly outlined, as in `resultBox()`. Touch buttons are round and glow. Reuse these styles.
+- Keyboard keys are drawn as outlined keycaps wherever a text names one. Write `[Ctrl]` or `[←]` and draw the line with `keyTxt()`.
 - Yellow (`#ffdc3c`) marks pads and what matters right now. Green (`#7dff9a`) is you, purple (`#b79bff`) is the opponent.
 - On phones, nothing may cover the middle of the screen during a race.
 - The ship is always at the centre of the screen, at the map's edges too. The view never stops at an edge; you see what lies beyond.

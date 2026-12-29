@@ -8,14 +8,15 @@ export const CAVE = [190, 1, [800, 1100], (P, C, K, S, Z, R, Q) => {
     1060, 1200, 1010, 1170, 960, 1175, 910, 1200);
 }, { seed: 1, pads: 1, padw: 50, stops: [[1180, 1100]], circ: [[800, 1108], [915, 1040], [1050, 1070]] }];
 
+// The game draws a key in square brackets as a keycap.
 const THRUST = {
-    keys: "Hold ↑ or Space to thrust. Let go to fall.",
+    keys: "Hold [↑] or [Space] to thrust. Let go to fall.",
     multi: "Hold the left half of the screen. Let go to fall.",
     slider: "Hold THRUST. Let go to fall.",
     stick: "Touch above the ring to thrust. Let go to fall.",
   },
   TURN = {
-    keys: "Turn with ← and →, then thrust.",
+    keys: "Turn with [←] and [→], then thrust.",
     multi: "Turn with the right half, then thrust.",
     slider: "Turn with the arrows, then thrust.",
     stick: "Touch outside the ring, up and to the right.",

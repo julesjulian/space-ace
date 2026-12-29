@@ -776,15 +776,16 @@ function exitRace() {
   if (forfeit()) record.add(MAPS[map][4].seed, "humans", false); // the room's answer won't reach us any more
   leave();
 }
+// keyTxt() draws what's in square brackets as a key.
 const KEYBINDS = [
-  "Turn: ← → or A / D",
-  "Thrust: ↑ / W / Space / Ctrl",
-  "Menu: P or M · Fullscreen: F",
-  "Restart map: F2 · Select / next: Enter",
-  "Esc: back / close menu (exits fullscreen)",
+  "Turn: [←] [→] or [A] [D]",
+  "Thrust: [↑] [W] [Space] or [Ctrl]",
+  "Menu: [P] or [M]  ·  Fullscreen: [F]",
+  "Restart map: [F2]  ·  Select / next: [Enter]",
+  "[Esc] back / close menu (exits fullscreen)",
 ];
 // The settings from top to bottom: the baseline of the country, and where the controls, the switch and Back are.
-const SETTINGS = { country: 250, controls: 312, row: 462, back: 564 };
+const SETTINGS = { country: 226, controls: 288, row: 468, back: 564 };
 function ctrlLayout(y) {
   const cw = Math.min(150, (W - 80) / 3);
   return { x: W / 2 - cw * 1.5, y, cw, h: 48 };
@@ -1991,6 +1992,60 @@ function txt(t, x, y, sz, col, al) {
   g.textAlign = al || "center";
   g.fillText(t, x, y);
 }
+// A line of small text in which [A], [Ctrl] or [←] is drawn as that key on a keyboard. Shrinks to fit the room, if given.
+function keyTxt(t, x, y, sz, col, al, room = Infinity) {
+  const cap = sz * 1.36,
+    face = `${Math.round(sz * 0.82)}px system-ui,sans-serif`; // upright, so that a key doesn't read as part of the sentence
+  txt("", 0, 0, sz, col, "left");
+  const text = g.font;
+  const parts = t.split(/\[(.+?)\]/).map((s, i) => {
+    const key = i % 2 == 1;
+    g.font = key ? face : text;
+    const w = g.measureText(s).width;
+    return { s, key, w: key ? Math.max(cap, w + sz * 0.8) : w };
+  });
+  const w = parts.reduce((sum, p) => sum + p.w, 0),
+    k = Math.min(1, room / w);
+  g.save();
+  g.translate(al == "left" ? x : x - (w * k) / 2, y);
+  g.scale(k, 1);
+  g.strokeStyle = col;
+  g.lineWidth = 1.5;
+  g.lineCap = g.lineJoin = "round";
+  let at = 0;
+  for (const p of parts) {
+    g.font = p.key ? face : text;
+    g.textAlign = p.key ? "center" : "left";
+    if (!p.key) g.fillText(p.s, at, 0);
+    else {
+      const cx = at + p.w / 2,
+        cy = -sz * 0.32,
+        turn = { "→": 0, "↓": 1, "←": 2, "↑": 3 }[p.s];
+      g.beginPath();
+      g.roundRect(at + 0.75, cy - cap / 2, p.w - 1.5, cap, sz * 0.26);
+      g.stroke();
+      if (turn == null) g.fillText(p.s, cx, cy + sz * 0.29);
+      else {
+        // Fonts draw arrows in all sorts of ways, so these are lines.
+        const a = sz * 0.36,
+          b = sz * 0.28;
+        g.save();
+        g.translate(cx, cy);
+        g.rotate((turn * Math.PI) / 2);
+        g.beginPath();
+        g.moveTo(-a, 0);
+        g.lineTo(a, 0);
+        g.moveTo(a - b, -b);
+        g.lineTo(a, 0);
+        g.lineTo(a - b, b);
+        g.stroke();
+        g.restore();
+      }
+    }
+    at += p.w;
+  }
+  g.restore();
+}
 // A titled box above the result, with room for this many rows under a heading of the given height. Returns where it is.
 function resultBox(title, rows, heading = 0) {
   const bottom = H / 2 - 62 - (mode == "time" ? 0 : 10), // clear of the result, which is larger after a race
@@ -2177,8 +2232,7 @@ function drawLesson() {
   txt(`${n}/${steps}`, x + w - 16, y + 32, 16, "#8f93c8", "right");
   txt("", x, 0, 26, stage == LANDED ? "#7dff9a" : "#ffdc3c", "left");
   g.fillText(title, x + 16, y + 34, room - 40);
-  txt("", x, 0, 18, "#cfd2ff", "left");
-  g.fillText(how, x + 16, y + 64, room);
+  keyTxt(how, x + 16, y + 64, 18, "#cfd2ff", "left", room);
   if (crashed) {
     g.fillStyle = "#ff8a8a";
     g.fillText(note, x + 16, y + 94, room);
@@ -2290,7 +2344,7 @@ function drawOverlay() {
       if (omSel === i) frame(y - 36, 52, exit ? "#ff8a8a" : "#7dff9a");
       txt(s, W / 2, y, 26, col);
     });
-    txt("Tap outside or press P or M to resume", W / 2, b.y + b.h - 22, 14, "#8f93c8");
+    keyTxt("Tap outside or press [P] or [M] to resume", W / 2, b.y + b.h - 22, 14, "#8f93c8");
   } else if (overlay == "controls") {
     txt("Change Controls", W / 2, b.y + 56, 30, "#b9bdff");
     if (TOUCH) {
@@ -2303,7 +2357,7 @@ function drawOverlay() {
       if (omSel === 3) frame(b.y + b.h - 65, 44, "#7dff9a");
       txt("Back", W / 2, b.y + b.h - 34, 22, omSel === 3 ? "#7dff9a" : "#cfd2ff");
     } else {
-      KEYBINDS.forEach((s, i) => txt(s, W / 2, b.y + 122 + i * 31, 17, "#cfd2ff"));
+      KEYBINDS.forEach((s, i) => keyTxt(s, W / 2, b.y + 122 + i * 31, 17, "#cfd2ff", "center", b.w - 32));
       if (omSel === 0) frame(b.y + b.h - 65, 44, "#7dff9a");
       txt("Back", W / 2, b.y + b.h - 34, 22, omSel === 0 ? "#7dff9a" : "#cfd2ff");
     }
@@ -2468,7 +2522,7 @@ function draw() {
         txt(CTRL_NAMES[id], x + L.cw / 2, L.y + 31, 18, sel ? "#7dff9a" : "#cfd2ff");
       });
       STEERING[ctrl].forEach((s, i) => txt(s, W / 2, L.y + L.h + 26 + i * 22, 17, "#cfd2ff"));
-    } else KEYBINDS.forEach((s, i) => txt(s, W / 2, o + SETTINGS.controls + 9 + i * 22, 16, "#cfd2ff"));
+    } else KEYBINDS.forEach((s, i) => keyTxt(s, W / 2, o + SETTINGS.controls + 9 + i * 28, 16, "#cfd2ff", "center", W - 32));
     // Who's online: a switch, with the whole row to tap.
     const { row, back } = SETTINGS,
       on = lobby.on,
