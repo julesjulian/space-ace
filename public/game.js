@@ -1,11 +1,13 @@
 import { createCountryPicker } from "./country.js";
 import { createJoinAlerts } from "./join-alerts.js";
 import { createLobby } from "./lobby.js";
+import { createMapAsk } from "./map-ask.js";
 import { createNavigation } from "./navigation.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
 import { connectRoom, roomUrl, mapSlug, findMap, lobbyUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
 import { createTimes } from "./times.js";
 import { createRecord } from "./record.js";
+import { CAVE, STEPS, LAND, LANDED, RACE, RACE_CIRCLES, STEERING, crashNote, slowBot } from "./tutorial.js";
 let W = 800,
   H = 600,
   S = 1,
@@ -250,7 +252,7 @@ function back() {
   } else if (state == "join") {
     history.replaceState(null, "", location.pathname + location.hash);
     state = "menu";
-  } else if (state == "settings" || state == "fame") state = "menu";
+  } else if (state == "settings" || state == "fame") toMenu(state);
   else if (state == "play" || state == "over") openOverlay();
   else leave();
 }
@@ -335,10 +337,26 @@ cs.addEventListener("change", () => {
   cs.blur();
 });
 // Until you've picked a country, the menu and an invite's join screen ask for it first. A race is never interrupted.
-const picker = createCountryPicker(document.getElementById("country"), { countries, touch: TOUCH, onPick: setCountry }),
+const picker = createCountryPicker(document.getElementById("country"), { countries, touch: TOUCH, onPick: firstCountry }),
   picking = () => !chosen && (state == "menu" || state == "join");
 const times = createTimes({ pid: myPid, country: () => myC });
 const record = createRecord(store);
+// The tutorial: "new" until a new player has finished it, then "done". Whoever played before there was one has neither,
+// and isn't pushed to take it.
+let learned = store.get("sa_tutorial");
+function setLearned(v) {
+  learned = v;
+  store.set("sa_tutorial", v);
+}
+// A new player is offered the tutorial next, except on an invite, where a friend is waiting.
+function firstCountry(c) {
+  setCountry(c);
+  if (learned) return;
+  setLearned("new");
+  if (state != "menu") return;
+  state = "welcome";
+  msel = 0;
+}
 const CTRLS = ["stick", "slider", "multi"],
   CTRL_NAMES = { stick: "Aim stick", slider: "Slider", multi: "Multi-touch" };
 let ctrl = store.get("sa_controls");
@@ -364,7 +382,7 @@ function syncLobbyAndSettings() {
   if (!on) return;
   Object.assign(cs.style, {
     left: r.left + (W / 2 - 220) * sc + "px",
-    top: r.top + (oy() + 247) * sc + "px",
+    top: r.top + (oy() + SETTINGS.country - 35) * sc + "px",
     width: 440 * sc + "px",
     height: 52 * sc + "px",
   });
@@ -402,6 +420,7 @@ let msel = 0,
   RK,
   ED,
   RKm,
+  DIM,
   pads = [],
   need = 7,
   circ,
@@ -491,10 +510,8 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (e.code == "Escape") {
-    if (state == "settings" || state == "fame") {
-      msel = state == "fame" ? 3 : 4;
-      state = "menu";
-    } else if ((state == "play" || state == "over") && !isFS()) openOverlay();
+    if (state == "settings" || state == "fame") toMenu(state);
+    else if ((state == "play" || state == "over") && !isFS()) openOverlay();
     else if (state == "join") back();
     else if (state != "play" && state != "over") leave();
     return;
@@ -506,16 +523,15 @@ addEventListener("keydown", (e) => {
   }
   if (e.code == "F2" && (state == "play" || state == "over") && !mp) {
     e.preventDefault();
-    newRound(map);
-    state = "play";
-    cd = 180;
+    changeMap(map);
   }
-  if (state == "menu" && (e.code == "ArrowUp" || e.code == "ArrowDown")) {
+  if ((state == "menu" || state == "welcome") && (e.code == "ArrowUp" || e.code == "ArrowDown")) {
     e.preventDefault();
-    msel = (msel + (e.code == "ArrowUp" ? MENU.length - 1 : 1)) % MENU.length;
+    const n = menuLines().length;
+    msel = (msel + (e.code == "ArrowUp" ? n - 1 : 1)) % n;
   } // pick a mode, Enter starts it
   if (e.code == "KeyF" && e.target !== cs) toggleFS();
-  if (e.code == "Enter" && e.target !== alertButton && !onlineEl.contains(e.target)) click();
+  if (e.code == "Enter" && e.target !== alertButton && !onlineEl.contains(e.target) && !mapAskEl.contains(e.target)) click();
 });
 addEventListener("keyup", (e) => {
   const k = KM[e.code];
@@ -639,6 +655,7 @@ for (const key of ["t", "l", "r"]) {
       click(e);
       return;
     }
+    if (tapTab(e)) return e.preventDefault();
     if (state == "over") {
       // Steering is handled for the first three seconds; result pointers use the buttons.
       mFingers.set(e.pointerId, key);
@@ -678,8 +695,12 @@ function clearRoundThrustOnly() {
   }
 }
 function syncControlDOM() {
-  padEl.style.display = TOUCH && ctrl === "slider" && (state == "play" || (state == "over" && resolvePostRoundActionPhase(performance.now() - overAt, 3000) == "steering")) ? "grid" : "none";
-  padEl.style.visibility = overlay ? "hidden" : "visible";
+  // The slider's buttons take space below the canvas. They keep it until you leave the race, so the view doesn't jump.
+  const display = TOUCH && ctrl === "slider" && (state == "play" || state == "over") ? "grid" : "none",
+    changed = padEl.style.display != display;
+  padEl.style.display = display;
+  padEl.style.visibility = overlay || postActionsReady() ? "hidden" : "visible";
+  if (changed) fit();
 }
 function setCtrl(c) {
   if (!CTRLS.includes(c)) return;
@@ -736,7 +757,9 @@ const undecided = () => !(P1.n + P2.n);
 const overlayMainOpts = () =>
   mode == "online"
     ? ["Change Map", "Change Controls", undecided() ? "Withdraw" : "Resign", "Exit to Main Menu"]
-    : ["Restart", "Change Map", "Change Controls", "Exit to Main Menu"];
+    : mode == "learn"
+      ? ["Restart", "Change Controls", "Exit to Main Menu"]
+      : ["Restart", "Change Map", "Change Controls", "Exit to Main Menu"];
 // The room has the last word: it ignores a withdrawal if a circle has just been collected, and either one if the race
 // has just ended.
 let resignFrom = 0; // a tap meant for Withdraw mustn't resign because the label has only just changed
@@ -746,23 +769,26 @@ function giveUp() {
   closeOverlay();
   send({ t });
 }
-// Against a human, leaving or changing the map is giving up too, once either of you has collected a circle.
-function forfeit() {
-  if (!mp?.open || state != "play" || undecided()) return false;
-  send({ t: "resign" });
-  return true;
-}
+// Against a human, leaving is giving up too, once either of you has collected a circle.
 function exitRace() {
-  if (forfeit()) record.add(MAPS[map][4].seed, "humans", false); // the room's answer won't reach us any more
+  if (mp?.open && state == "play" && !undecided()) {
+    send({ t: "resign" });
+    record.add(MAPS[map][4].seed, "humans", false); // the room's answer won't reach us any more
+  }
   leave();
 }
+// keyTxt() draws what's in square brackets as a key.
 const KEYBINDS = [
-  "Turn: ← → or A / D",
-  "Thrust: ↑ / W / Space / Ctrl",
-  "Menu: P or M · Fullscreen: F",
-  "Restart map: F2 · Select / next: Enter",
-  "Esc: back / close menu (exits fullscreen)",
+  "Turn: [←] [→] or [A] [D]",
+  "Thrust: [↑] [W] [Space] or [Ctrl]",
+  "Menu: [P] or [M]  ·  Fullscreen: [F]",
+  "Restart map: [F2]  ·  Select / next: [Enter]",
+  "[Esc] back / close menu (exits fullscreen)",
 ];
+// The settings from top to bottom: the baseline of the country, and where the controls, the switch and Back are.
+const OSM = "https://www.openstreetmap.org/copyright";
+const openLink = (url) => (tg?.openLink ? tg.openLink(url) : window.open(url, "_blank", "noopener"));
+const SETTINGS = { country: 226, controls: 288, row: 468, back: 560, credit: 593 };
 function ctrlLayout(y) {
   const cw = Math.min(150, (W - 80) / 3);
   return { x: W / 2 - cw * 1.5, y, cw, h: 48 };
@@ -787,14 +813,14 @@ function changeMap(i) {
   if (!Number.isInteger(i) || i < 0 || i >= MAPS.length) return;
   if (state == "lobby") return pickMap(i);
   if (mp) {
-    forfeit();
-    send({ t: "map", i });
+    send({ t: "map", i }); // during a race, the room asks your opponent first
     closeOverlay();
     return;
   }
+  if (racingSlowBot()) return startSlowRace();
   newRound(i);
   state = "play";
-  cd = 180;
+  cd = mode == "learn" ? 0 : 180; // nobody to start against
   closeOverlay();
 }
 function activateOverlay() {
@@ -896,13 +922,15 @@ function endRound(text, extra = "") {
   msg2 = extra;
   overAt = performance.now();
   cd = 0; // someone may have resigned during the countdown
-  postAction = mode == "time" ? "rematch" : "next"; // in a time trial, have another go at the same map
+  // In a time trial, or after losing to the tutorial's bot, have another go at the same map.
+  postAction = mode == "time" || (mode == "learn" && P1.n < need) ? "rematch" : "next";
   clearRoundThrustOnly();
 }
 const resultReady = () => postActionsReady();
 function advanceMap() {
   if (!resultReady()) return;
   if (mp) send({ t: "next" });
+  else if (mode == "learn") solo("bot");
   else {
     hidePostActions();
     newRound(nextMap());
@@ -925,15 +953,11 @@ postNext?.addEventListener("click", () => { if (postActionsReady()) advanceMap()
 function rematchMap() {
   if (!resultReady()) return;
   if (mp) send({ t: "map", i: map });
-  else {
-    hidePostActions();
-    newRound(map);
-    state = "play";
-    cd = 180;
-  }
+  else changeMap(map);
 }
 cv.addEventListener("pointerdown", (e) => {
   if (onFSButton(e)) return;
+  if (tapTab(e)) return e.preventDefault();
   if (state == "play" && TOUCH && !overlay && ctrl === "stick" && !onMenuButton(e)) {
     e.preventDefault();
     if (aim) return;
@@ -944,9 +968,7 @@ cv.addEventListener("pointerdown", (e) => {
     } catch (x) {}
     return;
   }
-  if (state == "over" && postActionsReady() && !onMenuButton(e)) {
-    return;
-  }
+  // After a race only the buttons count, so a stray click doesn't skip the result. The in-game menu still takes clicks.
   if (state == "over" && !overlay && !onMenuButton(e)) {
     if (!postActionsReady() && ctrl == "stick") {
       e.preventDefault();
@@ -990,36 +1012,29 @@ function click(e) {
     if (has) overlayClick(mx, my);
     return;
   }
-  if (state == "menu") {
-    const i = e ? Math.floor((y - MENU_Y + 34) / MENU_ROW) : msel;
-    if (i == 0) solo("bot");
-    else if (i == 1) solo("time");
-    else if (i == 2) startMP(Math.random().toString(36).slice(2, 7).toUpperCase(), true);
-    else if (i == 3) {
-      state = "fame";
-      times.loadRecords();
-    } else if (i == 4) {
-      state = "settings";
-      selKey = "";
-    }
+  if (state == "menu" || state == "welcome") {
+    const lines = menuLines(),
+      line = e ? lines.find((l) => y >= l.top && y < l.top + l.h) : lines[msel];
+    if (line) choose(line.id);
+  } else if (state == "steer") {
+    const card = has && steerCards().find((c) => mx >= c.x && mx < c.x + c.w && my >= c.y && my < c.y + c.h);
+    if (has && !card) return;
+    if (card) setCtrl(card.id);
+    startLesson();
   } else if (state == "settings") {
     if (TOUCH) {
-      const i = ctrlHit(mx, my, ctrlLayout(oy() + 360));
+      const i = ctrlHit(mx, my, ctrlLayout(oy() + SETTINGS.controls));
       if (i >= 0) {
         setCtrl(CTRLS[i]);
         return;
       }
     }
-    if (y >= 470 && y < 510) lobby.toggle();
-    else if (y >= 515 && y < 565) {
-      state = "menu";
-      msel = 4;
-    }
+    const { row, back, credit } = SETTINGS;
+    if (y >= row && y < row + 52 && Math.abs(mx - W / 2) < 220) lobby.toggle();
+    else if (y >= back - 34 && y < back + 16) toMenu("settings");
+    else if (y >= back + 16 && y < credit + 30 && Math.abs(mx - W / 2) < 220) openLink(OSM);
   } else if (state == "fame") {
-    if (!e || y + oy() >= H - 64) {
-      state = "menu";
-      msel = 3;
-    }
+    if (!e || y + oy() >= H - 64) toMenu("fame");
   } else if (state == "join") {
     if (!e || (y >= 330 && y < 410)) startMP(room, false, null, pick);
     else if (y >= 520) back();
@@ -1038,16 +1053,47 @@ function click(e) {
   }
 }
 
-// The main menu's lines and their colours, the first line's baseline and the distance between lines.
+// The menu's lines. The tutorial comes first for a new player who hasn't finished it, and next to last for everyone else.
 const MENU = [
-    ["▶ Race the bot", "#7dff9a"],
-    ["⏱ Time trial: catch every circle", "#ffb347"],
-    ["◆ Play a friend online", "#b79bff"],
-    ["★ Hall of Fame", "#ffdc3c"],
-    ["⚙ Settings", "#cfd2ff"],
+    ["bot", "▶ Race the bot", "#7dff9a"],
+    ["time", "⏱ Time trial: catch every circle", "#ffb347"],
+    ["friend", "◆ Play a friend online", "#b79bff"],
+    ["fame", "★ Hall of Fame", "#ffdc3c"],
+    ["settings", "⚙ Settings", "#cfd2ff"],
   ],
-  MENU_Y = 292,
-  MENU_ROW = 54;
+  LEARN = ["learn", "▲ Learn to fly", "#4fe8c8"];
+function menuLines() {
+  const lines =
+      state == "welcome" ? [LEARN, ["skip", "Skip", "#8f93c8"]] : learned == "new" ? [LEARN, ...MENU] : [...MENU.slice(0, -1), LEARN, ...MENU.slice(-1)],
+    row = 54,
+    first = state == "welcome" ? 320 : 276;
+  return lines.map(([id, s, col], i) => ({ id, s, col, y: first + i * row, top: first + i * row - 34, h: row }));
+}
+function startLesson() {
+  mode = "learn";
+  stage = 0;
+  changeMap(0); // the round itself is in the tutorial's own cave
+}
+function choose(id) {
+  if (id == "bot" || id == "time") solo(id);
+  else if (id == "learn") {
+    leave();
+    if (TOUCH) state = "steer";
+    else startLesson();
+  } else if (id == "friend") startMP(Math.random().toString(36).slice(2, 7).toUpperCase(), true);
+  else if (id == "fame") {
+    state = "fame";
+    times.loadRecords();
+  } else if (id == "settings") {
+    state = "settings";
+    selKey = "";
+  } else toMenu("learn");
+}
+// Back to the menu, on the line you came from.
+function toMenu(id) {
+  state = "menu";
+  msel = menuLines().findIndex((l) => l.id == id);
+}
 function solo(m) {
   leave();
   mode = m;
@@ -1332,7 +1378,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   overlay = null;
   omSel = 0;
   if (mode == "time") times.load(MAPS[n][4].seed);
-  const m = MAPS[n][4].vary?.(layout) ?? MAPS[n],
+  const m = mode == "learn" ? CAVE : (MAPS[n][4].vary?.(layout) ?? MAPS[n]),
     h = m[0],
     sat = m[1],
     r = rng(m[4].seed),
@@ -1552,6 +1598,13 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   RK = rgb(hs(h, sat ? 40 : 0, 20));
   ED = rgb(hs(h, sat ? 85 : 0, sat ? 62 : 72));
   RKm = rgb(hs(h, sat ? 45 : 0, 30));
+  // fx.dim: quieter walls, so that they don't outshine pads and circles
+  DIM = !!fx.dim;
+  if (DIM) {
+    RK = rgb(hs(h, sat ? 48 : 0, 16));
+    ED = rgb(hs(h, sat ? 78 : 0, sat ? 43 : 50));
+    RKm = rgb(hs(h, sat ? 60 : 0, 27));
+  }
   mini = null;
   const p0 = AIR ? { mx: m[2][0], my: m[2][1], hw: 0, x: m[2][0] * 2, py: m[2][1] * 2, air: 1 } : pads[0];
   // fx.duo: the players start apart, on the start pad and its mirror twin; online, slot 0 takes the left one and slot 1 the right
@@ -1565,6 +1618,82 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   // fx.finish: how many circles the last one counts for in a race
   if (fx.finish) circ[circ.length - 1].worth = fx.finish;
   need = Math.floor(circ.reduce((sum, c) => sum + (c.worth || 1), 0) / 2) + 1;
+  if (mode == "learn") {
+    stage = 0;
+    note = "";
+    crashes = {};
+    lesson = circ;
+    circ = lesson.slice(0, 1);
+  }
+}
+// The tutorial. It shows one circle at a time, then asks for a landing, and ends with a race against a slow bot.
+let lesson = [],
+  stage = 0, // the position in STEPS
+  stageAt = 0, // when it began, in frames
+  note = "", // what to say about the last crash
+  noteAt = 0,
+  crashes = {};
+const racingSlowBot = () => mode == "learn" && stage == RACE,
+  duel = () => mode == "bot" || mode == "online" || racingSlowBot(); // is there an opponent?
+function learn(flying) {
+  if (stage == RACE) {
+    if (P1.n < need && P2.n < need) return;
+    setLearned("done");
+    if (P1.n >= need) endRound("You Win!", "But beware: other bots and humans are faster");
+    else endRound("You Lose", "Have another go");
+  } else if (stage == LANDED) {
+    if (tm - stageAt > 330) startSlowRace();
+  } else if (stage == LAND) {
+    if (flying && P1.land && P1.pad == pads[1]) nextStage();
+  } else if (P1.n >= circ.length) {
+    if (circ.length < lesson.length) circ.push(lesson[circ.length]);
+    nextStage();
+  }
+}
+function nextStage() {
+  stage++;
+  stageAt = tm;
+  note = "";
+}
+function startSlowRace() {
+  const nav = createNavigation(physics, { ...CAVE[4], circ: RACE_CIRCLES }, pads[1], rng(1));
+  hidePostActions();
+  closeOverlay();
+  parts = [];
+  stage = RACE;
+  circ = nav.circ;
+  bot = slowBot(nav.bot, circ);
+  need = 3;
+  P1 = physics.spawn(pads[1], "#7dff9a");
+  P2 = physics.spawn(pads[1], "#b79bff"); // both from the pad you've just landed on, as in a real race
+  state = "play";
+  cd = 300; // time to read what it's about
+}
+function noteCrash() {
+  const pad = pads.find((p) => P1.x > p.x0 && P1.x < p.x1 && Math.abs(P1.y - p.py) < 40);
+  note = crashNote({ onPad: !!pad, speed: Math.max(Math.abs(P1.vx), Math.abs(P1.vy)) }, crashes);
+  noteAt = tm;
+}
+// While you learn on a touch screen, you can switch controls at any time. You then start from your pad again, since
+// nobody should crash for having tried something.
+const CTRL_ORDER = ["multi", "stick", "slider"];
+function lessonLayout() {
+  const w = Math.min(480, W - MW - 28),
+    x = Math.min((W - w) / 2, W - MW - 20 - w),
+    side = x > 180; // a wide screen has room beside the box, and less below it
+  return { x, y: 8, w, tabs: CTRL_ORDER.map((id, i) => (side ? { id, x: 12, y: 8 + i * 50, w: 150, h: 44 } : { id, x: x + (i * w) / 3, y: 128, w: w / 3 - 6, h: 48 })) };
+}
+function tapTab(e) {
+  if (!TOUCH || mode != "learn" || state != "play" || stage == RACE || overlay) return false;
+  const [mx, my] = cpos(e),
+    tab = lessonLayout().tabs.find((t) => mx >= t.x && mx < t.x + t.w && my >= t.y && my < t.y + t.h);
+  if (!tab) return false;
+  if (tab.id != ctrl) {
+    setCtrl(tab.id);
+    parts = [];
+    Object.assign(P1, physics.spawn(P1.home, P1.col), { n: P1.n });
+  }
+  return true;
 }
 // fx.forms: a map made of tiles, some open and some of wall, where ships ride through the walls too. What stops them is the
 // edge between the two, which is in the map's mask as a very thin wall. The colours say where you are and never change: open
@@ -1676,10 +1805,12 @@ function buildMini() {
   m.fillRect(0, 0, WW, HH);
   m.fillStyle = "#000";
   m.fill(WP, "evenodd");
-  m.strokeStyle = ED;
-  m.lineWidth = S / k;
-  m.lineJoin = "round";
-  m.stroke(WE);
+  if (!DIM) {
+    m.strokeStyle = ED;
+    m.lineWidth = S / k;
+    m.lineJoin = "round";
+    m.stroke(WE);
+  }
   if (FORMS) drawForms(m, FORMS.miniWall, S / k);
   drawPads(m, (2 * S) / k);
   return c;
@@ -1790,6 +1921,7 @@ function step(s, l, r, t) {
   if (event === "crash") {
     boom(s);
     if (s === P1) shake = 16;
+    if (s === P1 && mode == "learn" && state == "play") noteCrash();
   }
   if (event === "respawn") parts = parts.filter((p) => p.owner !== s);
   if (event !== "flying" && event !== "landed") return;
@@ -1835,7 +1967,7 @@ function update() {
         p.my *= 0.997;
       }
     }
-    if (state == "menu") {
+    if (state == "menu" || state == "welcome") {
       // Menu effects already live in screen coordinates.
     } else {
       if (TORUS) {
@@ -1850,7 +1982,7 @@ function update() {
     if (!p.hold) p.l--;
   }
   parts = parts.filter((p) => !p.gone && (p.hold || p.l > 0));
-  if (state == "menu") updateMenuScene();
+  if (state == "menu" || state == "welcome") updateMenuScene();
   if (overlay || ctrl !== "stick") aim = null;
   if (state != "play" && state != "over") return;
   if (cd > 0) {
@@ -1890,6 +2022,7 @@ function update() {
   const tl = turn ? K.l | sl : 0,
     tr = turn ? K.r | sr : 0,
     tt = live ? K.t | st : 0; // after the race: still turning, no thrust
+  const flying = !P1.land && !P1.dead; // respawning on a pad isn't a landing
   step(P1, tl, tr, tt);
   if (mode == "online") {
     interpolateShip(P2, WRAP, TORUS);
@@ -1906,12 +2039,13 @@ function update() {
         d: P1.dead ? 1 : 0,
         th: tt && !P1.dead ? 1 : 0,
       });
-  } else if (mode == "bot") {
+  } else if (duel()) {
     const [l, r, t] = live ? bot(P2) : [0, 0, 0];
     step(P2, l, r, t);
   } else if (live) tm++;
   if (!live) return;
-  if (mode == "time") {
+  if (mode == "learn") learn(flying);
+  else if (mode == "time") {
     if (P1.n >= circ.length) {
       times.submit(MAPS[map][4].seed, tm);
       endRound(`All ${circ.length} in ${fmt(tm)}`);
@@ -1975,6 +2109,60 @@ function label(t, x, y, sz, col) {
   g.fillStyle = col;
   g.textAlign = "center";
   g.fillText(t, x, y + sz * 0.34);
+}
+// A line of small text in which [A], [Ctrl] or [←] is drawn as that key on a keyboard. Shrinks to fit the room, if given.
+function keyTxt(t, x, y, sz, col, al, room = Infinity) {
+  const cap = sz * 1.36,
+    face = `${Math.round(sz * 0.82)}px system-ui,sans-serif`; // upright, so that a key doesn't read as part of the sentence
+  txt("", 0, 0, sz, col, "left");
+  const text = g.font;
+  const parts = t.split(/\[(.+?)\]/).map((s, i) => {
+    const key = i % 2 == 1;
+    g.font = key ? face : text;
+    const w = g.measureText(s).width;
+    return { s, key, w: key ? Math.max(cap, w + sz * 0.8) : w };
+  });
+  const w = parts.reduce((sum, p) => sum + p.w, 0),
+    k = Math.min(1, room / w);
+  g.save();
+  g.translate(al == "left" ? x : x - (w * k) / 2, y);
+  g.scale(k, 1);
+  g.strokeStyle = col;
+  g.lineWidth = 1.5;
+  g.lineCap = g.lineJoin = "round";
+  let at = 0;
+  for (const p of parts) {
+    g.font = p.key ? face : text;
+    g.textAlign = p.key ? "center" : "left";
+    if (!p.key) g.fillText(p.s, at, 0);
+    else {
+      const cx = at + p.w / 2,
+        cy = -sz * 0.32,
+        turn = { "→": 0, "↓": 1, "←": 2, "↑": 3 }[p.s];
+      g.beginPath();
+      g.roundRect(at + 0.75, cy - cap / 2, p.w - 1.5, cap, sz * 0.26);
+      g.stroke();
+      if (turn == null) g.fillText(p.s, cx, cy + sz * 0.29);
+      else {
+        // Fonts draw arrows in all sorts of ways, so these are lines.
+        const a = sz * 0.36,
+          b = sz * 0.28;
+        g.save();
+        g.translate(cx, cy);
+        g.rotate((turn * Math.PI) / 2);
+        g.beginPath();
+        g.moveTo(-a, 0);
+        g.lineTo(a, 0);
+        g.moveTo(a - b, -b);
+        g.lineTo(a, 0);
+        g.lineTo(a - b, b);
+        g.stroke();
+        g.restore();
+      }
+    }
+    at += p.w;
+  }
+  g.restore();
 }
 // A titled box above the result, with room for this many rows under a heading of the given height. Returns where it is.
 function resultBox(title, rows, heading = 0) {
@@ -2062,6 +2250,140 @@ function drawFame() {
     g.fillText(r ? cname(r.c) + (r.you ? " (You)" : "") : "no record yet", x, y + 39, cw - 28);
   });
 }
+// The tutorial starts with this on a touch screen: the three ways to steer, each with a small picture.
+function steerCards() {
+  const w = Math.min(W - 40, 500);
+  return CTRL_ORDER.map((id, i) => ({ id, x: (W - w) / 2, y: oy() + 138 + i * 136, w, h: 124 }));
+}
+function drawSteer() {
+  txt("How do you want to steer?", W / 2, oy() + 74, 38, "#e4e5ff");
+  txt("Take your pick. You can switch while you practise.", W / 2, oy() + 112, 18, "#8f93c8");
+  for (const { id, x, y, w, h } of steerCards()) {
+    const sel = ctrl === id;
+    g.strokeStyle = sel ? "#7dff9a" : "#556";
+    g.fillStyle = sel ? "rgba(125,255,154,.1)" : "rgba(22,22,40,.6)";
+    g.lineWidth = 2;
+    g.beginPath();
+    g.roundRect(x, y, w, h, 16);
+    g.fill();
+    g.stroke();
+    steerPicture(id, x + 16, y + 22);
+    txt(CTRL_NAMES[id], x + 140, y + 44, 28, sel ? "#7dff9a" : "#cfd2ff", "left");
+    STEERING[id].forEach((s, i) => txt(s, x + 140, y + 74 + i * 24, 18, "#cfd2ff", "left"));
+  }
+}
+// 108 x 80: teal is where you thrust, blue where you turn.
+function steerPicture(id, x, y) {
+  const teal = "79,232,200",
+    blue = "143,163,255",
+    ring = (cx, cy, r, col, fill = 0.25) => {
+      g.strokeStyle = `rgb(${col})`;
+      g.fillStyle = `rgba(${col},${fill})`;
+      g.beginPath();
+      g.arc(cx, cy, r, 0, 6.283);
+      g.fill();
+      g.stroke();
+    },
+    box = (bx, by, w, h, col) => {
+      g.fillStyle = `rgba(${col},.25)`;
+      g.fillRect(bx, by, w, h);
+    },
+    arrow = (cx, cy, d) => {
+      g.fillStyle = "#cfd2ff";
+      g.beginPath();
+      g.moveTo(cx + d * 5, cy);
+      g.lineTo(cx - d * 4, cy - 6);
+      g.lineTo(cx - d * 4, cy + 6);
+      g.fill();
+    };
+  g.save();
+  g.lineWidth = 2;
+  if (id == "multi") {
+    box(x, y, 54, 80, teal);
+    box(x + 56, y, 25, 80, blue);
+    box(x + 83, y, 25, 80, blue);
+    ring(x + 27, y + 54, 16, teal);
+    arrow(x + 68, y + 54, -1);
+    arrow(x + 96, y + 54, 1);
+  } else if (id == "stick") {
+    ring(x + 46, y + 48, 27, blue, 0.12);
+    g.strokeStyle = "#ffdc3c";
+    g.beginPath();
+    g.moveTo(x + 46, y + 48);
+    g.lineTo(x + 80, y + 14);
+    g.stroke();
+    ring(x + 80, y + 14, 8, teal, 0.9);
+  } else {
+    box(x, y + 40, 26, 30, blue);
+    box(x + 38, y + 40, 32, 30, teal);
+    box(x + 82, y + 40, 26, 30, blue);
+    g.strokeStyle = `rgba(${teal},.6)`;
+    g.beginPath();
+    for (const bx of [x + 27, x + 71])
+      for (let i = 0; i < 3; i++) {
+        g.moveTo(bx + i * 4, y + 66);
+        g.lineTo(bx + i * 4 + 3, y + 44);
+      }
+    g.stroke();
+    arrow(x + 13, y + 55, -1);
+    arrow(x + 95, y + 55, 1);
+  }
+  g.restore();
+}
+// The tutorial's current step, in a box beside the minimap, and an arrow by the ship when the goal is out of view.
+function drawLesson() {
+  if (state != "play") return;
+  const { x, y, w, tabs } = lessonLayout(),
+    [title, how] = STEPS[stage](TOUCH ? ctrl : "keys"),
+    // Long enough to read, whatever happens next. It has a line of its own, so it doesn't hide what to do.
+    crashed = note && stage != RACE && tm - noteAt < 420,
+    room = w - 32;
+  g.fillStyle = "rgba(11,11,20,.88)";
+  g.strokeStyle = "#556";
+  g.lineWidth = 2;
+  g.beginPath();
+  g.roundRect(x, y, w, crashed ? 112 : 84, 16);
+  g.fill();
+  g.stroke();
+  const steps = STEPS.length - 1, // the landing and the word on it are one step
+    n = stage < LANDED ? stage + 1 : stage;
+  txt(`${n}/${steps}`, x + w - 16, y + 32, 16, "#8f93c8", "right");
+  txt("", x, 0, 26, stage == LANDED ? "#7dff9a" : "#ffdc3c", "left");
+  g.fillText(title, x + 16, y + 34, room - 40);
+  keyTxt(how, x + 16, y + 64, 18, "#cfd2ff", "left", room);
+  if (crashed) {
+    g.fillStyle = "#ff8a8a";
+    g.fillText(note, x + 16, y + 94, room);
+  }
+  if (stage == RACE) return;
+  if (TOUCH)
+    for (const t of tabs) {
+      const sel = ctrl === t.id;
+      g.fillStyle = sel ? "rgba(20,50,40,.88)" : "rgba(22,22,40,.88)";
+      g.strokeStyle = sel ? "#7dff9a" : "#556";
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.roundRect(t.x, t.y, t.w, t.h, 12);
+      g.fill();
+      g.stroke();
+      txt(CTRL_NAMES[t.id], t.x + t.w / 2, t.y + t.h / 2 + 6, 18, sel ? "#7dff9a" : "#cfd2ff");
+    }
+  const goal = circ.find((c) => !c.t);
+  if (P1.dead || stage == LANDED) return;
+  const gx = sx(goal ? goal.x : pads[1].x),
+    gy = sy(goal ? goal.y : pads[1].py);
+  if (gx > 20 && gx < W - 20 && gy > 20 && gy < H - 20) return;
+  g.save();
+  g.translate(W / 2, H / 2);
+  g.rotate(Math.atan2(gy - H / 2, gx - W / 2));
+  g.fillStyle = "#ffdc3c";
+  g.beginPath();
+  g.moveTo(84, 0);
+  g.lineTo(66, -9);
+  g.lineTo(66, 9);
+  g.fill();
+  g.restore();
+}
 function drawAim() {
   if (!TOUCH || ctrl !== "stick" || overlay || (state != "play" && state != "over") || (state == "over" && postActionsReady())) return;
   const [ax, ay] = aimBase(),
@@ -2107,15 +2429,6 @@ function drawAim() {
   g.fill();
   g.restore();
 }
-function controlHint() {
-  return !TOUCH
-    ? "Ctrl / Space / ↑ thrust · ← → rotate · F2 restart · P/M menu · F fullscreen"
-    : ctrl === "slider"
-      ? "Slide along the buttons · the striped bands turn and thrust at once"
-      : ctrl === "multi"
-        ? "Left half thrusts · right half turns · land gently, upright"
-        : "Touch to aim · outside the ring thrusts · land gently, thumb up";
-}
 function drawOverlay() {
   const b = overlayBox();
   g.save();
@@ -2149,7 +2462,7 @@ function drawOverlay() {
       if (omSel === i) frame(y - 36, 52, exit ? "#ff8a8a" : "#7dff9a");
       txt(s, W / 2, y, 26, col);
     });
-    txt("Tap outside or press P or M to resume", W / 2, b.y + b.h - 22, 14, "#8f93c8");
+    keyTxt("Tap outside or press [P] or [M] to resume", W / 2, b.y + b.h - 22, 14, "#8f93c8");
   } else if (overlay == "controls") {
     txt("Change Controls", W / 2, b.y + 56, 30, "#b9bdff");
     if (TOUCH) {
@@ -2162,7 +2475,7 @@ function drawOverlay() {
       if (omSel === 3) frame(b.y + b.h - 65, 44, "#7dff9a");
       txt("Back", W / 2, b.y + b.h - 34, 22, omSel === 3 ? "#7dff9a" : "#cfd2ff");
     } else {
-      KEYBINDS.forEach((s, i) => txt(s, W / 2, b.y + 122 + i * 31, 17, "#cfd2ff"));
+      KEYBINDS.forEach((s, i) => keyTxt(s, W / 2, b.y + 122 + i * 31, 17, "#cfd2ff", "center", b.w - 32));
       if (omSel === 0) frame(b.y + b.h - 65, 44, "#7dff9a");
       txt("Back", W / 2, b.y + b.h - 34, 22, omSel === 0 ? "#7dff9a" : "#cfd2ff");
     }
@@ -2253,9 +2566,10 @@ function drawMenuScene() {
 function draw() {
   syncLobbyAndSettings();
   lobby.sync();
+  mapAsk.render();
   if (state == "over") syncPostActions();
   if (tg) tgSync();
-  if (TOUCH && ctrl === "slider") padEl.style.visibility = overlay ? "hidden" : "visible";
+  if (TOUCH && ctrl === "slider") syncControlDOM(); // races start and end in many places
   const control =
     TOUCH && ctrl === "multi" && !overlay && (state == "play" || (state == "over" && resolvePostRoundActionPhase(performance.now() - overAt, 3000) == "steering"));
   multiEl.style.display = control ? "grid" : "none";
@@ -2308,12 +2622,12 @@ function draw() {
     return;
   }
   if (state == "settings") {
-    txt("Settings", W / 2, o + 150, 56, "#b9bdff");
-    txt("Country", W / 2, o + 232, 15, "#8f93c8");
-    txt(cname(myC) + " ▾", W / 2, o + 282, 26, "#ffdc3c");
+    txt("Settings", W / 2, o + 130, 56, "#b9bdff");
+    txt("Country", W / 2, o + SETTINGS.country - 46, 15, "#8f93c8");
+    txt(cname(myC) + " ▾", W / 2, o + SETTINGS.country, 26, "#ffdc3c");
+    txt("Controls", W / 2, o + SETTINGS.controls - 18, 15, "#8f93c8");
     if (TOUCH) {
-      txt("Controls", W / 2, o + 342, 15, "#8f93c8");
-      const L = ctrlLayout(o + 360);
+      const L = ctrlLayout(o + SETTINGS.controls);
       CTRLS.forEach((id, i) => {
         const x = L.x + i * L.cw,
           sel = ctrl === id;
@@ -2326,13 +2640,37 @@ function draw() {
         g.stroke();
         txt(CTRL_NAMES[id], x + L.cw / 2, L.y + 31, 18, sel ? "#7dff9a" : "#cfd2ff");
       });
-    } else {
-      txt("Controls", W / 2, o + 342, 15, "#8f93c8");
-      KEYBINDS.forEach((s, i) => txt(s, W / 2, o + 375 + i * 23, 15, "#cfd2ff"));
-    }
-    txt("Show when others are online: " + (lobby.on ? "on" : "off"), W / 2, o + 496, 18, lobby.on ? "#7dff9a" : "#8f93c8");
-    txt("Back", W / 2, o + 548, 26, "#cfd2ff");
-    txt("Touching a wall = crash. Land slowly, upright, on yellow pads.", W / 2, o + 586, 16, "#ffdc3c");
+      STEERING[ctrl].forEach((s, i) => txt(s, W / 2, L.y + L.h + 26 + i * 22, 17, "#cfd2ff"));
+    } else KEYBINDS.forEach((s, i) => keyTxt(s, W / 2, o + SETTINGS.controls + 9 + i * 28, 16, "#cfd2ff", "center", W - 32));
+    // Who's online: a switch, with the whole row to tap.
+    const { row, back, credit } = SETTINGS,
+      on = lobby.on,
+      x = W / 2 - 220;
+    txt("Online", W / 2, o + row - 18, 15, "#8f93c8");
+    g.fillStyle = "rgba(22,22,40,.6)";
+    g.strokeStyle = on ? "#7dff9a" : "#556";
+    g.lineWidth = on ? 2.5 : 1.5;
+    g.beginPath();
+    g.roundRect(x, o + row, 440, 52, 12);
+    g.fill();
+    g.stroke();
+    txt("See others, and let them see me", x + 18, o + row + 32, 19, "#cfd2ff", "left");
+    g.fillStyle = on ? "#7dff9a" : "#3a3a55";
+    g.beginPath();
+    g.roundRect(x + 368, o + row + 12, 54, 28, 14);
+    g.fill();
+    g.fillStyle = on ? "#0b0b14" : "#cfd2ff";
+    g.beginPath();
+    g.arc(x + (on ? 408 : 382), o + row + 26, 10, 0, 6.283);
+    g.fill();
+    txt("Back", W / 2, o + back, 26, "#cfd2ff");
+    // Their licence asks for this credit. A tap opens it.
+    txt("Nordstadt: map data © OpenStreetMap contributors", W / 2, o + credit, 14, "#8f93c8");
+    fsIcon();
+    return;
+  }
+  if (state == "steer") {
+    drawSteer();
     fsIcon();
     return;
   }
@@ -2341,23 +2679,24 @@ function draw() {
     fsIcon();
     return;
   }
-  if (state == "menu") {
+  if (state == "menu" || state == "welcome") {
     menuSceneInit();
     drawMenuScene();
-    txt("Space Ace", W / 2, o + 150, 64, "#e4e5ff");
-    txt("fly the caves · catch the circles", W / 2, o + 198, 17, "#8f93c8");
+    const lines = menuLines(),
+      welcome = state == "welcome";
+    txt(welcome ? "New here?" : "Space Ace", W / 2, o + 150, 64, "#e4e5ff");
+    txt(welcome ? "learn to fly in a minute or two" : "fly the caves · catch the circles", W / 2, o + 198, 17, "#8f93c8");
     if (!TOUCH) {
-      g.strokeStyle = MENU[msel][1];
+      const { col, top, h } = lines[msel];
+      g.strokeStyle = col;
       g.globalAlpha = 0.7;
       g.lineWidth = 2;
       g.beginPath();
-      g.roundRect(W / 2 - 240, o + MENU_Y + msel * MENU_ROW - 34, 480, 50, 12);
+      g.roundRect(W / 2 - 240, o + top + 2, 480, h - 4, 12);
       g.stroke();
       g.globalAlpha = 1;
     }
-    MENU.forEach(([s, col], i) => txt(s, W / 2, o + MENU_Y + i * MENU_ROW, 26, col));
-    txt(controlHint(), W / 2, o + 552, 16, "#8f93c8");
-    txt("Touching a wall = crash. Land slowly, upright, on yellow pads.", W / 2, o + 576, 16, "#ffdc3c");
+    for (const { s, col, y } of lines) txt(s, W / 2, o + y, 26, col);
     fsIcon();
     return;
   }
@@ -2391,7 +2730,7 @@ function draw() {
       g.lineJoin = "miter";
       g.miterLimit = 4;
       g.stroke(WE);
-      drawPads(g, 1.25);
+      drawPads(g, DIM ? 2 : 1.25);
       if (off) g.restore();
     }
   if (TILE) drawTiles();
@@ -2445,7 +2784,7 @@ function draw() {
     }
   }
   g.globalAlpha = 1;
-  if (mode != "time") shipDraw(P2);
+  if (duel()) shipDraw(P2);
   shipDraw(P1);
   const mx = W - MW - 8,
     my = 8,
@@ -2478,16 +2817,17 @@ function draw() {
   for (const c of circ)
     if (!c.t) {
       g.beginPath();
-      g.arc(left + c.x * k, top + c.y * k, c.worth ? 3 : 1.8, 0, 6.283);
+      g.arc(left + c.x * k, top + c.y * k, c.worth ? 3 : DIM ? 2.8 : 1.8, 0, 6.283);
       g.fill();
     }
-  if (mode != "time") {
+  if (duel()) {
     g.fillStyle = P2.col;
     g.fillRect(left + P2.x * k - 2, top + P2.y * k - 2, 4, 4);
   }
   g.fillStyle = P1.col;
   g.fillRect(left + P1.x * k - 2.5, top + P1.y * k - 2.5, 5, 5);
-  if (mode == "time") {
+  if (mode == "learn" && (stage != RACE || cd > 0)) drawLesson();
+  else if (mode == "time") {
     const me = cname(myC);
     txt(`${me} ○ ${P1.n}/${circ.length}`, 12, 30, 24, P1.col, "left");
     txt(`⏱ ${fmt(tm)}`, 12, 60, 24, "#ffdc3c", "left");
@@ -2495,27 +2835,27 @@ function draw() {
     const top = times.data?.top[0];
     if (top && state != "over") txt(`highscore ${fmt(top.f)} · ${cname(top.c)}`, 12, 108, 16, "#8f93c8", "left");
   } else {
-    const foe = mode == "bot" ? "BW" : oppC;
+    const foe = mode != "online" ? "BW" : oppC;
     const same = !!foe && foe === myC;
     const me = cname(myC) + (same ? " (You)" : "");
     const them = foe
-      ? mode == "bot"
+      ? mode != "online"
         ? "Botswana" + (same ? " (Bot)" : "")
         : cname(foe) + (same ? " (Friend)" : "")
       : oppN || "Friend";
     txt(`${me} ○ ${P1.n}/${need}`, 12, 30, 24, P1.col, "left");
     txt(`${them} ○ ${P2.n}/${need}`, 12, 60, 24, P2.col, "left");
-    txt(`wins ${wins[0]}–${wins[1]} · ${NAMES[map]}`, 12, 86, 16, "#8f93c8", "left");
+    if (mode != "learn") txt(`wins ${wins[0]}–${wins[1]} · ${NAMES[map]}`, 12, 86, 16, "#8f93c8", "left");
   }
   if (state == "over") {
     // In every mode, the result comes first, the table 1.5 s later, and the buttons 1.5 s after that.
-    if (!overlay && performance.now() - overAt >= 1500) mode == "time" ? drawHighscores() : drawRecord();
+    if (!overlay && performance.now() - overAt >= 1500 && mode != "learn") mode == "time" ? drawHighscores() : drawRecord();
     txt(msg, W / 2, H / 2 - 14, mode == "time" ? 44 : 56, "#7dff9a");
     if (msg2) txt(msg2, W / 2, H / 2 + 24, 22, "#ffdc3c");
   } else if (P1.dead) txt("Crashed!", W / 2, H / 2 + 90, 44, "#ff8a8a");
   if (cd > 0) {
     txt(Math.ceil(cd / 60), W / 2, H / 2 - 40, 96, "#ffdc3c");
-    txt(NAMES[map], W / 2, H / 2 - 150, 30, "#cfd2ff");
+    if (mode != "learn") txt(NAMES[map], W / 2, H / 2 - 150, 30, "#cfd2ff");
   }
   drawAim();
   menuIcon();
@@ -2538,6 +2878,12 @@ const send = (o) => mp?.send(o),
     if (tg && tg.initData && !rival) send({ t: "tg", d: tg.initData });
   }, // Telegram's signed launch data, so the bot can message you
   baseTitle = document.title;
+// The left corner in flight, y below the top: under the score and beside the minimap.
+function cornerPlace(y) {
+  const r = cv.getBoundingClientRect(),
+    sc = r.width / W;
+  return { left: r.left + 10 * sc, top: r.top + y * sc, width: Math.min(r.width - (MW + 26) * sc, 360) };
+}
 // The line that shows up when someone else has the game open, with a button to challenge them.
 const onlineEl = document.getElementById("online"),
   lobby = createLobby(onlineEl, {
@@ -2545,8 +2891,8 @@ const onlineEl = document.getElementById("online"),
     cname,
     url: () => lobbyUrl(location.origin, myPid, MAPS),
     me: () => ({ c: myC, n: tgName }),
-    // Only while you're free to race: in the menu, or flying alone.
-    free: () => !mp && !picking() && ["menu", "fame", "settings", "play", "over"].includes(state),
+    // Only while you're free to race: in the menu, or flying alone, but not while you're still learning to.
+    free: () => !mp && !picking() && !(mode == "learn" && (state == "play" || state == "over")) && ["menu", "fame", "settings", "play", "over"].includes(state),
     busy: () => state == "play",
     // At the top of the menu. In flight it's tucked into the corner under the score, beside the minimap.
     place() {
@@ -2556,9 +2902,18 @@ const onlineEl = document.getElementById("online"),
       if (inMenu && r.height < 560) return { left: r.left + 10 * sc, top: r.top + 10 * sc, width: 250 }; // a phone on its side: beside the title
       if (inMenu)
         return { mid: true, left: r.left + r.width / 2, top: r.top + 12 * sc, width: Math.min(r.width - 16, 420) };
-      return { left: r.left + 10 * sc, top: r.top + (mode == "time" ? 122 : 100) * sc, width: Math.min(r.width - (MW + 26) * sc, 360) };
+      return cornerPlace(mode == "time" ? 122 : 100);
     },
     onMatch: (code, who) => startMP(code, false, who),
+  });
+// During an online race: one of you would like another map. It sits where the lobby's line does in flight.
+const mapAskEl = document.getElementById("map-ask"),
+  mapAsk = createMapAsk(mapAskEl, {
+    names: NAMES,
+    send,
+    who: () => oppN || (oppC ? cname(oppC) : "Your friend"),
+    current: () => NAMES[map],
+    place: () => cornerPlace(100),
   });
 // Your opponent when the lobby matched you, instead of a friend with an invite link. If they aren't in the room
 // within a few seconds, or drop out and stay away, you go back to the menu.
@@ -2578,6 +2933,7 @@ function leave() {
   clearTimeout(rivalTimer);
   rival = null;
   joinAlerts?.clear();
+  mapAsk.clear();
   mp?.leave();
   mp = null;
   oppC = null;
@@ -2645,6 +3001,7 @@ function startMP(code, host, who = null, at = null) {
     onMessage: net,
     onClose(reason) {
       joinAlerts?.clear();
+      mapAsk.clear();
       document.title = baseTitle;
       state = "lobby";
       overlay = null;
@@ -2670,6 +3027,7 @@ function net(m) {
     if (m.friendJoined && state === "lobby") joinAlerts?.joined(room);
     if (m.n < 2 || m.me) joinAlerts?.clear();
     if (m.n < 2) {
+      mapAsk.clear();
       oppC = null;
       oppN = "";
       if (rival) awaitRival();
@@ -2682,15 +3040,24 @@ function net(m) {
         clearInputs();
       }
     }
+  } else if (m.t == "mapask") {
+    if (MAPS[m.i]) mapAsk.asked(m.i, m.p === mp.slot);
+  } else if (m.t == "mapno") {
+    mapAsk.declined();
+  } else if (m.t == "mapoff") {
+    mapAsk.clear();
   } else if (m.t == "result") {
+    mapAsk.clear();
     wins = m.wins;
     const won = m.winner === mp.slot;
     record.add(MAPS[map][4].seed, "humans", won);
     endRound(won ? "You Win!" : "You Lose", won && m.resigned ? RESIGNED : "");
   } else if (m.t == "withdrawn") {
+    mapAsk.clear();
     endRound(CALLED_OFF, m.p === mp.slot ? "You withdrew" : "Your opponent withdrew");
   } else if (m.t == "go") {
     joinAlerts?.clear();
+    mapAsk.clear();
     pick = null;
     wins = m.wins;
     document.title = baseTitle;

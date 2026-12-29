@@ -46,7 +46,11 @@ try {
   await ann.keyboard.press("Enter");
   await panel(ann).waitFor({ state: "hidden" });
   assert.equal(await country(ann), "FR");
-  assert.equal(await state(ann), "menu", "the Enter that picks a country doesn't start a race");
+  assert.equal(await state(ann), "welcome", "a new player is offered the tutorial, and the same Enter doesn't start it");
+  await ann.keyboard.press("ArrowDown");
+  await ann.keyboard.press("Enter");
+  assert.equal(await state(ann), "menu", "it can be skipped");
+  await ann.keyboard.press("ArrowDown");
   await ann.keyboard.press("Enter");
   assert.equal(await state(ann), "play");
   // Only once.
@@ -65,9 +69,12 @@ try {
   await bob.getByRole("option", { name: "Austria" }).tap();
   await panel(bob).waitFor({ state: "hidden" });
   assert.equal(await country(bob), "AT");
+  assert.equal(await state(bob), "welcome");
+  await bob.keyboard.press("Escape");
   assert.equal(await state(bob), "menu");
   await ann.locator("#online").filter({ hasText: "Austria" }).waitFor();
   // Multi-touch is the default, also for someone from before who never picked their controls.
+  await bob.keyboard.press("ArrowDown"); // past the tutorial, to a race against the bot
   await bob.keyboard.press("Enter");
   await bob.locator("#mthrust").waitFor();
 
