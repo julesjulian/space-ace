@@ -39,7 +39,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
   const names = new Set();
   const seeds = new Set();
   const allowedOptions = new Set([
-    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "dim", "forms", "padgap", "climb",
+    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "dim", "forms", "padgap", "climb", "half",
   ]);
 
   for (const { name, map, file } of maps) {
@@ -70,7 +70,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
     for (const key of Object.keys(options)) {
       assert.ok(allowedOptions.has(key), `${file}: unknown option "${key}"`);
     }
-    for (const key of ["wrap", "torus", "air", "fineGrid", "extendPads", "tile", "mirror", "duo", "wide", "inv", "dim"]) {
+    for (const key of ["wrap", "torus", "air", "fineGrid", "extendPads", "tile", "mirror", "duo", "wide", "inv", "dim", "half"]) {
       if (key in options) {
         assert.ok([true, false, 0, 1].includes(options[key]), `${file}: ${key} should be a flag`);
       }
@@ -166,6 +166,7 @@ test("42 is written in 83 circles, so it takes 42 to win", () => {
   const { circ } = map[4];
   assert.equal(circ.length, 83);
   assert.equal(Math.floor(circ.length / 2) + 1, 42);
+  assert.ok(map[4].half, "a time trial ends there too");
   // A ship is about 20 long, so no two circles are caught at once.
   circ.forEach(([x, y], i) => {
     for (const [X, Y] of circ.slice(i + 1)) assert.ok(Math.hypot(X - x, Y - y) > 30, `${x},${y} and ${X},${Y} are too close`);
