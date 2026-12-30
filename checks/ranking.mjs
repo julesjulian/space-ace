@@ -105,7 +105,7 @@ try {
     await shot(page, name.replace("fame", "menu"));
   }
   assert.deepEqual(errors, []);
-  console.log("Highscores: submitting, order, own place, privacy, restart and the Hall of Fame passed.");
+  console.log("High scores: submitting, order, own place, privacy, restart and the Hall of Fame passed.");
 } finally {
   await browser.close();
 }

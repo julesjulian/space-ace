@@ -3,7 +3,7 @@
 // The totals came first, and races from then can't be assigned to a map. They're still counted, but not shown. The maps
 // have an entry of their own, because a tab still running the older version rewrites the totals' one.
 const TOTALS = "sa_record",
-  PER_MAP = "sa_record_maps"; // under each map's seed, like the highscores
+  PER_MAP = "sa_record_maps"; // under each map's seed, like the high scores
 const count = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
 const pair = (p) => [count(p?.[0]), count(p?.[1])];
 const both = (r) => ({ bot: pair(r?.bot), humans: pair(r?.humans) }); // each [won, lost]

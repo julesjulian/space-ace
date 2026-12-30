@@ -26,13 +26,17 @@ The default is **Multi-touch**: the left half of the screen thrusts, the right h
 
 ## Training wheels
 
-A new player starts with training wheels on, the largest ones, from the tutorial on. Skipping the tutorial skips them too, until the player opens it after all. Someone who arrives by a link, and so isn't offered the tutorial, has them on. Whoever played before keeps the real game. **Settings** and **Training Wheels** in the in-game menu have four settings: Off, Small, Medium and Large. Each step up weakens gravity and thrust together, makes the circles bigger and slows the bot down. The ship gets little wheels at its wing tips, and the results don't count for highscores or wins and losses. The numbers are in `public/wheels.js`. On Hadrons the ship flies as usual, since its magnets have to match its push.
+A new player starts with training wheels on, the largest ones, from the tutorial on. Skipping the tutorial skips them too, until the player opens it after all. Someone who arrives by a link, and so isn't offered the tutorial, has them on. Whoever played before keeps the real game. **Settings** and **Training Wheels** in the in-game menu have four settings: Off, Small, Medium and Large. Each step up weakens gravity and thrust together, makes the circles bigger and slows the bot down. The ship gets little wheels at its wing tips, and the results don't count for high scores or wins and losses. The numbers are in `public/wheels.js`. On Hadrons the ship flies as usual, since its magnets have to match its push.
 
 The game suggests a step up after eight crashes in a row without a circle, or after two rough losses in a row, and a step down after two wins in a row. Someone who skipped the tutorial is offered the largest ones right away. It only ever asks. After a no, it doesn't bring up larger wheels again until the page reloads.
 
 Against a person, both ships fly as gently as the larger of the two settings says, and each player has their own size of circles. The Room tells both at the start, so a change during a race is for the next one. Such a race counts for neither player's statistics.
 
 The browser remembers the setting as `sa_wheels`. `?wheels=2` in a link tries one out without keeping it.
+
+## The in-game menu
+
+During a race and after it, the square button at the right below the minimap opens the menu, on phones and computers. So does a tap on the minimap itself. The square at the left switches fullscreen, where the browser allows it. On other screens that button is in the bottom right corner. `P` and `M` work too, and so does the browser's Back, which is the Back gesture on Android. Back again closes the menu, and on other screens it leads one step back towards the main menu, where it leaves the page as usual. Inside Telegram, Telegram's own back button does all this, so there's only the fullscreen button below the minimap and tapping the minimap does nothing.
 
 ## Racing whoever is around
 
@@ -56,15 +60,15 @@ Someone who hasn't picked a country yet is asked first, then the race starts. Re
 
 Against a person, **Change Map** in the in-game menu asks the other player first. A line under their score says which map you'd like, and the race goes on until they answer. If they accept, you both start on the new map and the race you left counts for nobody. If they decline, you're told that they'd like to finish the race on this map. You can take the question back, and it expires after 30 seconds. Once a race is over, either player can pick the next map without asking.
 
-## Highscores
+## High scores
 
-Every time trial you finish goes into the highscores, so one player can hold all five places, and the map's five best times appear above your result a moment after you finish. While you fly, the map's highscore is shown under the score as the time to beat, if it has one. Everyone sees only the country and the time. There are no accounts: each browser has a random ID, which marks your own runs for you and is never shown to anyone else.
+Every time trial you finish goes into the high scores, so one player can hold all five places, and the map's five best times appear above your result a moment after you finish. While you fly, the map's high score is shown under the score as the time to beat, if it has one. Everyone sees only the country and the time. There are no accounts: each browser has a random ID, which marks your own runs for you and is never shown to anyone else.
 
 **Hall of Fame** in the main menu lists every map with its current record and the country that holds it. Yours are green.
 
 Times come from the player's device, so they can be faked. The Worker refuses anything under 6 seconds and more than 10 submissions a minute from one address. To remove a fake, open [Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/) in the Cloudflare dashboard for the `Ranking` object named `global` and delete its row from `runs` (`map` is the map's seed, `frames` is the time in 1/60 s).
 
-If you change a map's layout, give it a new unique seed, in its file and in `MAPS` in `src/worker.js`. Its highscores and each player's wins and losses on it then start afresh, and tabs still showing the old layout have to reload before they can race online. The old times stay in `runs` under the old seed, where nobody sees them.
+If you change a map's layout, give it a new unique seed, in its file and in `MAPS` in `src/worker.js`. Its high scores and each player's wins and losses on it then start afresh, and tabs still showing the old layout have to reload before they can race online. The old times stay in `runs` under the old seed, where nobody sees them.
 
 ## Wins and losses
 
@@ -113,13 +117,14 @@ For the gameplay checks, install Chromium once after `npm ci`, then run the brow
 
 The suite loads the local game files, advances the simulation without waiting for real time, and checks that the bot can finish every map against an idle player.
 
-With `npm run dev` running, use `npm run test:online` in another terminal to exercise joining, scoring, rematching, disconnecting, challenges between strangers, the highscores, and browser notifications with isolated Chromium profiles. The tests mock notification permission and display. Set `WRANGLER_PORT` if you use a port other than 8787.
+With `npm run dev` running, use `npm run test:online` in another terminal to exercise joining, scoring, rematching, disconnecting, challenges between strangers, the high scores, and browser notifications with isolated Chromium profiles. The tests mock notification permission and display. Set `WRANGLER_PORT` if you use a port other than 8787.
 
 ## How it works
 
 - `public/index.html` registers the maps in order. `public/game.js` handles input, rendering, and the game loop.
+- `public/back.js` keeps spare history entries so that the browser's Back stays inside the game.
 - `public/country.js` is the list new players pick their country from.
-- `public/tutorial.js` holds the tutorial's cave and the text of its steps. The cave isn't in the list of maps, so it has no highscores and never comes up in a race.
+- `public/tutorial.js` holds the tutorial's cave and the text of its steps. The cave isn't in the list of maps, so it has no high scores and never comes up in a race.
 - `public/physics.js` simulates flight, gravity, collisions, and respawns. `public/navigation.js` places circles and plans the bot's route. `public/ring-pilot.js` is the bot for accelerator maps (`rings` in the map's options).
 - `public/multiplayer.js` manages the WebSocket protocol, round IDs, and opponent movement between updates.
 - `public/maps/` holds one file per map. To add a map, give it a unique seed, append its script tag to `index.html`, and append its seed and circle count to `MAPS` in `src/worker.js`. Generated layouts use 13 circles. A map that changes every round has a `vary` option, which builds it from a layout number (see `knossos.js`); online, the room picks the number so that both players fly the same one. Run the unit and browser checks after a change.

@@ -58,7 +58,7 @@ The drawing has to come out the same on every device, or online players would fl
 
 | Option | Effect | Example |
 | --- | --- | --- |
-| `seed` | Required and unique. Fixes the rough edges, random pads and generated circles, and identifies the map in highscores and win counts | all |
+| `seed` | Required and unique. Fixes the rough edges, random pads and generated circles, and identifies the map in high scores and win counts | all |
 | `circ` | Circle positions, `[[x, y], …]`. An odd number, at least 3. Without it, 13 are placed at random | `fjords.js` |
 | `alone` | Other circle positions for a time trial, any number of them. Against an opponent, `circ` counts | `42.js` |
 | `pads` | How many landing pads to aim for, 4 by default | `breath.js` |
@@ -107,8 +107,8 @@ The colours depend on where the player is, in flight and on the minimap: the kin
 `vary(layout)` gets a whole number and returns the complete five-entry map. Every new round, restarts included, gets a new number. Online, the Room picks it and sends it to both players.
 
 - The same number must always give the same map. Use it to seed your generator, and base the layout on whole numbers, since browsers can round functions like `Math.sin()` differently.
-- Keep the seed and the number of circles the same in every layout. The whole map shares one list of highscores.
-- Every circle must be reachable in every layout, and all layouts should take about as much flying, or a lucky one wins the highscore. `knossos.js` works out the effort for each maze and rejects those that are off.
+- Keep the seed and the number of circles the same in every layout. The whole map shares one list of high scores.
+- Every circle must be reachable in every layout, and all layouts should take about as much flying, or a lucky one wins the high score. `knossos.js` works out the effort for each maze and rejects those that are off.
 - `addMap` still needs one fixed version, such as `vary(314159)`, for code that only looks at the list of maps.
 - Test many layouts, as the Knossos test in `test/maps.test.mjs` does. `npm run test:game` also lets the bot fly eight of them.
 
@@ -128,4 +128,4 @@ If the usual bot can't handle a map's physics, the map needs its own, as `ring-p
 
 ## Changing a map that's live
 
-Moving walls or circles, or changing the physics, makes the old highscores unfair. Give the map a new unique seed, in its file and in `MAPS`. Its highscores and win counts then start from zero, so ask the owner first. A change of colour or of the pattern beyond the edge doesn't need one.
+Moving walls or circles, or changing the physics, makes the old high scores unfair. Give the map a new unique seed, in its file and in `MAPS`. Its high scores and win counts then start from zero, so ask the owner first. A change of colour or of the pattern beyond the edge doesn't need one.

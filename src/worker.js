@@ -464,7 +464,7 @@ export class Lobby extends DurableObject {
   webSocketError(ws) { this.webSocketClose(ws, 1011); }
 }
 
-// The time trial highscores: one object with every finished run on each map, under the map's seed. As in an arcade,
+// The time trial high scores: one object with every finished run on each map, under the map's seed. As in an arcade,
 // one player can hold all five places.
 // There are no accounts. A player is the random id their browser made up, which marks their own runs for them; it
 // never leaves this object, because it is also what reclaims a seat in a Room. Others see only country and time.

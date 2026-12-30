@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
-// Clicks through the in-game menu, during a race and after it, with a mouse and with a finger. Then opens links that go
-// straight to a race.
+// Clicks through the in-game menu, during a race and after it, with a mouse and with a finger. Opens it with its button and
+// with the browser's Back. Then opens links that go straight to a race.
 const browser = await chromium.launch();
 async function run(touch) {
   const context = await browser.newContext(
@@ -80,6 +80,72 @@ async function run(touch) {
     await start(over);
     await press("Exit to Main Menu");
     assert.equal(await state(), "menu", `Exit ignored a click (${when})`);
+  }
+  // The square below the minimap, and the minimap itself, open the menu with one tap, with each kind of touch controls, also right after a race.
+  const menuOpen = async () => new Map(await texts()).has("Exit to Main Menu");
+  const button = async (down = 185) => {
+    const at = await page.evaluate((down) => {
+      const r = document.querySelector("canvas").getBoundingClientRect(),
+        px = r.width / game.W; // the page's pixels for one of the game's
+      return [r.right - 30 * px, r.top + down * px];
+    }, down);
+    if (touch) await page.touchscreen.tap(...at);
+    else await page.mouse.click(...at);
+  };
+  await page.evaluate(async () => {
+    window.game = await import("/game.js");
+  });
+  for (const ctrl of touch ? ["Multi-touch", "Aim stick", "Slider"] : [""]) {
+    await start(false);
+    if (ctrl) {
+      await press("Change Controls");
+      const label = [...new Map(await texts()).keys()].find((s) => String(s).endsWith(ctrl));
+      await press(label);
+    }
+    if (await menuOpen()) await page.keyboard.press("p");
+    assert(!(await menuOpen()));
+    await button();
+    assert(await menuOpen(), `the menu button ignored a press (${ctrl || "mouse"})`);
+    await page.keyboard.press("p");
+    await button(80);
+    assert(await menuOpen(), `the minimap ignored a press (${ctrl || "mouse"})`);
+    await page.keyboard.press("p");
+    await start(true);
+    await page.keyboard.press("p");
+    await page.evaluate(() => (window.skipped -= 3500)); // back to the first moments after the race
+    await button();
+    assert(await menuOpen(), `the menu button ignored a press after a race (${ctrl || "mouse"})`);
+  }
+  // The other square switches fullscreen on and off, and doesn't open the menu.
+  for (const on of [true, false]) {
+    await start(false);
+    await page.keyboard.press("p");
+    const at = await page.evaluate(() => {
+      const r = document.querySelector("canvas").getBoundingClientRect(),
+        px = r.width / game.W;
+      return [r.right - 135 * px, r.top + 185 * px];
+    });
+    if (touch) await page.touchscreen.tap(...at);
+    else await page.mouse.click(...at);
+    await page.waitForFunction((on) => !!document.fullscreenElement === on, on);
+    assert(!(await menuOpen()), "the fullscreen button opened the menu");
+  }
+  // Back opens the menu and closes it, and the race goes on. In the main menu, it leaves the page.
+  const back = async (open, why) => {
+    await page.goBack();
+    assert.equal(await state(), "play", why);
+    assert.equal(await menuOpen(), open, why);
+  };
+  for (let i = 0; i < 2; i++) {
+    await start(false);
+    await page.keyboard.press("p");
+    await back(true, "Back opens the menu");
+    await back(false, "Back again closes it");
+    await page.keyboard.press("ArrowUp"); // the next key or touch gets Back ready again
+    await back(true, "Back opens the menu once more");
+    await press("Exit to Main Menu");
+    await texts(); // a frame, in which the game drops its spare entries
+    await page.waitForFunction(() => !history.state?.spare);
   }
   // What a link opens, and which map: its name is on the screen during the countdown.
   const open = async (query) => {
