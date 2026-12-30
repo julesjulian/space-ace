@@ -428,7 +428,6 @@ let msel = 0,
   DIM,
   pads = [],
   need = 7,
-  all = 13, // how many circles end a time trial
   circ,
   bot,
   P1,
@@ -1474,7 +1473,8 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
       ),
     D = (x, y) => seeds.push([x, y]);
   m[3](P, C, K, S, Z, R, Q, O, D);
-  const fx = m[4] || {};
+  const fx = { ...m[4] };
+  if (mode == "time" && fx.alone) fx.circ = fx.alone;
   TORUS = !!fx.torus;
   WRAP = !!fx.wrap || TORUS;
   GD = fx.inv ? -1 : 1;
@@ -1625,7 +1625,6 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
   ({ circ, bot } = createNavigation(FORMS ? botPhysics(q, fx) : physics, fx, p0, r));
   need = Math.floor(circ.length / 2) + 1;
-  all = fx.half ? need : circ.length;
   if (FORMS) {
     for (const c of circ) c.side = sideOf(FORMS, { ...c, a: 0 });
     setWorld(sideOf(FORMS, P1));
@@ -2078,9 +2077,9 @@ function update() {
   if (!live) return;
   if (mode == "learn") learn(flying);
   else if (mode == "time") {
-    if (P1.n >= all) {
+    if (P1.n >= circ.length) {
       times.submit(MAPS[map][4].seed, tm);
-      endRound(`${all < circ.length ? "" : "All "}${all} in ${fmt(tm)}`);
+      endRound(`All ${circ.length} in ${fmt(tm)}`);
     }
   } else if (mode == "bot" && (P1.n >= need || P2.n >= need)) {
     if (P1.n > P2.n) {
@@ -2851,7 +2850,7 @@ function draw() {
   if (mode == "learn" && (stage != RACE || cd > 0)) drawLesson();
   else if (mode == "time") {
     const me = cname(myC);
-    txt(`${me} ○ ${P1.n}/${all}`, 12, 30, 24, P1.col, "left");
+    txt(`${me} ○ ${P1.n}/${circ.length}`, 12, 30, 24, P1.col, "left");
     txt(`⏱ ${fmt(tm)}`, 12, 60, 24, "#ffdc3c", "left");
     txt(NAMES[map], 12, 86, 16, "#8f93c8", "left");
     const top = times.data?.top[0];

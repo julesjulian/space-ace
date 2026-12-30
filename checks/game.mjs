@@ -231,7 +231,7 @@ try {
   assert.deepEqual(mazes.stalled, []);
   assert.equal(new Set(mazes.seen).size, mazes.seen.length);
   console.log(`Bot finished ${mazes.seen.length} different mazes.`);
-  // A time trial takes every circle, but only more than half on a map with the half option.
+  // A time trial takes every circle, and on a map with the alone option, those are other circles than in a race.
   const solo = await browser.newPage();
   solo.on("pageerror", (e) => errors.push(e.message));
   await solo.route("**/*", (route) => {
@@ -244,7 +244,7 @@ try {
     localStorage.setItem("sa_tutorial", "done");
     window.requestAnimationFrame = () => {};
   });
-  for (const [name, takes] of [["42", 42], ["seven-seas", 9]]) {
+  for (const [name, circles] of [["42", 42], ["seven-seas", 9]]) {
     await solo.goto(`http://localhost/index.html?mode=time&map=${name}`);
     const caught = await solo.evaluate(async () => {
       const game = await import("/game.js");
@@ -253,11 +253,11 @@ try {
         Object.assign(game.P1, { x: c.x, y: c.y, vx: 0, vy: 0, land: 0 });
         game.update();
       }
-      return [game.mode, game.state, game.P1.n];
+      return [game.mode, game.state, game.P1.n, game.circ.length];
     });
-    assert.deepEqual(caught, ["time", "over", takes], name);
+    assert.deepEqual(caught, ["time", "over", circles, circles], name);
   }
-  console.log("A time trial ends after every circle, and on 42 after 42.");
+  console.log("A time trial takes every circle, which on 42 are 42.");
   assert.ok(races.length > 0);
   for (const race of races) {
     assert.equal(race.circles, race.expected, race.name);
