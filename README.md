@@ -24,6 +24,16 @@ The browser remembers this as `sa_tutorial`, which is `new` or `done`.
 
 The default is **Multi-touch**: the left half of the screen thrusts, the right half turns. **Aim stick** and **Slider** are under **Settings**, which explains the one you've chosen, and under **Change Controls** in the in-game menu. Whoever picked one keeps it.
 
+## Training wheels
+
+For whoever finds the game too hard, **Training Wheels** in the in-game menu has four settings: Off, Small, Medium and Large. Each step up weakens gravity and thrust together, makes the circles bigger and slows the bot down. The ship gets little wheels at its wing tips, and the results don't count for highscores or wins and losses. The numbers are in `public/wheels.js`. On Hadrons the ship flies as usual, since its magnets have to match its push.
+
+The game suggests a step up after eight crashes in a row without a circle, or after two rough losses in a row, and a step down after two wins in a row. It only ever asks. After a no, it doesn't bring up larger wheels again until the page reloads.
+
+Against a person, both ships fly as gently as the larger of the two settings says, and each player has their own size of circles. The Room tells both at the start, so a change during a race is for the next one. Such a race counts for neither player's statistics.
+
+The browser remembers the setting as `sa_wheels`. `?wheels=2` in a link tries one out without keeping it.
+
 ## Racing whoever is around
 
 When someone else has the game open too, a line at the top names their country with a **Race** button. They get **Accept**, and the race starts for both. Challenges expire after 30 seconds. When nobody else is around, nothing shows.
@@ -116,6 +126,7 @@ With `npm run dev` running, use `npm run test:online` in another terminal to exe
 - `src/worker.js` runs one Durable Object per invite code. It checks the ordered map seeds before admitting a player, relays ship positions, awards circles, and tracks wins for the current pair. Each round has its own ID so delayed messages cannot affect the next race.
 - `public/forms.js` works out which side of the Penrose map a ship is on. That decides the colours and, against an opponent, which circles count.
 - `public/map-ask.js` shows the question about a new map during an online race. The Room decides whether an answer still counts.
+- `public/wheels.js` holds the training wheels' settings and decides when to suggest a step up or down.
 - One `Lobby` Durable Object, also in `src/worker.js`, knows who is free to race and passes challenges between them. An accepted challenge sends both players to a `Room` with a new code. It never shares player IDs, since those reclaim seats in a room. It keeps everything on the sockets and uses no timers, so it can hibernate and stay within the free plan. `public/lobby.js` is the page's side of it.
 - One `Ranking` Durable Object keeps the time trial times in its own SQLite table, so there is no separate database to set up. `public/times.js` is the page's side of it.
 - Telegram notifications use the same Durable Object binding with a separate object per verified Telegram user to enforce the one-minute cooldown across rooms.

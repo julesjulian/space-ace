@@ -34,9 +34,9 @@ function socketUrl(path, origin, params, maps) {
   url.search = new URLSearchParams({ ...params, catalog });
   return url;
 }
-// map: the position of the map picked for the first race, if any.
-export const roomUrl = (origin, code, pid, maps, map = null) =>
-  socketUrl("/ws", origin, { room: code, pid, ...(map != null && { map }) }, maps);
+// map: the position of the map picked for the first race, if any. wheels: your training wheels, 0 to 3.
+export const roomUrl = (origin, code, pid, maps, map = null, wheels = 0) =>
+  socketUrl("/ws", origin, { room: code, pid, wheels, ...(map != null && { map }) }, maps);
 export const lobbyUrl = (origin, pid, maps) => socketUrl("/lobby", origin, { pid }, maps);
 
 // A map's name in an invite link: "L'Hexagone" is lhexagone, "Seven Seas" is seven-seas.

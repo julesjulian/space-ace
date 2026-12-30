@@ -1,7 +1,8 @@
 import { createCountryPicker } from "./country.js";
 import { createJoinAlerts } from "./join-alerts.js";
-import { createLobby } from "./lobby.js";
+import { createLine, createLobby } from "./lobby.js";
 import { createMapAsk } from "./map-ask.js";
+import { WHEELS, createCoach, wheelsLine } from "./wheels.js";
 import { createNavigation } from "./navigation.js";
 import { inCrossing, sideOf } from "./forms.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
@@ -362,26 +363,23 @@ function firstCountry(c) {
 }
 const CTRLS = ["stick", "slider", "multi"],
   CTRL_NAMES = { stick: "Aim stick", slider: "Slider", multi: "Multi-touch" };
-// Training wheels: 0 is the real game, and each step up makes the ship gentler, the circles bigger and the bot slower.
-// bot is how fast its clock runs: it flies the real game, in slow motion, so it gets as far as ever on every map.
-// Results with them on don't count. The pull and the thrust go down together: with less pull alone, people crash as much.
-const WHEELS = [
-  { name: "Off", ease: [1, 1], reach: 26, bot: 1 },
-  { name: "Small", ease: [0.75, 0.75], reach: 34, bot: 0.8 },
-  { name: "Medium", ease: [0.5, 0.5], reach: 42, bot: 0.6 },
-  { name: "Large", ease: [0.35, 0.35], reach: 52, bot: 0.4 },
-];
+// Training wheels, for whoever finds the real game too hard (see wheels.js). Results with them on don't count.
+const coach = createCoach();
 let botClock = 0,
-  foePhysics; // the opponent's ship has no training wheels
+  foePhysics; // the bot has no training wheels
 let wheels = +store.get("sa_wheels");
 if (!WHEELS[wheels]) wheels = 0;
 const UNCOUNTED = "With training wheels, so it doesn't count";
-// Alone or against the bot only: online, both ships are the same.
-const wheelsOn = () => (mode == "bot" || mode == "time" ? wheels : 0);
+// What this race is flown with, from start to finish. Online, both ships fly as gently as the larger wheels say, so that
+// neither is slower, but each player has their own size of circles. The Room tells both at the start.
+let race = { mine: 0, foe: 0, flight: 0 };
 function setWheels(i) {
   wheels = i;
   store.set("sa_wheels", i);
-  changeMap(map); // a race is flown with one setting from start to finish
+  if (mp) {
+    send({ t: "wheels", w: i }); // for the next race
+    closeOverlay();
+  } else changeMap(map);
 }
 let ctrl = store.get("sa_controls");
 if (!CTRLS.includes(ctrl)) ctrl = "multi";
@@ -557,7 +555,7 @@ addEventListener("keydown", (e) => {
     msel = (msel + (e.code == "ArrowUp" ? n - 1 : 1)) % n;
   } // pick a mode, Enter starts it
   if (e.code == "KeyF" && e.target !== cs) toggleFS();
-  if (e.code == "Enter" && e.target !== alertButton && !onlineEl.contains(e.target) && !mapAskEl.contains(e.target)) click();
+  if (e.code == "Enter" && e.target !== alertButton && !onlineEl.contains(e.target) && !mapAskEl.contains(e.target) && !coachEl.contains(e.target)) click();
 });
 addEventListener("keyup", (e) => {
   const k = KM[e.code];
@@ -782,7 +780,7 @@ const undecided = () => !(P1.n + P2.n);
 // options must not move under your finger.
 const overlayMainOpts = () =>
   mode == "online"
-    ? ["Change Map", "Change Controls", undecided() ? "Withdraw" : "Resign", "Exit to Main Menu"]
+    ? ["Change Map", "Change Controls", undecided() ? "Withdraw" : "Resign", "Training Wheels", "Exit to Main Menu"]
     : mode == "learn"
       ? ["Restart", "Change Controls", "Exit to Main Menu"]
       : ["Restart", "Change Map", "Training Wheels", "Change Controls", "Exit to Main Menu"];
@@ -799,7 +797,7 @@ function giveUp() {
 function exitRace() {
   if (mp?.open && state == "play" && !undecided()) {
     send({ t: "resign" });
-    record.add(MAPS[map][4].seed, "humans", false); // the room's answer won't reach us any more
+    if (!race.flight) record.add(MAPS[map][4].seed, "humans", false); // the room's answer won't reach us any more
   }
   if (soloLink) {
     soloLink = null;
@@ -1414,7 +1412,11 @@ function drawTiles() {
   g.stroke(SEAM);
 }
 // layout picks the version of a map that has fx.vary; online the room sends it, so both players get the same one.
-function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
+function newRound(n, layout = Math.floor(Math.random() * 2 ** 32), both = [0, 0]) {
+  const mine = mode == "online" ? both[mp.slot] : mode == "learn" ? 0 : wheels,
+    foe = mode == "online" ? both[1 - mp.slot] : 0;
+  race = { mine, foe, flight: Math.max(mine, foe) };
+  coach.start(mine);
   hidePostActions();
   map = n;
   parts = [];
@@ -1642,9 +1644,9 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   if (fx.mirror)
     for (let y = 0; y < HH; y++) for (let x = 0; x < 1000; x++) mask[y * WW + 1999 - x] = mask[y * WW + x];
   // An accelerator's magnets have to stay as strong as its push, or they can't hold the ship in the ring.
-  const flown = fx.rings ? fx : { ...fx, ease: WHEELS[wheelsOn()].ease };
+  const flown = fx.rings ? fx : { ...fx, ease: WHEELS[race.flight].ease };
   physics = createPhysics({ mask, pads, options: flown, onThrust: thrustFx });
-  foePhysics = wheelsOn() ? createPhysics({ mask, pads, options: fx, onThrust: thrustFx }) : physics;
+  foePhysics = race.flight ? createPhysics({ mask, pads, options: fx, onThrust: thrustFx }) : physics;
   botClock = 0;
   RK = rgb(hs(h, sat ? 40 : 0, 20));
   ED = rgb(hs(h, sat ? 85 : 0, sat ? 62 : 72));
@@ -1992,15 +1994,17 @@ function crossed(s) {
 function reaches(s, c) {
   const d = Math.hypot(c.x - s.x, c.y - s.y);
   if (d < 26) return true;
-  if (s !== P1 || d >= WHEELS[wheelsOn()].reach) return false;
+  if (s !== P1 || d >= WHEELS[race.mine].reach) return false;
   for (let k = 0; k < d; k += 4) if (physics.solid(s.x + ((c.x - s.x) * k) / d, s.y + ((c.y - s.y) * k) / d)) return false;
   return true;
 }
+const coached = () => state == "play" && (mode == "bot" || mode == "time");
 function step(s, l, r, t) {
   const event = (s === P1 ? physics : foePhysics).step(s, l, r, t, state === "play");
   if (event === "crash") {
     boom(s);
     if (s === P1) shake = 16;
+    if (s === P1 && coached()) coach.crash();
     if (s === P1 && mode == "learn" && state == "play") noteCrash();
   }
   if (event === "respawn") parts = parts.filter((p) => p.owner !== s);
@@ -2013,6 +2017,7 @@ function step(s, l, r, t) {
           c.t = 1;
           s.n++;
           pop(c, s.col);
+          if (s === P1) coach.circle();
         } else if (s === P1 && !c.pend) {
           c.pend = 1;
           send({ t: "take", i: circ.indexOf(c), ...(FORMS && { side: world }) });
@@ -2119,7 +2124,7 @@ function update() {
         th: tt && !P1.dead ? 1 : 0,
       });
   } else if (duel()) {
-    botClock += WHEELS[wheelsOn()].bot;
+    botClock += WHEELS[race.mine].bot;
     if (botClock >= 1) {
       botClock--;
       const [l, r, t] = live ? bot(P2) : [0, 0, 0];
@@ -2130,18 +2135,20 @@ function update() {
   if (mode == "learn") learn(flying);
   else if (mode == "time") {
     if (P1.n >= circ.length) {
-      if (!wheels) times.submit(MAPS[map][4].seed, tm);
-      endRound(`All ${circ.length} in ${fmt(tm)}`, wheels ? UNCOUNTED : "");
+      coach.finish(true);
+      if (!race.flight) times.submit(MAPS[map][4].seed, tm);
+      endRound(`All ${circ.length} in ${fmt(tm)}`, race.flight ? UNCOUNTED : "");
     }
   } else if (mode == "bot" && (P1.n >= need || P2.n >= need)) {
+    coach.finish(P1.n > P2.n);
     if (P1.n > P2.n) {
       wins[0]++;
-      if (!wheels) record.add(MAPS[map][4].seed, "bot", true);
-      endRound("You Win!", wheels ? UNCOUNTED : "");
+      if (!race.flight) record.add(MAPS[map][4].seed, "bot", true);
+      endRound("You Win!", race.flight ? UNCOUNTED : "");
     } else if (P1.n < P2.n) {
       wins[1]++;
-      if (!wheels) record.add(MAPS[map][4].seed, "bot", false);
-      endRound("You Lose", wheels ? UNCOUNTED : "");
+      if (!race.flight) record.add(MAPS[map][4].seed, "bot", false);
+      endRound("You Lose", race.flight ? UNCOUNTED : "");
     } else endRound("Draw");
   }
 }
@@ -2166,7 +2173,7 @@ const sy = (y) => {
 function shipDraw(s) {
   if (s.dead) return;
   g.save();
-  const ahead = s === P2 && !s.land && wheelsOn() ? botClock : 0; // a slow bot still moves smoothly between its steps
+  const ahead = s === P2 && !s.land && mode == "bot" ? botClock : 0; // a slow bot still moves smoothly between its steps
   g.translate(sx(s.x + s.vx * ahead), sy(s.y + s.vy * ahead));
   g.rotate(s.a);
   g.strokeStyle = s.col;
@@ -2179,8 +2186,9 @@ function shipDraw(s) {
   g.closePath();
   g.stroke();
   // Training wheels at the wing tips, smaller with each step down.
-  if (s === P1 && wheelsOn()) {
-    const r = 2 + 1.5 * wheels;
+  const size = s === P1 ? race.mine : race.foe;
+  if (size) {
+    const r = 2 + 1.5 * size;
     for (const side of [-1, 1]) {
       g.beginPath();
       g.arc(-16 + r, side * (14 + r), r, 0, 6.283);
@@ -2557,7 +2565,7 @@ function drawOverlay() {
       if (omSel === i) frame(y - 31, 44, "#7dff9a");
       txt(i < WHEELS.length ? (wheels === i ? "● " : "○ ") + name : name, W / 2, y, 24, col);
     });
-    txt("Races with training wheels don't count", W / 2, b.y + b.h - 22, 15, "#8f93c8");
+    txt(mp ? "From the next race on. It won't count for either of you" : "Races with training wheels don't count", W / 2, b.y + b.h - 22, 15, "#8f93c8");
   } else if (overlay == "controls") {
     txt("Change Controls", W / 2, b.y + 56, 30, "#b9bdff");
     if (TOUCH) {
@@ -2663,6 +2671,7 @@ function draw() {
   syncLobbyAndSettings();
   lobby.sync();
   mapAsk.render();
+  syncCoach();
   if (state == "over") syncPostActions();
   if (tg) tgSync();
   if (TOUCH && ctrl === "slider") syncControlDOM(); // races start and end in many places
@@ -2840,7 +2849,7 @@ function draw() {
   for (const c of circ)
     if (!c.t && !c.off) {
       g.beginPath();
-      g.arc(sx(c.x), sy(c.y), 7 + WHEELS[wheelsOn()].reach - 26, 0, 6.283);
+      g.arc(sx(c.x), sy(c.y), 7 + WHEELS[race.mine].reach - 26, 0, 6.283);
       g.stroke();
     }
   for (const p of parts) {
@@ -2941,13 +2950,15 @@ function draw() {
   }
   if (state == "over") {
     // In every mode, the result comes first, the table 1.5 s later, and the buttons 1.5 s after that.
-    if (!overlay && performance.now() - overAt >= 1500 && mode != "learn" && !wheelsOn()) mode == "time" ? drawHighscores() : drawRecord();
+    if (!overlay && performance.now() - overAt >= 1500 && mode != "learn" && !race.flight) mode == "time" ? drawHighscores() : drawRecord();
     txt(msg, W / 2, H / 2 - 14, mode == "time" ? 44 : 56, "#7dff9a");
     if (msg2) txt(msg2, W / 2, H / 2 + 24, 22, "#ffdc3c");
   } else if (P1.dead) txt("Crashed!", W / 2, H / 2 + 90, 44, "#ff8a8a");
   if (cd > 0) {
     txt(Math.ceil(cd / 60), W / 2, H / 2 - 40, 96, "#ffdc3c");
     if (mode != "learn") txt(NAMES[map], W / 2, H / 2 - 150, 30, "#cfd2ff");
+    // Someone without training wheels should know why their ship feels different.
+    if (mode == "online" && race.flight) txt(race.mine ? "Training wheels: gentler flight for both" : "Training wheels for your opponent: gentler flight for both", W / 2, H / 2 - 118, 17, "#ffdc3c");
   }
   drawAim();
   menuIcon();
@@ -3007,6 +3018,29 @@ const mapAskEl = document.getElementById("map-ask"),
     current: () => NAMES[map],
     place: () => cornerPlace(100),
   });
+// The suggestion to put training wheels on, or to take them down a step. It sits in the same corner.
+const coachEl = document.getElementById("coach"),
+  showCoach = createLine(coachEl);
+{
+  const [go, x] = coachEl.querySelectorAll("button");
+  go.addEventListener("click", () => {
+    go.blur(); // Space is thrust, so it mustn't press this button again
+    if (coach.offer != null) setWheels(coach.offer);
+  });
+  x.addEventListener("click", () => {
+    x.blur();
+    coach.decline();
+  });
+  coachEl.addEventListener("pointerdown", (e) => e.preventDefault()); // keep the keyboard on the game
+}
+function syncCoach() {
+  const on = !overlay && !mp && (state == "play" || state == "over") && (mode == "bot" || mode == "time"),
+    line = on ? wheelsLine(race.mine, coach.offer) : null;
+  if (!line) return showCoach(null);
+  const at = cornerPlace(mode == "time" ? 122 : 100);
+  if (!onlineEl.hidden) at.top = onlineEl.getBoundingClientRect().bottom + 8; // below someone who'd like to race
+  showCoach(line, at);
+}
 // Your opponent when the lobby matched you, instead of a friend with an invite link. If they aren't in the room
 // within a few seconds, or drop out and stay away, you go back to the menu.
 let rival = null,
@@ -3082,7 +3116,7 @@ function startMP(code, host, who = null, at = null) {
         });
       } catch (e) {}
   }
-  const ws = new WebSocket(roomUrl(location.origin, code, myPid, MAPS, pick));
+  const ws = new WebSocket(roomUrl(location.origin, code, myPid, MAPS, pick, wheels));
   mp = connectRoom(ws, MAPS, {
     onOpen() {
       lmsg = "Waiting for your friend…";
@@ -3142,8 +3176,8 @@ function net(m) {
     mapAsk.clear();
     wins = m.wins;
     const won = m.winner === mp.slot;
-    record.add(MAPS[map][4].seed, "humans", won);
-    endRound(won ? "You Win!" : "You Lose", won && m.resigned ? RESIGNED : "");
+    if (!race.flight) record.add(MAPS[map][4].seed, "humans", won);
+    endRound(won ? "You Win!" : "You Lose", won && m.resigned ? RESIGNED : race.flight ? UNCOUNTED : "");
   } else if (m.t == "withdrawn") {
     mapAsk.clear();
     endRound(CALLED_OFF, m.p === mp.slot ? "You withdrew" : "Your opponent withdrew");
@@ -3153,7 +3187,7 @@ function net(m) {
     pick = null;
     wins = m.wins;
     document.title = baseTitle;
-    newRound(m.map, m.layout);
+    newRound(m.map, m.layout, m.wheels);
     P2.tx = P2.x;
     P2.ty = P2.y;
     P2.th = 0;
@@ -3226,4 +3260,4 @@ if (typeof location != "undefined") {
   }
 }
 
-export { changeMap, update, draw, state, mode, W, H, camx, camy, P1, P2, need, circ, pads, physics, WP as openPath };
+export { changeMap, setWheels, update, draw, state, mode, W, H, camx, camy, P1, P2, need, circ, pads, physics, WP as openPath };

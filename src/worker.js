@@ -101,18 +101,21 @@ export class Room extends DurableObject {
     return st.bag.pop();
   }
   go(map) {
-    const players = [];
+    const players = [], wheels = [];
     for (const ws of this.socks()) {
-      const { slot, pid } = this.att(ws);
+      const { slot, pid, wheels: w } = this.att(ws);
       players[slot] = pid;
+      wheels[slot] = w;
     }
+    // Training wheels hold for the whole race. A page from before they existed doesn't send any, and couldn't fly along.
+    const on = wheels.length === 2 && wheels.every(Number.isInteger) && wheels.some((w) => w > 0);
     // Keep the score across reconnects, but start fresh for a different pairing.
     if (players.some((pid, i) => pid !== this.st.players[i])) this.st.wins = [0, 0];
     this.st = { ...this.st, players, winner: null, map, pick: null, ask: null, bag: this.st.bag.filter((i) => i !== map), rid: this.st.rid + 1, taken: {}, side: 0, live: true };
     this.save();
     // Some maps are different every round. The layout number makes both players build the same one.
     const layout = crypto.getRandomValues(new Uint32Array(1))[0];
-    this.all({ t: "go", map, layout, rid: this.st.rid, wins: this.st.wins });
+    this.all({ t: "go", map, layout, rid: this.st.rid, wins: this.st.wins, ...(on && { wheels }) });
   }
   // During a race, a new map takes both players: one asks, and the race goes on until the other accepts. It then
   // counts for nobody. Asking again, or asking back for another map, replaces the question. If both want the same
@@ -248,7 +251,8 @@ export class Room extends DurableObject {
     }
     if (slot === undefined) slot = socks.map((w) => this.att(w).slot).includes(0) ? 1 : 0;
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ slot, pid, room, catalog, ready: socks.length > 0 });
+    const w = u.searchParams.get("wheels");
+    server.serializeAttachment({ slot, pid, room, catalog, ready: socks.length > 0, ...(/^[0-3]$/.test(w) && { wheels: +w }) });
     server.send(j({ t: "hello", slot }));
     this.peers(); this.maybeGo();
     return new Response(null, { status: 101, webSocket: client });
@@ -287,6 +291,8 @@ export class Room extends DurableObject {
       // Whoever is waiting picks the map for the first race, or null for any.
       st.pick = m.i;
       this.save(); this.peers();
+    } else if (m.t === "wheels" && Number.isInteger(m.w) && m.w >= 0 && m.w <= 3) {
+      this.set(ws, { wheels: m.w }); // from the next race on
     } else if (m.t === "start") {
       this.set(ws, { ready: true }); this.peers(); this.maybeGo();
     } else if (m.t === "me" && typeof m.c === "string" && /^[A-Z]{2}$/.test(m.c)) {

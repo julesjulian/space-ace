@@ -2,6 +2,7 @@ import test from "node:test";
 import { findCountries } from "../public/country.js";
 import { lobbyLine } from "../public/lobby.js";
 import { mapLine } from "../public/map-ask.js";
+import { WHEELS, createCoach, wheelsLine } from "../public/wheels.js";
 import { createTimes } from "../public/times.js";
 import { createRecord } from "../public/record.js";
 import assert from "node:assert/strict";
@@ -261,4 +262,61 @@ test("countries are found by any word, without accents, and by their other names
   assert.equal(codes("uk"), "GB");
   assert.equal(codes("usa"), "US");
   assert.equal(codes("land"), "", "only from the start of a word");
+});
+
+test("training wheels are suggested after many crashes or rough races, and taken down after wins", () => {
+  const times = (n, f) => { for (let i = 0; i < n; i++) f(); };
+  const coach = createCoach();
+  coach.start(0);
+  times(7, coach.crash);
+  coach.circle();
+  times(7, coach.crash);
+  assert.equal(coach.offer, null);
+  coach.crash();
+  assert.equal(coach.offer, 1);
+  assert.match(wheelsLine(0, 1).text, /Small/);
+  // Two rough races in a row, though not two clean ones that you just lost.
+  coach.start(1);
+  times(2, () => { coach.finish(false); coach.start(1); });
+  assert.equal(coach.offer, null);
+  times(2, () => { coach.start(1); times(4, coach.crash); coach.circle(); coach.finish(false); });
+  assert.equal(coach.offer, 2);
+  // After a no it doesn't bring up larger ones again.
+  coach.decline();
+  times(20, coach.crash);
+  assert.equal(coach.offer, null);
+  // Wins take them down, one step at a time. A no puts that off for three more.
+  coach.start(1);
+  coach.finish(true);
+  assert.equal(coach.offer, null);
+  coach.finish(true);
+  assert.equal(coach.offer, 0);
+  assert.match(wheelsLine(1, 0).text, /take them off/);
+  coach.decline();
+  times(2, () => coach.finish(true));
+  assert.equal(coach.offer, null);
+  coach.finish(true);
+  assert.equal(coach.offer, 0);
+  // Nothing beyond either end.
+  const top = createCoach();
+  top.start(WHEELS.length - 1);
+  times(8, top.crash);
+  assert.equal(top.offer, null);
+  const off = createCoach();
+  off.start(0);
+  times(5, () => off.finish(true));
+  assert.equal(off.offer, null);
+});
+
+test("with training wheels the pull and the thrust shrink and nothing else does", () => {
+  const mask = new Uint8Array(WW * HH);
+  const fly = (options) => {
+    const physics = createPhysics({ mask, pads: [], options });
+    const s = physics.spawn({ x: 2000, py: 2000, air: 1 }, "x");
+    physics.step(s, 0, 0, 1);
+    return [physics.gravAt(0, 0)[1], s.vy];
+  };
+  const [pull, up] = fly({}), [eased, slower] = fly({ ease: [0.5, 0.5] });
+  assert.ok(Math.abs(eased - pull / 2) < 1e-9);
+  assert.ok(Math.abs(slower - up / 2) < 1e-9);
 });

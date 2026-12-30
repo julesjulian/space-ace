@@ -714,3 +714,29 @@ test("the ranking refuses impossible times, bad input and floods", async () => {
   assert.equal((await ask(13, ok)).status, 429);
   assert.equal((await ask(13, ok, "2.2.2.2")).status, 200);
 });
+
+test("training wheels are told to both players at the start and hold until the next race", async () => {
+  const { room, ctx } = await makeRoom();
+  const a = join(ctx, { slot: 0, pid: "a", catalog, ready: true, wheels: 2 });
+  const b = join(ctx, { slot: 1, pid: "b", catalog, ready: true, wheels: 0 });
+  const go = (ws) => ws.sent.findLast((m) => m.t === "go");
+  room.go(3);
+  assert.deepEqual(go(a).wheels, [2, 0]);
+  assert.deepEqual(go(b).wheels, [2, 0]);
+  for (const w of [4, -1, 1.5, "1", null]) await send(room, a, { t: "wheels", w });
+  room.go(3);
+  assert.deepEqual(go(a).wheels, [2, 0]);
+  const sent = b.sent.length;
+  await send(room, a, { t: "wheels", w: 0 });
+  assert.equal(b.sent.length, sent);
+  room.go(3);
+  assert.equal(go(b).wheels, undefined);
+});
+
+test("training wheels stay off against a page that doesn't know them", async () => {
+  const { room, ctx } = await makeRoom();
+  const a = join(ctx, { slot: 0, pid: "a", catalog, ready: true, wheels: 3 });
+  join(ctx, { slot: 1, pid: "b", catalog, ready: true });
+  room.go(3);
+  assert.equal(a.sent.findLast((m) => m.t === "go").wheels, undefined);
+});
