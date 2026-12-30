@@ -1796,40 +1796,15 @@ function drawForms(ctx, wallColour, side, px = 0) {
   ctx.stroke(edges);
 }
 function drawPads(ctx, width) {
-  if (CLIMB) return; // only the one from drawRestPad shows
   ctx.strokeStyle = "#ffdc3c";
   ctx.lineWidth = width;
   ctx.beginPath();
-  for (const p of pads) {
+  // fx.climb: only the pad you'd start again from after a crash shows
+  for (const p of CLIMB ? [P1.home] : pads) {
     ctx.moveTo(p.mx - p.hw, p.my);
     ctx.lineTo(p.mx + p.hw, p.my);
   }
   ctx.stroke();
-}
-// fx.climb: only the pad you'd start again from after a crash shows, green like you, with a light above it.
-let restPad = null,
-  restGlow = 0; // brighter for a moment when it changes
-function drawRestPad() {
-  const p = P1.home;
-  if (p !== restPad) {
-    restPad = p;
-    restGlow = 1;
-  }
-  const x = sx(p.x0),
-    y = sy(p.py),
-    w = p.x1 - p.x0,
-    tall = 46 + 40 * restGlow,
-    light = g.createLinearGradient(0, y, 0, y - physics.GD * tall);
-  light.addColorStop(0, `rgba(125,255,154,${0.32 + 0.4 * restGlow})`);
-  light.addColorStop(1, "rgba(125,255,154,0)");
-  g.fillStyle = light;
-  g.fillRect(x, y, w, -physics.GD * tall);
-  g.strokeStyle = P1.col;
-  g.lineWidth = 4;
-  g.beginPath();
-  g.moveTo(x, y);
-  g.lineTo(x + w, y);
-  g.stroke();
 }
 function buildMini(side) {
   const n = Math.max(1, Math.round(MW * S)),
@@ -1851,7 +1826,7 @@ function buildMini(side) {
     m.stroke(WE);
   }
   if (FORMS) drawForms(m, FORMS.miniWall, side, S / k);
-  drawPads(m, (2 * S) / k);
+  if (!CLIMB) drawPads(m, (2 * S) / k); // there, the pad that shows changes during the race
   return c;
 }
 // Bubble pop when a circle is caught: the circle's ring bursts outward and fades, flinging a few droplets
@@ -2002,7 +1977,6 @@ const fmt = (f) => {
 function update() {
   if (overlay && mode != "online") return;
   if (shake > 0) shake--;
-  if (restGlow > 0) restGlow = Math.max(0, restGlow - 1 / 60);
   for (const p of parts) {
     const ox = p.x,
       oy = p.y;
@@ -2789,7 +2763,6 @@ function draw() {
     drawPads(g, 1.25);
   }
   g.restore();
-  if (CLIMB) drawRestPad();
   g.strokeStyle = "#fff";
   g.lineWidth = 1.5;
   for (const c of circ)
@@ -2867,8 +2840,11 @@ function draw() {
     g.fillStyle = P2.col;
     g.fillRect(left + P2.x * k - 2, top + P2.y * k - 2, 4, 4);
   }
+  if (CLIMB) {
+    g.fillStyle = "#ffdc3c";
+    g.fillRect(left + P1.home.x0 * k - 1, top + P1.home.py * k - 1, (P1.home.x1 - P1.home.x0) * k + 2, 2);
+  }
   g.fillStyle = P1.col;
-  if (CLIMB) g.fillRect(left + P1.home.x0 * k - 1, top + P1.home.py * k - 1, (P1.home.x1 - P1.home.x0) * k + 2, 2);
   g.fillRect(left + P1.x * k - 2.5, top + P1.y * k - 2.5, 5, 5);
   if (mode == "learn" && (stage != RACE || cd > 0)) drawLesson();
   else if (mode == "time") {
