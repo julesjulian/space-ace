@@ -26,7 +26,7 @@ The default is **Multi-touch**: the left half of the screen thrusts, the right h
 
 ## Training wheels
 
-For whoever finds the game too hard, **Training Wheels** in the in-game menu has four settings: Off, Small, Medium and Large. Each step up weakens gravity and thrust together, makes the circles bigger and slows the bot down. The ship gets little wheels at its wing tips, and the results don't count for highscores or wins and losses. The numbers are in `public/wheels.js`. On Hadrons the ship flies as usual, since its magnets have to match its push.
+A new player starts with training wheels on, the largest ones, from the tutorial on. Whoever played before keeps the real game. **Training Wheels** in the in-game menu has four settings: Off, Small, Medium and Large. Each step up weakens gravity and thrust together, makes the circles bigger and slows the bot down. The ship gets little wheels at its wing tips, and the results don't count for highscores or wins and losses. The numbers are in `public/wheels.js`. On Hadrons the ship flies as usual, since its magnets have to match its push.
 
 The game suggests a step up after eight crashes in a row without a circle, or after two rough losses in a row, and a step down after two wins in a row. It only ever asks. After a no, it doesn't bring up larger wheels again until the page reloads.
 

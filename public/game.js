@@ -355,7 +355,10 @@ function setLearned(v) {
 function firstCountry(c) {
   setCountry(c);
   const isNew = !learned;
-  if (isNew) setLearned("new");
+  if (isNew) {
+    setLearned("new");
+    startOnWheels();
+  }
   if (soloLink) return startLink();
   if (!isNew || state != "menu") return;
   state = "welcome";
@@ -373,13 +376,21 @@ const UNCOUNTED = "With training wheels, so it doesn't count";
 // What this race is flown with, from start to finish. Online, both ships fly as gently as the larger wheels say, so that
 // neither is slower, but each player has their own size of circles. The Room tells both at the start.
 let race = { mine: 0, foe: 0, flight: 0 };
+// A new player starts with the largest ones. Nobody learns to ride on a road bike.
+let tryingOut = false; // a link names a setting for this visit
+function startOnWheels() {
+  if (tryingOut || store.get("sa_wheels") != null) return;
+  wheels = WHEELS.length - 1;
+  store.set("sa_wheels", wheels);
+}
 function setWheels(i) {
   wheels = i;
   store.set("sa_wheels", i);
   if (mp) {
     send({ t: "wheels", w: i }); // for the next race
     closeOverlay();
-  } else changeMap(map);
+  } else if (mode == "learn") startLesson();
+  else changeMap(map);
 }
 let ctrl = store.get("sa_controls");
 if (!CTRLS.includes(ctrl)) ctrl = "multi";
@@ -782,7 +793,7 @@ const overlayMainOpts = () =>
   mode == "online"
     ? ["Change Map", "Change Controls", undecided() ? "Withdraw" : "Resign", "Training Wheels", "Exit to Main Menu"]
     : mode == "learn"
-      ? ["Restart", "Change Controls", "Exit to Main Menu"]
+      ? ["Restart", "Training Wheels", "Change Controls", "Exit to Main Menu"]
       : ["Restart", "Change Map", "Training Wheels", "Change Controls", "Exit to Main Menu"];
 // The room has the last word: it ignores a withdrawal if a circle has just been collected, and either one if the race
 // has just ended.
@@ -1114,6 +1125,7 @@ function menuLines() {
   return lines.map(([id, s, col], i) => ({ id, s, col, y: first + i * row, top: first + i * row - 34, h: row }));
 }
 function startLesson() {
+  if (learned == "new") startOnWheels(); // someone who skipped it before there were training wheels
   mode = "learn";
   stage = 0;
   changeMap(0); // the round itself is in the tutorial's own cave
@@ -1413,7 +1425,7 @@ function drawTiles() {
 }
 // layout picks the version of a map that has fx.vary; online the room sends it, so both players get the same one.
 function newRound(n, layout = Math.floor(Math.random() * 2 ** 32), both = [0, 0]) {
-  const mine = mode == "online" ? both[mp.slot] : mode == "learn" ? 0 : wheels,
+  const mine = mode == "online" ? both[mp.slot] : wheels,
     foe = mode == "online" ? both[1 - mp.slot] : 0;
   race = { mine, foe, flight: Math.max(mine, foe) };
   coach.start(mine);
@@ -1692,7 +1704,7 @@ function learn(flying) {
   if (stage == RACE) {
     if (P1.n < need && P2.n < need) return;
     setLearned("done");
-    if (P1.n >= need) endRound("You Win!", "But beware: other bots and humans are faster");
+    if (P1.n >= need) endRound("You Win!", race.mine ? "But beware: others are faster. Keep the training wheels on" : "But beware: other bots and humans are faster");
     else endRound("You Lose", "Have another go");
   } else if (stage == LANDED) {
     if (tm - stageAt > 330) startSlowRace();
@@ -1709,7 +1721,7 @@ function nextStage() {
   note = "";
 }
 function startSlowRace() {
-  const nav = createNavigation(physics, { ...CAVE[4], circ: RACE_CIRCLES }, pads[1], rng(1));
+  const nav = createNavigation(foePhysics, { ...CAVE[4], circ: RACE_CIRCLES }, pads[1], rng(1));
   hidePostActions();
   closeOverlay();
   parts = [];
@@ -2124,7 +2136,7 @@ function update() {
         th: tt && !P1.dead ? 1 : 0,
       });
   } else if (duel()) {
-    botClock += WHEELS[race.mine].bot;
+    botClock += mode == "learn" ? 1 : WHEELS[race.mine].bot; // the tutorial's bot is slow already
     if (botClock >= 1) {
       botClock--;
       const [l, r, t] = live ? bot(P2) : [0, 0, 0];
@@ -2173,7 +2185,7 @@ const sy = (y) => {
 function shipDraw(s) {
   if (s.dead) return;
   g.save();
-  const ahead = s === P2 && !s.land && mode == "bot" ? botClock : 0; // a slow bot still moves smoothly between its steps
+  const ahead = s === P2 && !s.land && mode != "online" ? botClock : 0; // a slow bot still moves smoothly between its steps
   g.translate(sx(s.x + s.vx * ahead), sy(s.y + s.vy * ahead));
   g.rotate(s.a);
   g.strokeStyle = s.col;
@@ -2185,14 +2197,26 @@ function shipDraw(s) {
   g.lineTo(-16, -13);
   g.closePath();
   g.stroke();
-  // Training wheels at the wing tips, smaller with each step down.
+  // Training wheels on struts beside the wing tips, smaller with each step down. The filled hub makes them stand out.
   const size = s === P1 ? race.mine : race.foe;
   if (size) {
-    const r = 2 + 1.5 * size;
+    const r = 4 + 1.5 * size;
     for (const side of [-1, 1]) {
+      const x = -16 + r,
+        y = side * (17 + r);
+      g.lineWidth = 2;
       g.beginPath();
-      g.arc(-16 + r, side * (14 + r), r, 0, 6.283);
+      g.moveTo(-9, side * 9);
+      g.lineTo(x, y);
       g.stroke();
+      g.lineWidth = 3;
+      g.beginPath();
+      g.arc(x, y, r - 0.5, 0, 6.283);
+      g.stroke();
+      g.fillStyle = s.col;
+      g.beginPath();
+      g.arc(x, y, r * 0.35, 0, 6.283);
+      g.fill();
     }
   }
   g.restore();
@@ -3252,7 +3276,10 @@ if (typeof location != "undefined") {
   const q = new URLSearchParams(location.search),
     qw = q.get("wheels"),
     qr = q.get("r") || q.get("tgWebAppStartParam");
-  if (/^[0-3]$/.test(qw)) wheels = +qw; // ?wheels=2 tries a setting without keeping it
+  if (/^[0-3]$/.test(qw)) {
+    wheels = +qw; // ?wheels=2 tries a setting without keeping it
+    tryingOut = true;
+  }
   if (qr) openInvite(qr, q.get("map"));
   else if (["bot", "time"].includes(q.get("mode"))) {
     soloLink = { mode: q.get("mode"), map: findMap(NAMES, q.get("map")) };

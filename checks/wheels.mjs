@@ -13,7 +13,7 @@ async function open(url, wheels) {
   await page.route("**/*", (route) => (new URL(route.request().url()).origin === origin ? route.continue() : route.abort()));
   await page.addInitScript((wheels) => {
     window.requestAnimationFrame = () => {};
-    if (localStorage.getItem("sa_country")) return;
+    if (wheels == null || localStorage.getItem("sa_country")) return;
     localStorage.setItem("sa_country", "DE");
     localStorage.setItem("sa_tutorial", "done");
     localStorage.setItem("sa_lobby", "off");
@@ -124,6 +124,34 @@ try {
   assert.equal(await line.isVisible(), false);
   assert.equal(await solo.evaluate(() => game.state), "over");
   assert.equal(await record(solo), null);
+  // A new player starts on the largest ones, in the tutorial too, and the setting stays.
+  const beginner = await open("/", null);
+  const saved = (page) => page.evaluate(() => localStorage.getItem("sa_wheels"));
+  assert.equal(await saved(beginner), null);
+  await beginner.locator("#country input").fill("France");
+  await press(beginner, "Enter");
+  assert.equal(await saved(beginner), "3");
+  // Learn to fly, with the controls it suggests. Drawing puts the list of countries away.
+  for (let i = 0; i < 2; i++) {
+    await beginner.evaluate(() => game.draw());
+    await press(beginner, "Enter");
+  }
+  await until(beginner, () => game.state === "play" && game.mode === "learn");
+  assert.ok(Math.abs((await pull(beginner)) - 0.0105) < 1e-9);
+  await shot(beginner, "learn-wheels");
+  // A link that names a setting wins over that, and isn't kept.
+  const linked = await open("/?mode=bot&map=fjords&wheels=1", null);
+  await linked.locator("#country input").fill("France");
+  await press(linked, "Enter");
+  await until(linked, () => game.state === "play");
+  assert.equal(await pull(linked), 0.0225);
+  assert.equal(await saved(linked), null);
+  // Whoever knows the game already keeps the real one.
+  const old = await open("/?mode=bot&map=fjords", null);
+  await old.evaluate(() => { localStorage.setItem("sa_country", "DE"); localStorage.removeItem("sa_wheels"); });
+  await old.reload();
+  await old.evaluate(async () => { window.game = await import("/game.js"); });
+  assert.equal(await pull(old), 0.03);
   assert.deepEqual(errors, []);
   console.log("Training wheels: agreed with an opponent, counted for nobody, and suggested when they'd help.");
 } finally {
