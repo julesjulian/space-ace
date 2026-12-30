@@ -41,7 +41,8 @@ export function createPhysics({ mask, pads, options, onThrust }) {
   // push at the wall; near the middle it's hardly felt).
   const RINGS = options.rings,
     C2 = RINGS ? RINGS.c * RINGS.c : 0,
-    THRUST = options.thrust ?? 0.13,
+    EASE = options.ease || [1, 1], // training wheels: how much of the usual pull and thrust is left
+    THRUST = (options.thrust ?? 0.13) * EASE[1],
     DRAG = RINGS ? 1 : 0.9995;
   // Which ring is (x,y) in, and where: angle clockwise from its leftmost point, distance outwards from its centre line.
   function ringAt(x, y, ring) {
@@ -65,7 +66,11 @@ export function createPhysics({ mask, pads, options, onThrust }) {
     return [f * -uy + out * ux, f * ux + out * uy];
   }
   // On a rings map, vx and vy are the momentum (the same as the velocity at low speed).
-  function gravAt(x, y, vx = 0, vy = 0) {
+  function gravAt(x, y, vx, vy) {
+    const [gx, gy] = fullPull(x, y, vx, vy);
+    return [gx * EASE[0], gy * EASE[0]];
+  }
+  function fullPull(x, y, vx = 0, vy = 0) {
     if (RINGS) return ringPush(x, y, vx, vy);
     if (SPIN) return [(x - SPIN[0] * 2) * SPIN[2], (y - SPIN[1] * 2) * SPIN[2]];
     if (!GM) return [0, GD * G];
