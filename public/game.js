@@ -355,10 +355,8 @@ function setLearned(v) {
 function firstCountry(c) {
   setCountry(c);
   const isNew = !learned;
-  if (isNew) {
-    setLearned("new");
-    startOnWheels();
-  }
+  if (isNew) setLearned("new");
+  if (isNew && (soloLink || state != "menu")) startOnWheels(); // no tutorial to skip here
   if (soloLink) return startLink();
   if (!isNew || state != "menu") return;
   state = "welcome";
@@ -376,16 +374,20 @@ const UNCOUNTED = "With training wheels, so it doesn't count";
 // What this race is flown with, from start to finish. Online, both ships fly as gently as the larger wheels say, so that
 // neither is slower, but each player has their own size of circles. The Room tells both at the start.
 let race = { mine: 0, foe: 0, flight: 0 };
-// A new player starts with the largest ones. Nobody learns to ride on a road bike.
+// A new player starts with the largest ones, since nobody learns to ride on a road bike. Whoever skips the tutorial skips
+// these too, until they open it after all.
 let tryingOut = false; // a link names a setting for this visit
 function startOnWheels() {
   if (tryingOut || store.get("sa_wheels") != null) return;
-  wheels = WHEELS.length - 1;
-  store.set("sa_wheels", wheels);
+  keepWheels(WHEELS.length - 1);
 }
-function setWheels(i) {
+function keepWheels(i) {
   wheels = i;
   store.set("sa_wheels", i);
+}
+// The same during a race, which starts over with them.
+function setWheels(i) {
+  keepWheels(i);
   if (mp) {
     send({ t: "wheels", w: i }); // for the next race
     closeOverlay();
@@ -824,16 +826,20 @@ const KEYBINDS = [
   "Restart map: [F2]  ·  Select / next: [Enter]",
   "[Esc] back / close menu (exits fullscreen)",
 ];
-// The settings from top to bottom: the baseline of the country, and where the controls, the switch and Back are.
+// The settings from top to bottom: the baseline of the country, and where the controls, the training wheels, the switch and Back are.
 const OSM = "https://www.openstreetmap.org/copyright";
 const openLink = (url) => (tg?.openLink ? tg.openLink(url) : window.open(url, "_blank", "noopener"));
-const SETTINGS = { country: 226, controls: 288, row: 468, back: 560, credit: 593 };
+const SETTINGS = { title: 94, country: 168, controls: 226, wheels: 386, row: 472, back: 562, credit: 593 };
+function wheelsLayout(y) {
+  const cw = Math.min(110, (W - 80) / WHEELS.length);
+  return { x: W / 2 - cw * 2, y, cw, h: 44 };
+}
 function ctrlLayout(y) {
   const cw = Math.min(150, (W - 80) / 3);
   return { x: W / 2 - cw * 1.5, y, cw, h: 48 };
 }
-function ctrlHit(mx, my, L) {
-  for (let i = 0; i < 3; i++) {
+function ctrlHit(mx, my, L, n = 3) {
+  for (let i = 0; i < n; i++) {
     const x = L.x + i * L.cw;
     if (mx >= x + 3 && mx < x + L.cw - 3 && my >= L.y && my < L.y + L.h) return i;
   }
@@ -1084,6 +1090,8 @@ function click(e) {
         return;
       }
     }
+    const size = has ? ctrlHit(mx, my, wheelsLayout(oy() + SETTINGS.wheels), WHEELS.length) : -1;
+    if (size >= 0) return keepWheels(size);
     const { row, back, credit } = SETTINGS;
     if (y >= row && y < row + 52 && Math.abs(mx - W / 2) < 220) lobby.toggle();
     else if (y >= back - 34 && y < back + 16) toMenu("settings");
@@ -1125,7 +1133,7 @@ function menuLines() {
   return lines.map(([id, s, col], i) => ({ id, s, col, y: first + i * row, top: first + i * row - 34, h: row }));
 }
 function startLesson() {
-  if (learned == "new") startOnWheels(); // someone who skipped it before there were training wheels
+  if (learned == "new") startOnWheels();
   mode = "learn";
   stage = 0;
   changeMap(0); // the round itself is in the tutorial's own cave
@@ -1428,7 +1436,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32), both = [0, 0]
   const mine = mode == "online" ? both[mp.slot] : wheels,
     foe = mode == "online" ? both[1 - mp.slot] : 0;
   race = { mine, foe, flight: Math.max(mine, foe) };
-  coach.start(mine);
+  coach.start(mine, learned == "new"); // new, but without the tutorial
   hidePostActions();
   map = n;
   parts = [];
@@ -2691,6 +2699,21 @@ function drawMenuScene() {
   g.fillStyle = "rgba(0,0,0,.58)";
   g.fillRect(0, 0, W, H);
 }
+// Options side by side in the settings, with the chosen one in green.
+function drawChoice(L, names, chosen) {
+  names.forEach((name, i) => {
+    const x = L.x + i * L.cw,
+      sel = i === chosen;
+    g.strokeStyle = sel ? "#7dff9a" : "#556";
+    g.fillStyle = sel ? "rgba(125,255,154,.12)" : "rgba(22,22,40,.6)";
+    g.lineWidth = sel ? 2.5 : 1.5;
+    g.beginPath();
+    g.roundRect(x + 3, L.y, L.cw - 6, L.h, 12);
+    g.fill();
+    g.stroke();
+    txt(name, x + L.cw / 2, L.y + L.h / 2 + 7, 18, sel ? "#7dff9a" : "#cfd2ff");
+  });
+}
 function draw() {
   const side = !FORMS ? 0 : duel() ? world : sideOf(FORMS, P1);
   syncLobbyAndSettings();
@@ -2752,26 +2775,17 @@ function draw() {
     return;
   }
   if (state == "settings") {
-    txt("Settings", W / 2, o + 130, 56, "#b9bdff");
+    txt("Settings", W / 2, o + SETTINGS.title, 48, "#b9bdff");
     txt("Country", W / 2, o + SETTINGS.country - 46, 15, "#8f93c8");
     txt(cname(myC) + " ▾", W / 2, o + SETTINGS.country, 26, "#ffdc3c");
     txt("Controls", W / 2, o + SETTINGS.controls - 18, 15, "#8f93c8");
     if (TOUCH) {
       const L = ctrlLayout(o + SETTINGS.controls);
-      CTRLS.forEach((id, i) => {
-        const x = L.x + i * L.cw,
-          sel = ctrl === id;
-        g.strokeStyle = sel ? "#7dff9a" : "#556";
-        g.fillStyle = sel ? "rgba(125,255,154,.12)" : "rgba(22,22,40,.6)";
-        g.lineWidth = sel ? 2.5 : 1.5;
-        g.beginPath();
-        g.roundRect(x + 3, L.y, L.cw - 6, L.h, 12);
-        g.fill();
-        g.stroke();
-        txt(CTRL_NAMES[id], x + L.cw / 2, L.y + 31, 18, sel ? "#7dff9a" : "#cfd2ff");
-      });
+      drawChoice(L, CTRLS.map((id) => CTRL_NAMES[id]), CTRLS.indexOf(ctrl));
       STEERING[ctrl].forEach((s, i) => txt(s, W / 2, L.y + L.h + 26 + i * 22, 17, "#cfd2ff"));
     } else KEYBINDS.forEach((s, i) => keyTxt(s, W / 2, o + SETTINGS.controls + 9 + i * 28, 16, "#cfd2ff", "center", W - 32));
+    txt("Training wheels", W / 2, o + SETTINGS.wheels - 14, 15, "#8f93c8");
+    drawChoice(wheelsLayout(o + SETTINGS.wheels), WHEELS.map(({ name }) => name), wheels);
     // Who's online: a switch, with the whole row to tap.
     const { row, back, credit } = SETTINGS,
       on = lobby.on,

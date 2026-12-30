@@ -302,6 +302,11 @@ test("training wheels are suggested after many crashes or rough races, and taken
   top.start(WHEELS.length - 1);
   times(8, top.crash);
   assert.equal(top.offer, null);
+  // Whoever skipped the tutorial is offered the largest ones.
+  const skipped = createCoach();
+  skipped.start(0, true);
+  times(8, skipped.crash);
+  assert.equal(skipped.offer, WHEELS.length - 1);
   const off = createCoach();
   off.start(0);
   times(5, () => off.finish(true));

@@ -23,6 +23,7 @@ export function createCoach() {
     rough = 0,
     won = 0,
     offer = null, // the setting it suggests
+    first = 1, // which ones it suggests to someone without any
     enough = false; // you've said no to larger wheels, so it doesn't ask again until the page reloads
   const suggest = (to) => {
     if (WHEELS[to] && !(to > level && enough)) offer = to;
@@ -31,8 +32,10 @@ export function createCoach() {
     get offer() {
       return offer;
     },
-    // A race starts, with these wheels. What you didn't answer is off the table.
-    start(wheels) {
+    // A race starts, with these wheels. What you didn't answer is off the table. A beginner without any, who has skipped the
+    // tutorial, is offered the largest ones.
+    start(wheels, beginner = false) {
+      first = beginner ? WHEELS.length - 1 : 1;
       if (wheels !== level) crashes = rough = won = 0;
       level = wheels;
       inRace = 0;
@@ -45,14 +48,14 @@ export function createCoach() {
       inRace++;
       if (++crashes < CRASHES) return;
       crashes = 0;
-      suggest(level + 1);
+      suggest(level ? level + 1 : first);
     },
     finish(win) {
       offer = null;
       won = win ? won + 1 : 0;
       rough = !win && inRace >= ROUGH ? rough + 1 : 0;
       if (won >= RACES) suggest(level - 1);
-      else if (rough >= RACES) suggest(level + 1);
+      else if (rough >= RACES) suggest(level ? level + 1 : first);
     },
     decline() {
       if (offer > level) enough = true;

@@ -130,15 +130,60 @@ try {
   assert.equal(await saved(beginner), null);
   await beginner.locator("#country input").fill("France");
   await press(beginner, "Enter");
-  assert.equal(await saved(beginner), "3");
   // Learn to fly, with the controls it suggests. Drawing puts the list of countries away.
   for (let i = 0; i < 2; i++) {
     await beginner.evaluate(() => game.draw());
     await press(beginner, "Enter");
   }
   await until(beginner, () => game.state === "play" && game.mode === "learn");
+  assert.equal(await saved(beginner), "3");
   assert.ok(Math.abs((await pull(beginner)) - 0.0105) < 1e-9);
   await shot(beginner, "learn-wheels");
+  // Skipping the tutorial skips them. The settings bring them back, and so does a yes after many crashes.
+  const skipper = await open("/", null);
+  const texts = (page) => page.evaluate(() => {
+    const all = new Map(), { fillText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.fillText = function (s, x, y, ...rest) {
+      const at = this.getTransform().transformPoint({ x, y }), r = this.canvas.getBoundingClientRect();
+      all.set(s, [r.left + (at.x / this.canvas.width) * r.width, r.top + (at.y / this.canvas.height) * r.height]);
+      return fillText.call(this, s, x, y, ...rest);
+    };
+    game.draw();
+    CanvasRenderingContext2D.prototype.fillText = fillText;
+    return [...all];
+  });
+  const tap = async (page, s) => {
+    const at = new Map(await texts(page)).get(s);
+    assert.ok(at, `"${s}" is not on the screen`);
+    await page.touchscreen.tap(at[0], at[1] - 4);
+  };
+  await skipper.locator("#country input").fill("France");
+  await press(skipper, "Enter");
+  await tap(skipper, "Skip");
+  await until(skipper, () => game.state === "menu");
+  assert.equal(await saved(skipper), null);
+  await tap(skipper, "⚙ Settings");
+  await until(skipper, () => game.state === "settings");
+  await shot(skipper, "settings-wheels");
+  await tap(skipper, "Medium");
+  assert.equal(await saved(skipper), "2");
+  await tap(skipper, "Off");
+  assert.equal(await saved(skipper), "0");
+  await tap(skipper, "Back");
+  await tap(skipper, "▶ Race the bot");
+  await until(skipper, () => game.state === "play");
+  await skipper.evaluate(() => {
+    game.changeMap(NAMES.indexOf("Fjords"));
+    for (let i = 0; i < 181; i++) game.update();
+    for (let k = 0; k < 8; k++) {
+      Object.assign(game.P1, { x: 4031, y: 5, land: 0, dead: 0 });
+      game.update();
+    }
+    game.draw();
+  });
+  await skipper.locator("#coach").filter({ hasText: "Try Large?" }).waitFor({ timeout: 2000 });
+  await skipper.locator("#coach").getByRole("button", { name: "Yes" }).click();
+  assert.equal(await saved(skipper), "3");
   // A link that names a setting wins over that, and isn't kept.
   const linked = await open("/?mode=bot&map=fjords&wheels=1", null);
   await linked.locator("#country input").fill("France");
