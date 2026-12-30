@@ -10,7 +10,8 @@ Space Ace is a browser game: fly a small ship through a cave and collect circles
 - **Every push to `main` goes live.** Work on a branch, and merge only when the owner says so.
 - The repository is public. Never commit secrets or anything personal.
 - Cloudflare builds a preview of every other branch, with its own rooms, lobby and high scores. On a pull request, its comment has the link.
-- Each preview takes three of the 100 Durable Object classes on Cloudflare's free plan. If a branch build fails although `npx wrangler deploy --dry-run` works, there may be too many old previews. `npx wrangler preview delete --name <branch>` removes one, with its high scores. Ask the owner to run it for branches that are merged.
+- Each preview takes three of the 100 Durable Object classes on Cloudflare's free plan. If a branch build fails although `npx wrangler deploy --dry-run` works, there may be too many old previews. Cloudflare removes a preview, with its high scores, when its branch is deleted on GitHub. If one is left over, the owner can run `npx wrangler preview delete --name <branch>`.
+- Once the owner has said yes, merge through a pull request, not by pushing to `main`. GitHub can then delete the branch by itself, which it does only for merged pull requests. If the branch is still there afterwards, delete it or ask the owner to.
 - A new Durable Object class needs a binding and a migration in `wrangler.toml`, and the same binding under `[previews]`, or branch builds fail. Cloudflare can't roll back past a migration, so undo such a release with a new commit.
 
 ## Tests
