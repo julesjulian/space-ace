@@ -44,7 +44,7 @@ const MAPS = [
   [95041,13], [102960,13], [110879,3], [118798,5], [126717,7], [134636,7],
   [142555,5], [150474,7], [158394,7], [166312,9], [174231,5], [182150,11],
   [190069,7], [77331,9], [398200,9], [271828,9],
-  [314159,7], [700192,9], [441476,9],
+  [314159,7], [700192,9], [441476,9], [161803,15],
 ];
 const catalog = "1." + MAPS.map(([seed]) => seed).join(".");
 
@@ -108,7 +108,7 @@ export class Room extends DurableObject {
     }
     // Keep the score across reconnects, but start fresh for a different pairing.
     if (players.some((pid, i) => pid !== this.st.players[i])) this.st.wins = [0, 0];
-    this.st = { ...this.st, players, winner: null, map, pick: null, ask: null, bag: this.st.bag.filter((i) => i !== map), rid: this.st.rid + 1, taken: {}, live: true };
+    this.st = { ...this.st, players, winner: null, map, pick: null, ask: null, bag: this.st.bag.filter((i) => i !== map), rid: this.st.rid + 1, taken: {}, side: 0, live: true };
     this.save();
     // Some maps are different every round. The layout number makes both players build the same one.
     const layout = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -134,6 +134,14 @@ export class Room extends DurableObject {
     this.st.ask = null;
     this.save();
     this.all({ t, rid: this.st.rid });
+  }
+  // On Penrose, flying through a crossing turns the world to one side for both players, and only the circles there count.
+  turn(side) {
+    const st = this.st;
+    if (st.winner != null || (side !== 0 && side !== 1) || side === st.side) return;
+    st.side = side;
+    this.save();
+    this.all({ t: "side", rid: st.rid, side });
   }
   take(slot, i) {
     const st = this.st;
@@ -252,11 +260,14 @@ export class Room extends DurableObject {
     const a = this.att(ws), st = this.st;
     if (a.gone) return;
     const n = (v) => Math.max(-9999, Math.min(9999, +v || 0));
-    if (["s", "take", "resign", "withdraw", "next", "map", "mapyes", "mapno", "mapoff"].includes(m.t) && (!st.live || m.rid !== st.rid)) return;
+    if (["s", "take", "side", "resign", "withdraw", "next", "map", "mapyes", "mapno", "mapoff"].includes(m.t) && (!st.live || m.rid !== st.rid)) return;
     if (m.t === "s") {
       this.all({ t: "s", rid: st.rid, x: n(m.x), y: n(m.y), vx: n(m.vx), vy: n(m.vy), a: n(m.a), d: m.d ? 1 : 0, th: m.th ? 1 : 0 }, ws);
     } else if (m.t === "take") {
-      this.take(a.slot, m.i);
+      // Too late if the other player has just turned the world away from that circle.
+      if (m.side === undefined || m.side === st.side) this.take(a.slot, m.i);
+    } else if (m.t === "side") {
+      this.turn(m.side);
     } else if (m.t === "resign") {
       this.resign(a.slot);
     } else if (m.t === "withdraw") {

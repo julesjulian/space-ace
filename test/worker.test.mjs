@@ -167,6 +167,25 @@ test("a circle can only be taken once per round and only while live", async () =
   assert.deepEqual([a.sent.length, b.sent.length], before);
 });
 
+test("turning the world tells both players, and rules out circles on the other side", async () => {
+  const { room, ctx } = await makeRoom();
+  room.go(0);
+  const a = join(ctx, { slot: 0, pid: "a", room: "TEST" });
+  const b = join(ctx, { slot: 1, pid: "b", room: "TEST" });
+  const { rid } = room.st;
+  await send(room, a, { t: "side", rid, side: 1 });
+  for (const ws of [a, b]) assert.deepEqual(ws.sent.at(-1), { t: "side", rid, side: 1 });
+  const before = [a.sent.length, b.sent.length];
+  for (const bad of [{ side: 1 }, { side: 2 }, { side: "0" }, {}, { side: 0, rid: rid - 1 }]) await send(room, b, { t: "side", rid, ...bad });
+  await send(room, b, { t: "take", rid, i: 3, side: 0 });
+  assert.deepEqual([a.sent.length, b.sent.length], before);
+  assert.deepEqual(room.st.taken, {});
+  await send(room, b, { t: "take", rid, i: 3, side: 1 });
+  assert.deepEqual(room.st.taken, { 3: 1 });
+  room.go(0);
+  assert.equal(room.st.side, 0);
+});
+
 test("next round requires the current round id and resets claimed circles", async () => {
   const { room, ctx } = await makeRoom();
   room.st = { ...room.st, rid: 3, live: true, taken: { 1: 0 }, map: 2 };

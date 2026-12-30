@@ -80,11 +80,24 @@ The drawing has to come out the same on every device, or online players would fl
 | `tile` | The pattern is drawn on beyond the edge, which is still a wall. Shapes drawn with `P`, `Q` and `O` may reach past the edge, so a map can also draw its own surroundings there | `alhambra.js`, `nordstadt.js` |
 | `dim` | Quieter walls, and a minimap with bigger dots and no outlines. For a busy map. Avoid hues near 50 all the same: pads get lost, and dark yellow looks green | `nordstadt.js` |
 | `vary` | A function that builds the map from a layout number, for a map that's different every round. See below | `knossos.js` |
+| `forms` | Open tiles and wall tiles that ships can both ride through, with thin walls between them and striped crossings. See below | `penrose.js` |
 | `fineGrid` | With `circ`, a finer grid for the bot in narrow bends | `virtual-photon.js` |
 
 A new option also goes into `allowedOptions` in `test/maps.test.mjs`, with a test of what it does. New physics belongs in `physics.js`, behind an option, so that the other maps stay as they are. `gravAt()` is the place for a new kind of gravity: ships, debris and the bot all use it.
 
 Small changes in the pull matter a lot. On Broken Spoke, with the normal thrust of 0.13, a pull of 0.05 at the rim was too easy to escape and 0.09 was too strong. It has 0.07.
+
+### Riding through walls
+
+On a map with `forms`, ships fly through open tiles and wall tiles alike. What stops them is the edge between the two, and the crossings are tiles that are open on all sides.
+
+The colours depend on where the player is, in flight and on the minimap: the kind of tile you're in is black, and the other one has the wall colour. In a crossing, the side that the ship's nose points at is black (`forms.js`). Against an opponent, the world is the same for both: whoever flies out of a crossing turns the side they get to black, and only the circles there are shown and count. The other player can fly on through the purple, and turns it back at any crossing. Online, the Room keeps track of the side. The pattern goes on outside in much darker tiles that nobody can reach. The minimap shows only the part of the grid that the map fills, with plain dark grey around it. So you can always see which circles are on your side. A crossing is striped in black and the wall colour. The end of the map has the same line as the walls. Faint grey lines show the edges between tiles in the wall colour. What's black is plain.
+
+`forms` is `{ tiles, walls, rim, around }`. `tiles` holds three lists of polygons: the open tiles, the wall tiles and the crossings. The others are lists of lines `[x, y, x, y]`: `walls` along the edges that stop you, and `rim` along the end of the map. `around` holds two lists of polygons outside the map, which are only for show: the second is a little lighter.
+
+- Draw the tiles as open, then `walls` and `rim` as solid, 4 wide. They're the only thing a ship can hit, so physics needs nothing special. The bot gets thicker ones, since it looks for walls only every few pixels.
+- On Penrose, a tile's colour has nothing to do with its shape, so change the lists of middles in `penrose.js` to recolour it. The crossing on the right of the star is the only way out of it, and every crossing touches both colours.
+- Pads leave the tile below them as it is, and can't stand on the edge of a crossing.
 
 ### A map that's different every round
 

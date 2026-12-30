@@ -47,6 +47,7 @@ These are the owner's decisions so far. Follow them unless asked to change one.
 
 - Titles, results and buttons use the arcade font, Audiowide. Small text on the canvas is Georgia. `txt()` picks by size.
 - Boxes are dark, slightly rounded and thinly outlined, as in `resultBox()`. Touch buttons are round and glow. Reuse these styles.
+- On a map with `forms` (Penrose), black is the area that counts and the other one is purple, on the minimap too. Crossings are whole tiles striped in both, without a third colour and without walls, so you fly straight through. Flying alone, the side that the ship's nose points at in a crossing is black. Against an opponent, there's one world for both: flying out of a crossing turns the side you get to black, and circles show and count only there. The other player isn't harmed and flies on through the purple. Black and purple meet in the same thin edge as on other maps. Faint grey lines show the tiles in the purple areas only, and the pattern goes on outside the map in much darker tiles.
 - Keyboard keys are drawn as outlined keycaps wherever a text names one. Write `[Ctrl]` or `[←]` and draw the line with `keyTxt()`.
 - Yellow (`#ffdc3c`) marks pads and what matters right now. Green (`#7dff9a`) is you, purple (`#b79bff`) is the opponent.
 - On phones, nothing may cover the middle of the screen during a race.
