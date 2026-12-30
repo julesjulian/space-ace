@@ -176,19 +176,26 @@ export function createNavigation(physics, fx, p0, r) {
     }
     return true;
   }
-  // On a map with fx.forms, the circles on one side can be off (see setWorld in game.js). If only those are left, fly through a
-  // crossing to that side. If the bot is there already, it has to go to a crossing and back.
+  // On a map with fx.forms, the circles on one side can be off (see setWorld in game.js). Flying out of a crossing to that side
+  // turns them on. If the bot is there already, it has to go to a crossing and back.
   const goals = [...circ];
   for (const p of fx.forms?.tiles[2] || []) {
     const c = { x: p[0] + p[4], y: p[1] + p[5], crossing: 1 };
+    c.cell = Math.floor(c.y / T) * GW + Math.floor(c.x / T);
     goals.push(c);
-    fields.push(bfs(Math.floor(c.y / T) * GW + Math.floor(c.x / T)));
+    fields.push(bfs(c.cell));
   }
+  // For each goal, how much further it is from there to a circle, or -1 if there's no point in flying there. So the bot can weigh
+  // a circle that's on against the detour that turns on a closer one.
   function choice(b) {
-    if (!fx.forms || circ.some((c) => !c.t && !c.off)) return (c) => !c.t && !c.off && !c.crossing;
-    const off = circ.find((c) => !c.t);
-    if (off && !inCrossing(fx.forms, b) && sideOf(fx.forms, b) === off.side) return (c) => c.crossing;
-    return (c) => !c.t && !c.crossing;
+    if (!fx.forms) return (c) => (c.t ? -1 : 0);
+    const behind = !inCrossing(fx.forms, b) && circ.some((c) => c.off && c.side === sideOf(fx.forms, b));
+    return (c) => {
+      if (!c.crossing) return c.t || (c.off && behind) ? -1 : 0;
+      if (!behind) return -1;
+      const ways = circ.map((o, i) => (o.off && !o.t ? fields[i][c.cell] : -1)).filter((d) => d >= 0);
+      return ways.length ? Math.min(...ways) : -1;
+    };
   }
   function bot(b) {
     if (b.dead) return [0, 0, 0];
@@ -197,7 +204,7 @@ export function createNavigation(physics, fx, p0, r) {
       b.care = 0;
     } // caught a circle: back to full speed
     const c0 = Math.floor(b.y / T) * GW + Math.floor(b.x / T);
-    const wanted = choice(b);
+    const rest = goals.map(choice(b));
     let cell = c0,
       target = -1,
       bd = 1e9;
@@ -206,7 +213,7 @@ export function createNavigation(physics, fx, p0, r) {
         for (let ox = -rr; ox <= rr; ox++)
           goals.forEach((c, i) => {
             const o = neighbor(c0, oy * GW + ox),
-              d = !wanted(c) ? -1 : fields[i][o] + (c.tight && fields[i][o] >= 0 ? 40 : 0);
+              d = rest[i] < 0 || fields[i][o] < 0 ? -1 : rest[i] + fields[i][o] + (c.tight && fields[i][o] >= 0 ? 40 : 0);
             if (d >= 0 && d + Math.abs(ox) + Math.abs(oy) < bd) {
               bd = d + Math.abs(ox) + Math.abs(oy);
               target = i;

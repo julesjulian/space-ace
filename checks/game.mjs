@@ -88,6 +88,21 @@ try {
       };
     });
   });
+  // On Penrose, the bot turns the world for closer circles, instead of first collecting all that are on.
+  const left = await page.evaluate(async () => {
+    const game = await import("/game.js");
+    game.changeMap(NAMES.indexOf("Penrose"));
+    const on = () => game.circ.filter((c) => !c.t && !c.off);
+    const [{ side }] = on();
+    let before;
+    for (let frame = 0; frame < 6 * 60 * 60 && game.state === "play"; frame++) {
+      before = on().length;
+      game.update();
+      if (game.circ.some((c) => !c.off && c.side !== side)) return before;
+    }
+    return 0;
+  });
+  assert.ok(left > 0, "the bot leaves circles behind when others are closer");
   // The ship stays at the centre of the screen in every corner of every map, and beyond the North Pole there is only ocean.
   const camera = await page.evaluate(async () => {
     const game = await import("/game.js");
