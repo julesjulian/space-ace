@@ -2564,7 +2564,7 @@ function draw() {
     g.fill();
     txt("Back", W / 2, o + back, 26, "#cfd2ff");
     // Their licence asks for this credit. A tap opens it.
-    txt("Nordstadt: map data © OpenStreetMap contributors", W / 2, o + credit, 14, "#8f93c8");
+    txt("Nordstadt and Alpe d'Huez: map data © OpenStreetMap contributors", W / 2, o + credit, 14, "#8f93c8");
     fsIcon();
     return;
   }

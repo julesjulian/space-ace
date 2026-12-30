@@ -122,3 +122,5 @@ With `npm run dev` running, use `npm run test:online` in another terminal to exe
 ## Credits
 
 The streets, railway tracks and station building in the Nordstadt map come from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the Open Database License. They were extracted from the [Overture Maps](https://overturemaps.org/) release of December 2026. Settings carries the credit in the game, with a link to the licence.
+
+The lengths of the straights in the Alpe d'Huez map come from OpenStreetMap too, also by way of Overture Maps.
