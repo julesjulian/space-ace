@@ -39,7 +39,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
   const names = new Set();
   const seeds = new Set();
   const allowedOptions = new Set([
-    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "dim", "forms", "padgap", "climb",
+    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "dim", "forms", "padgap", "climb", "alone",
   ]);
 
   for (const { name, map, file } of maps) {
@@ -97,6 +97,10 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
     if ("climb" in options) {
       assert.ok(options.climb.length >= 4 && options.climb.length % 2 === 0, `${file}: climb`);
       assert.ok(options.climb.every(Number.isFinite), `${file}: climb should be numeric`);
+    }
+    if ("alone" in options) {
+      assert.ok(options.circ && options.alone.length >= 3, `${file}: alone needs circ too`);
+      for (const c of options.alone) assert.ok(c.length === 2 && c.every((v) => Number.isFinite(v) && v >= 0 && v <= 2016), `${file}: alone`);
     }
     if ("circ" in options) {
       assert.ok(Array.isArray(options.circ) && options.circ.length >= 3, `${file}: circ list`);
@@ -159,6 +163,19 @@ test("on Alpe d'Huez, a ship starts again from the last pad it came past, withou
   mask.fill(0);
   for (let i = 0; i < 100; i++) physics.step(ship, 0, 0, 0);
   assert.deepEqual([ship.x, ship.land, pads.indexOf(ship.pad)], [pads[3].x, 1, 3]);
+});
+
+test("42 takes 42 circles, out of 83 against an opponent and all of them in a time trial", () => {
+  const { map } = maps.find((m) => m.name === "42");
+  const { circ, alone } = map[4];
+  assert.equal(circ.length, 83);
+  assert.equal(alone.length, 42);
+  assert.equal(Math.floor(circ.length / 2) + 1, 42);
+  // A ship is about 20 long, so no two circles are caught at once.
+  for (const list of [circ, alone])
+    list.forEach(([x, y], i) => {
+      for (const [X, Y] of list.slice(i + 1)) assert.ok(Math.hypot(X - x, Y - y) > 30, `${x},${y} and ${X},${Y} are too close`);
+    });
 });
 
 test("Seven Seas uses the wraparound map options", () => {

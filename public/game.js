@@ -1473,7 +1473,8 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
       ),
     D = (x, y) => seeds.push([x, y]);
   m[3](P, C, K, S, Z, R, Q, O, D);
-  const fx = m[4] || {};
+  const fx = { ...m[4] };
+  if (mode == "time" && fx.alone) fx.circ = fx.alone;
   TORUS = !!fx.torus;
   WRAP = !!fx.wrap || TORUS;
   GD = fx.inv ? -1 : 1;

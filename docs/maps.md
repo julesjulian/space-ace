@@ -60,6 +60,7 @@ The drawing has to come out the same on every device, or online players would fl
 | --- | --- | --- |
 | `seed` | Required and unique. Fixes the rough edges, random pads and generated circles, and identifies the map in highscores and win counts | all |
 | `circ` | Circle positions, `[[x, y], …]`. An odd number, at least 3. Without it, 13 are placed at random | `fjords.js` |
+| `alone` | Other circle positions for a time trial, any number of them. Against an opponent, `circ` counts | `42.js` |
 | `pads` | How many landing pads to aim for, 4 by default | `breath.js` |
 | `stops` | Spots for extra pads | `alhambra.js` |
 | `padgap` | How far apart pads have to be, 350 by default | `alpe-dhuez.js` |
@@ -118,7 +119,7 @@ These are rules of thumb. Break one now and then if the map is better for it.
 - **One clear idea.** Each map is a place or a thing you recognise on the minimap: an ocean, a pumpkin, a molecule. Name it after that.
 - **The same look as the others.** One wall colour, black space, yellow pads. A new idea should show in the shape and the physics, not in new graphics.
 - **Tight spots a person can really fly.** Squeezing through a gap can make a map, as three of the circles in Seven Seas show. But a gap that's wide enough for the ship isn't always possible to fly, because gravity limits which way the ship can point. To hold its height it has to thrust upwards, so it can't fly a straight line sideways: it sinks, or it bobs up and down with its nose up. A narrow level passage is therefore much harder than a narrow vertical one, and needs more height than the ship's own size suggests. Think through how a player would fly each tight spot, with that map's gravity, and try it.
-- **Circles that pull players through the whole map,** with a real choice of order. Whoever gets more than half wins a race, and a time trial takes all of them. Maps with a long way round do well with 5 to 9.
+- **Circles that pull players through the whole map,** with a real choice of order. Whoever gets more than half wins a race, and a time trial takes all of them (or all of `alone`). Maps with a long way round do well with 5 to 9.
 - **Dangers have a reason.** If the walls are already hard enough, leave out rocks.
 
 The bot finishing shows that a map can be flown, not that it's fun or fair. For unusual physics, also try a simulated pilot that reacts slowly and makes mistakes, and compare its crashes with those on existing maps. A planner that looks ahead makes everything seem easy.

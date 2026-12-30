@@ -231,6 +231,33 @@ try {
   assert.deepEqual(mazes.stalled, []);
   assert.equal(new Set(mazes.seen).size, mazes.seen.length);
   console.log(`Bot finished ${mazes.seen.length} different mazes.`);
+  // A time trial takes every circle, and on a map with the alone option, those are other circles than in a race.
+  const solo = await browser.newPage();
+  solo.on("pageerror", (e) => errors.push(e.message));
+  await solo.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== "http://localhost" || url.pathname === "/times") return route.abort();
+    return route.fulfill({ path: fileURLToPath(new URL("../public" + url.pathname, import.meta.url)) });
+  });
+  await solo.addInitScript(() => {
+    localStorage.setItem("sa_country", "DE");
+    localStorage.setItem("sa_tutorial", "done");
+    window.requestAnimationFrame = () => {};
+  });
+  for (const [name, circles] of [["42", 42], ["seven-seas", 9]]) {
+    await solo.goto(`http://localhost/index.html?mode=time&map=${name}`);
+    const caught = await solo.evaluate(async () => {
+      const game = await import("/game.js");
+      for (let frame = 0; frame < 1000 && game.state === "play"; frame++) {
+        const c = game.circ.find((c) => !c.t);
+        Object.assign(game.P1, { x: c.x, y: c.y, vx: 0, vy: 0, land: 0 });
+        game.update();
+      }
+      return [game.mode, game.state, game.P1.n, game.circ.length];
+    });
+    assert.deepEqual(caught, ["time", "over", circles, circles], name);
+  }
+  console.log("A time trial takes every circle, which on 42 are 42.");
   assert.ok(races.length > 0);
   for (const race of races) {
     assert.equal(race.circles, race.expected, race.name);
