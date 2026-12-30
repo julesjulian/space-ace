@@ -54,7 +54,9 @@ Against a person, **Change Map** in the in-game menu asks the other player first
 
 Every time trial you finish goes into the high scores, so one player can hold all five places, and the map's five best times appear above your result a moment after you finish. While you fly, the map's high score is shown under the score as the time to beat, if it has one. Everyone sees only the country and the time. There are no accounts: each browser has a random ID, which marks your own runs for you and is never shown to anyone else.
 
-**Hall of Fame** in the main menu lists every map with its current record and the country that holds it. Yours are green.
+**Hall of Fame** in the main menu lists every map with its current record and the country that holds it. Your country's are green, and **(You)** marks those from this device. Pick a map to fly a time trial on it: tap or click it, or use the arrow keys and Enter. Going down past the last map gets you to the tabs, where ← and → switch, and then to Back.
+
+Its second tab, **Medals**, is a medal table like the one at the Olympics. On every map, the three quickest countries win gold, silver and bronze. Each country gets one medal per map, for its best run, so flying a map over and over doesn't fill the podium. Golds count first, then silvers, then bronzes. Your country is green, and if there are more countries than fit on the screen, it takes the last line.
 
 Times come from the player's device, so they can be faked. The Worker refuses anything under 6 seconds and more than 10 submissions a minute from one address. To remove a fake, open [Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/) in the Cloudflare dashboard for the `Ranking` object named `global` and delete its row from `runs` (`map` is the map's seed, `frames` is the time in 1/60 s).
 

@@ -490,14 +490,24 @@ export class Ranking extends DurableObject {
     return this.sql.exec("SELECT country, frames, player, id FROM runs WHERE map = ? ORDER BY frames, id LIMIT 5", map).toArray()
       .map((r) => ({ c: r.country, f: r.frames, ...(r.player === pid && { you: 1 }), ...(r.id === run && { now: 1 }) }));
   }
-  // The record on every map that has one, by seed, for the Hall of Fame.
-  records(pid) {
-    const all = {};
+  // For the Hall of Fame: the record on every map that has one, by seed, and the medal table. A map's gold, silver and
+  // bronze go to the three quickest countries, one each, or whoever flies a map over and over would take all three.
+  fame(pid) {
+    const records = {}, table = new Map(); // country → its medals
     for (const [seed] of MAPS) {
-      const [r] = this.sql.exec("SELECT country, frames, player FROM runs WHERE map = ? ORDER BY frames, id LIMIT 1", seed).toArray();
-      if (r) all[seed] = { c: r.country, f: r.frames, ...(r.player === pid && { you: 1 }) };
+      const placed = new Set();
+      for (const r of this.sql.exec("SELECT country, frames, player FROM runs WHERE map = ? ORDER BY frames, id", seed)) {
+        if (!placed.size) records[seed] = { c: r.country, f: r.frames, ...(r.player === pid && { you: 1 }) };
+        if (placed.has(r.country)) continue;
+        if (!table.has(r.country)) table.set(r.country, { c: r.country, g: 0, s: 0, b: 0 });
+        table.get(r.country)["gsb"[placed.size]]++;
+        placed.add(r.country);
+        if (placed.size === 3) break;
+      }
     }
-    return all;
+    // As at the Olympics, one gold beats any number of silvers.
+    const medals = [...table.values()].sort((x, y) => y.g - x.g || y.s - x.s || y.b - x.b || (x.c < y.c ? -1 : 1));
+    return { records, medals };
   }
   submit(map, { pid, c, f }) {
     const [{ id }] = this.sql.exec("INSERT INTO runs (map, player, country, frames, at) VALUES (?, ?, ?, ?, ?) RETURNING id", map, pid, c, f, Date.now()).toArray();
@@ -505,7 +515,7 @@ export class Ranking extends DurableObject {
   }
   async fetch(req) {
     const q = new URL(req.url).searchParams;
-    if (req.method === "GET" && !q.has("map")) return Response.json({ records: this.records(q.get("pid")) });
+    if (req.method === "GET" && !q.has("map")) return Response.json(this.fame(q.get("pid")));
     const map = Number(q.get("map"));
     if (!MAPS.some(([seed]) => seed === map)) return new Response("unknown map", { status: 400 });
     if (req.method === "GET") return Response.json({ top: this.top(map) });

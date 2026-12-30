@@ -10,6 +10,7 @@ Space Ace is a browser game: fly a small ship through a cave and collect circles
 - **Every push to `main` goes live.** Work on a branch, and merge only when the owner says so.
 - The repository is public. Never commit secrets or anything personal.
 - Cloudflare builds a preview of every other branch, with its own rooms, lobby and high scores. On a pull request, its comment has the link.
+- Each preview takes three of the 100 Durable Object classes on Cloudflare's free plan. If a branch build fails although `npx wrangler deploy --dry-run` works, there may be too many old previews. `npx wrangler preview delete --name <branch>` removes one, with its high scores. Ask the owner to run it for branches that are merged.
 - A new Durable Object class needs a binding and a migration in `wrangler.toml`, and the same binding under `[previews]`, or branch builds fail. Cloudflare can't roll back past a migration, so undo such a release with a new commit.
 
 ## Tests
@@ -48,6 +49,7 @@ These are the owner's decisions so far. Follow them unless asked to change one.
 - Titles, results and buttons use the arcade font, Audiowide. Small text on the canvas is Georgia. `txt()` picks by size.
 - Boxes are dark, slightly rounded and thinly outlined, as in `resultBox()`. Touch buttons are round and glow. Reuse these styles.
 - On a map with `forms` (Penrose), black is the area that counts and the other one is purple, on the minimap too. Crossings are whole tiles striped in both, without a third colour and without walls, so you fly straight through. Flying alone, the side that the ship's nose points at in a crossing is black. Against an opponent, there's one world for both: flying out of a crossing turns the side you get to black, and circles show and count only there. The other player isn't harmed and flies on through the purple. Black and purple meet in the same thin edge as on other maps. Faint grey lines show the tiles in the purple areas only, and the pattern goes on outside the map in much darker tiles.
+- Arrow keys move the way things are laid out on the screen: left and right change columns, and tabs switch only once you've reached them.
 - Keyboard keys are drawn as outlined keycaps wherever a text names one. Write `[Ctrl]` or `[←]` and draw the line with `keyTxt()`.
 - Yellow (`#ffdc3c`) marks pads and what matters right now. Green (`#7dff9a`) is you, purple (`#b79bff`) is the opponent.
 - On a map with `climb` (Alpe d'Huez), only the pad you'd start again from after a crash shows, in the usual yellow. The others are invisible.
@@ -62,6 +64,7 @@ These are the owner's decisions so far. Follow them unless asked to change one.
 - Show something only when it's useful. With nobody else online there's no lobby, and a run outside the top five gets no line.
 - No accounts, names or sign-ups. Others see your country and, in Telegram, your first name in a race or the online line. High scores show only country and time.
 - The time trial has one time to beat, the map's high score. There's no personal best next to it.
+- The Hall of Fame opens on the records, where picking a map starts a time trial on it. The medal table is its second tab, by country only, since the same people play on several devices but pick the same country on each.
 - Words match the mode: a time trial has Restart, since a rematch takes an opponent.
 - After a race in any mode, the result shows at once, the table after 1.5 seconds and the buttons after 3.
 - Only finished races count. Restarting or leaving a bot race is never a loss. Against a person, leaving is free until the first circle and a resignation after that. A lost connection counts for nobody.

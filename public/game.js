@@ -560,6 +560,10 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     changeMap(map);
   }
+  if (state == "fame" && e.code.startsWith("Arrow")) {
+    e.preventDefault();
+    fameKey(e.code);
+  }
   if ((state == "menu" || state == "welcome") && (e.code == "ArrowUp" || e.code == "ArrowDown")) {
     e.preventDefault();
     const n = menuLines().length;
@@ -1015,6 +1019,7 @@ cv.addEventListener("pointerdown", (e) => {
   click(e);
 });
 cv.addEventListener("pointermove", (e) => {
+  if (state == "fame" && e.pointerType == "mouse") fameSel = fameHit(...cpos(e));
   if (aim && e.pointerId === aim.id) {
     e.preventDefault();
     aimUpdate(e);
@@ -1065,7 +1070,13 @@ function click(e) {
     else if (y >= back - 34 && y < back + 16) toMenu("settings");
     else if (y >= back + 16 && y < credit + 30 && Math.abs(mx - W / 2) < 220) openLink(OSM);
   } else if (state == "fame") {
-    if (!e || y + oy() >= H - 64) toMenu("fame");
+    const tab = has && fameLayout().tabs.find((t) => mx >= t.x && mx < t.x + t.w && my >= t.y && my < t.y + t.h);
+    const pick = has ? fameHit(mx, my) : fameAt();
+    if (tab) {
+      fameTab = tab.id;
+      fameSel = "tabs";
+    } else if (pick >= 0) solo("time", MAP_ORDER[pick]);
+    else if (has ? pick == "back" : pick != "tabs") toMenu("fame");
   } else if (state == "join") {
     if (!e || (y >= 330 && y < 410)) startMP(room, false, null, pick);
     else if (y >= 520) back();
@@ -1114,7 +1125,10 @@ function choose(id) {
   } else if (id == "friend") startMP(Math.random().toString(36).slice(2, 7).toUpperCase(), true);
   else if (id == "fame") {
     state = "fame";
-    times.loadRecords();
+    fameTab = "records";
+    fameSel = 0;
+    fameCol = 0;
+    times.loadFame();
   } else if (id == "settings") {
     state = "settings";
     selKey = "";
@@ -2262,38 +2276,165 @@ function drawHighscores() {
     g.fillText(cname(c) + (you ? " (You)" : ""), x + 54, ry, room); // the longest country names get squeezed
   });
 }
-// The Hall of Fame: every map with its record, in as few columns as fit the screen's height, so nothing scrolls.
-function drawFame() {
+// The medals as the Worker names them, and their colours.
+const MEDALS = [
+  ["g", "#ffdc3c"],
+  ["s", "#d5dae6"],
+  ["b", "#d98f56"],
+];
+// The Hall of Fame has two views under one title: every map with its record, and the medals by country.
+let fameTab = "records",
+  fameSel = 0, // what the mouse is over or the arrow keys have picked: a map's place in the list, "tabs", "back" or -1
+  fameCol = 0; // the column you left for the tabs, to return to
+const FAME_TABS = [
+  ["records", "Records"],
+  ["medals", "Medals"],
+];
+// The maps go in as few columns as fit the screen's height, so nothing scrolls. The medals start at the same height,
+// so that the title stays put when you switch. The tabs are at the bottom, because the online line can cover the top.
+function fameLayout() {
   const top = 120, // leaves room for the online line, which sits at the top of the screen
-    space = H - top - 64,
+    space = H - top - 122,
     most = Math.max(1, Math.floor((W - 20) / 240));
   let cols = Math.min(2, most);
   while (cols < most && Math.ceil(NAMES.length / cols) * 48 > space) cols++;
   const rows = Math.ceil(NAMES.length / cols),
     row = Math.min(58, space / rows),
     cw = Math.min(360, (W - 20) / cols),
-    x0 = (W - cols * cw) / 2,
-    y0 = top + (space - rows * row) / 2,
+    y0 = top + (space - rows * row) / 2;
+  return {
+    rows,
+    row,
+    cw,
+    x0: (W - cols * cw) / 2,
+    y0,
+    tabs: FAME_TABS.map(([id, label], i) => ({ id, label, x: W / 2 - 146 + i * 150, y: H - 110, w: 142, h: 40 })),
+  };
+}
+// The maps can only be picked while they show.
+const fameAt = () => (fameSel >= 0 && !(fameTab == "records" && times.records) ? -1 : fameSel);
+// The arrow keys move the way things are laid out: the columns of maps, then the tabs, then Back.
+function fameKey(code) {
+  const { rows } = fameLayout(),
+    n = MAP_ORDER.length,
+    maps = fameTab == "records" && !!times.records,
+    at = fameAt(),
+    side = code == "ArrowRight" ? 1 : code == "ArrowLeft" ? -1 : 0,
+    down = code == "ArrowDown",
+    last = (col) => Math.min(n, (col + 1) * rows) - 1; // the bottom of a column; the last one may be shorter
+  if (at == "tabs") {
+    if (side) fameTab = side < 0 ? "records" : "medals";
+    else if (down) fameSel = "back";
+    else if (maps) fameSel = last(Math.min(fameCol, Math.ceil(n / rows) - 1));
+  } else if (at == "back") {
+    if (!side && !down) fameSel = "tabs";
+  } else if (at < 0) fameSel = maps ? 0 : "tabs";
+  else {
+    const col = Math.floor(at / rows),
+      to = col + side;
+    if (side) {
+      if (to >= 0 && to * rows < n) fameSel = Math.min(at + side * rows, n - 1);
+    } else if (!down) fameSel = at % rows ? at - 1 : at;
+    else if (at < last(col)) fameSel = at + 1;
+    else {
+      fameCol = col;
+      fameSel = "tabs";
+    }
+  }
+}
+// What's at a point: a map, by its place in the list, "back" or -1.
+function fameHit(x, y) {
+  if (y >= H - 64) return "back";
+  const { rows, row, cw, x0, y0 } = fameLayout(),
+    c = Math.floor((x - x0) / cw),
+    i = Math.floor((y - y0 + 4) / row), // a line's text starts a little below its top
+    k = c * rows + i;
+  return fameTab == "records" && times.records && c >= 0 && i >= 0 && i < rows && k < MAP_ORDER.length ? k : -1;
+}
+function drawFame() {
+  const at = fameLayout(),
     { records, failed } = times;
-  txt("Hall of Fame", W / 2, y0 - 44, 48, "#b9bdff");
+  txt("Hall of Fame", W / 2, at.y0 - 44, 48, "#b9bdff");
+  for (const { id, label, x, y, w, h } of at.tabs) {
+    const on = id == fameTab;
+    if (on) {
+      g.strokeStyle = !TOUCH && fameSel == "tabs" ? "#ffdc3c" : "#b9bdff";
+      g.lineWidth = 2;
+      g.beginPath();
+      g.roundRect(x, y, w, h, 12);
+      g.stroke();
+    }
+    txt(label, x + w / 2, y + 28, 24, on ? "#e4e5ff" : "#8f93c8");
+  }
+  if (!TOUCH && fameSel == "back") {
+    g.strokeStyle = "#ffdc3c";
+    g.lineWidth = 2;
+    g.beginPath();
+    g.roundRect(W / 2 - 71, H - 57, 142, 42, 12);
+    g.stroke();
+  }
   txt("Back", W / 2, H - 28, 26, "#cfd2ff");
   if (!records) return txt(failed ? "Can\u2019t load the records right now" : "Loading…", W / 2, H / 2, 20, "#8f93c8");
+  txt(fameTab == "medals" ? "the three quickest countries on every map" : "pick a map to go for its record", W / 2, at.y0 - 14, 17, "#8f93c8");
+  if (fameTab == "medals") drawMedals(at.y0);
+  else drawRecords(at, records);
+}
+function drawRecords({ rows, row, cw, x0, y0 }, records) {
   MAP_ORDER.forEach((mi, k) => {
     // Alphabetical down each column, unlike Change Map, because here you read rather than steer through a grid.
     const x = x0 + Math.floor(k / rows) * cw + 14,
       y = y0 + (k % rows) * row,
       right = x + cw - 28,
-      r = records[MAPS[mi][4].seed];
+      r = records[MAPS[mi][4].seed],
+      mine = r?.c == myC; // on another of your devices, or a compatriot's
     let room = cw - 28;
+    if (!TOUCH && k == fameSel) {
+      g.strokeStyle = "#ffdc3c";
+      g.lineWidth = 2;
+      g.beginPath();
+      g.roundRect(x - 10, y - 3, cw - 8, Math.min(row - 2, 50), 10);
+      g.stroke();
+    }
     if (r) {
       const time = fmt(r.f);
-      txt(time, right, y + 20, 24, r.you ? "#7dff9a" : "#ffdc3c", "right");
+      txt(time, right, y + 20, 24, r.you || mine ? "#7dff9a" : "#ffdc3c", "right");
       room -= g.measureText(time).width + 12;
     }
     txt("", x, y, 24, "#cfd2ff", "left");
     g.fillText(NAMES[mi], x, y + 20, room);
-    txt("", x, y, 17, r?.you ? "#7dff9a" : "#8f93c8", "left");
+    txt("", x, y, 17, r?.you || mine ? "#7dff9a" : "#8f93c8", "left");
     g.fillText(r ? cname(r.c) + (r.you ? " (You)" : "") : "no record yet", x, y + 39, cw - 28);
+  });
+}
+// The medal table, laid out as at the Olympics. Yours is green, and if there are more countries than fit, it takes the last line.
+function drawMedals(y0) {
+  const all = times.medals || [];
+  if (!all.length) return txt("no medals yet", W / 2, H / 2, 20, "#8f93c8");
+  const w = Math.min(W - 40, 560),
+    x = (W - w) / 2,
+    row = 42,
+    right = x + w - 4,
+    cols = [right - 204, right - 144, right - 84], // the middle of each medal's column
+    fit = Math.max(1, Math.floor((H - 122 - y0 - 40) / row)),
+    mine = all.findIndex((m) => m.c == myC),
+    shown = all.slice(0, fit);
+  if (mine >= fit) shown[fit - 1] = all[mine];
+  MEDALS.forEach(([, col], i) => {
+    g.fillStyle = col;
+    g.beginPath();
+    g.arc(cols[i], y0 + 14, 11, 0, 6.283);
+    g.fill();
+  });
+  txt("total", right, y0 + 20, 18, "#8f93c8", "right");
+  shown.forEach((m, i) => {
+    const y = y0 + 68 + i * row,
+      you = m.c == myC,
+      place = all.findIndex((o) => MEDALS.every(([k]) => o[k] == m[k])) + 1; // level countries share a place
+    txt(place, x + 4, y, 25, "#8f93c8", "left");
+    MEDALS.forEach(([k, col], j) => txt(m[k], cols[j], y, 25, m[k] ? col : "#556"));
+    txt(m.g + m.s + m.b, right, y, 25, "#cfd2ff", "right");
+    txt("", x, y, 25, you ? "#7dff9a" : "#cfd2ff", "left");
+    g.fillText(cname(m.c), x + 48, y, cols[0] - 36 - x - 48); // the longest country names get squeezed
   });
 }
 // The tutorial starts with this on a touch screen: the three ways to steer, each with a small picture.
@@ -3175,4 +3316,4 @@ if (typeof location != "undefined") {
   }
 }
 
-export { changeMap, update, draw, state, mode, W, H, camx, camy, P1, P2, need, circ, pads, physics, WP as openPath };
+export { changeMap, update, draw, state, mode, W, H, camx, camy, P1, P2, need, circ, pads, physics, WP as openPath, fameTab, fameSel, fameLayout, MAP_ORDER, map };

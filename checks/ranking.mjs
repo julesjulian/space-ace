@@ -95,17 +95,81 @@ try {
     const H = await page.evaluate(() => game.H);
     await tap(H / 2 + 446 - 300);
     assert.equal(await page.evaluate(() => game.state), "fame");
-    const { records } = await (await answer).json();
+    const { records, medals } = await (await answer).json();
+    assert.ok(medals.some((m) => m.c === record.c && m.g > 0), "the record's country has its gold");
     assert.deepEqual([records[13].c, records[13].f], [record.c, record.f]);
     await page.waitForTimeout(300);
     await shot(page, name);
+    // The medals are the second tab, by tap or arrow key, and the next visit starts with the records again.
+    const tab = () => page.evaluate(() => game.fameTab);
+    assert.equal(await tab(), "records");
+    // The arrow keys follow the layout: columns, then down to the tabs, then Back.
+    const { rows, n } = await page.evaluate(() => ({ rows: game.fameLayout().rows, n: game.MAP_ORDER.length }));
+    const lastCol = (Math.ceil(n / rows) - 1) * rows;
+    const press = async (key, times = 1) => {
+      for (let i = 0; i < times; i++) await page.keyboard.press("Arrow" + key);
+      return page.evaluate(() => game.fameSel);
+    };
+    assert.equal(await press("Left"), 0);
+    assert.equal(await press("Right"), rows);
+    assert.equal(await press("Down"), rows + 1);
+    assert.equal(await press("Down", rows - 2), 2 * rows - 1);
+    assert.equal(await press("Right", 9), n - 1, "a shorter last column takes you to its end");
+    assert.equal(await press("Up", 99), lastCol);
+    assert.equal(await press("Left", 9), 0);
+    assert.equal(await tab(), "records");
+    assert.equal(await press("Down", rows), "tabs");
+    assert.equal(await press("Up"), rows - 1);
+    await press("Down");
+    await press("Right");
+    assert.equal(await tab(), "medals");
+    assert.equal(await press("Up"), "tabs", "there's nothing to pick among the medals");
+    await page.keyboard.press("Enter");
+    assert.equal(await page.evaluate(() => game.state), "fame");
+    await page.waitForTimeout(100);
+    await shot(page, name.replace("fame", "tabs"));
+    assert.equal(await press("Down", 2), "back");
+    await page.waitForTimeout(100);
+    await shot(page, name.replace("fame", "back"));
+    for (const id of ["records", "medals"]) {
+      await page.evaluate((id) => {
+        const t = game.fameLayout().tabs.find((t) => t.id === id);
+        const c = document.getElementById("c"), r = c.getBoundingClientRect();
+        c.dispatchEvent(new PointerEvent("pointerdown", {
+          clientX: r.left + ((t.x + t.w / 2) * r.width) / game.W, clientY: r.top + ((t.y + t.h / 2) * r.height) / game.H, bubbles: true,
+        }));
+      }, id);
+      assert.equal(await tab(), id);
+    }
+    await page.waitForTimeout(100);
+    await shot(page, name.replace("fame", "medals"));
     await tap(H - 36);
     assert.equal(await page.evaluate(() => game.state), "menu");
     await page.waitForTimeout(100);
     await shot(page, name.replace("fame", "menu"));
+    // Pick a map to fly a time trial on it: the last one in the first column by tap, then the second in the list by key: the first is picked already.
+    for (const byKey of [false, true]) {
+      await page.reload();
+      await page.evaluate(async () => { window.game = await import("/game.js"); });
+      const loaded = page.waitForResponse((r) => r.url().includes("/times?pid="));
+      await tap(H / 2 + 446 - 300);
+      await loaded;
+      await page.waitForTimeout(100);
+      if (byKey) for (const key of ["ArrowDown", "Enter"]) await page.keyboard.press(key);
+      else await page.evaluate(() => {
+        const { x0, y0, cw, row, rows } = game.fameLayout();
+        const c = document.getElementById("c"), r = c.getBoundingClientRect();
+        c.dispatchEvent(new PointerEvent("pointerdown", {
+          clientX: r.left + ((x0 + cw / 2) * r.width) / game.W, clientY: r.top + ((y0 + (rows - 0.5) * row) * r.height) / game.H, bubbles: true,
+        }));
+      });
+      const [map, ...where] = await page.evaluate((byKey) =>
+        [game.MAP_ORDER[byKey ? 1 : game.fameLayout().rows - 1], game.state, game.mode, game.map], byKey);
+      assert.deepEqual(where, ["play", "time", map]);
+    }
   }
   assert.deepEqual(errors, []);
-  console.log("High scores: submitting, order, own place, privacy, restart and the Hall of Fame passed.");
+  console.log("High scores: submitting, order, own place, privacy, restart and the Hall of Fame with its medals and time trials passed.");
 } finally {
   await browser.close();
 }
