@@ -406,7 +406,8 @@ const MW = 150;
 let physics,
   GD = 1,
   TORUS = false,
-  AIR = false;
+  AIR = false,
+  CLIMB = false;
 let msel = 0,
   WRAP = false,
   WE = null,
@@ -1477,6 +1478,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   WRAP = !!fx.wrap || TORUS;
   GD = fx.inv ? -1 : 1;
   AIR = !!fx.air;
+  CLIMB = !!fx.climb;
   // fx.rag: roughen every wall by stamping small open and solid blobs along the edges
   if (fx.rag) {
     const d = q.getImageData(0, 0, WW, HH).data,
@@ -1529,7 +1531,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
         f >= HH - 60 ||
         x < 60 ||
         x > WW - 60 ||
-        pads.some((p) => Math.hypot(p.mx - x, p.my - f) < 350) ||
+        pads.some((p) => Math.hypot(p.mx - x, p.my - f) < (fx.padgap || 350)) ||
         (strict && !roomy(x, f))
       )
         return 0;
@@ -1540,7 +1542,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
         f <= 60 ||
         x < 60 ||
         x > WW - 60 ||
-        pads.some((p) => Math.hypot(p.mx - x, p.my - f) < 350) ||
+        pads.some((p) => Math.hypot(p.mx - x, p.my - f) < (fx.padgap || 350)) ||
         (strict && !roomy(x, f))
       )
         return 0;
@@ -1797,7 +1799,8 @@ function drawPads(ctx, width) {
   ctx.strokeStyle = "#ffdc3c";
   ctx.lineWidth = width;
   ctx.beginPath();
-  for (const p of pads) {
+  // fx.climb: only the pad you'd start again from after a crash shows
+  for (const p of CLIMB ? [P1.home] : pads) {
     ctx.moveTo(p.mx - p.hw, p.my);
     ctx.lineTo(p.mx + p.hw, p.my);
   }
@@ -1823,7 +1826,7 @@ function buildMini(side) {
     m.stroke(WE);
   }
   if (FORMS) drawForms(m, FORMS.miniWall, side, S / k);
-  drawPads(m, (2 * S) / k);
+  if (!CLIMB) drawPads(m, (2 * S) / k); // there, the pad that shows changes during the race
   return c;
 }
 // Bubble pop when a circle is caught: the circle's ring bursts outward and fades, flinging a few droplets
@@ -2836,6 +2839,10 @@ function draw() {
   if (duel()) {
     g.fillStyle = P2.col;
     g.fillRect(left + P2.x * k - 2, top + P2.y * k - 2, 4, 4);
+  }
+  if (CLIMB) {
+    g.fillStyle = "#ffdc3c";
+    g.fillRect(left + P1.home.x0 * k - 1, top + P1.home.py * k - 1, (P1.home.x1 - P1.home.x0) * k + 2, 2);
   }
   g.fillStyle = P1.col;
   g.fillRect(left + P1.x * k - 2.5, top + P1.y * k - 2.5, 5, 5);
