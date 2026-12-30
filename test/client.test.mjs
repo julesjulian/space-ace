@@ -3,6 +3,7 @@ import { createBack } from "../public/back.js";
 import { findCountries } from "../public/country.js";
 import { lobbyLine } from "../public/lobby.js";
 import { mapLine } from "../public/map-ask.js";
+import { WHEELS, createCoach, wheelSpots, wheelsLine } from "../public/wheels.js";
 import { createTimes } from "../public/times.js";
 import { createRecord } from "../public/record.js";
 import assert from "node:assert/strict";
@@ -264,6 +265,68 @@ test("countries are found by any word, without accents, and by their other names
   assert.equal(codes("land"), "", "only from the start of a word");
 });
 
+test("training wheels are suggested after many crashes or rough races, and taken down after wins", () => {
+  const times = (n, f) => { for (let i = 0; i < n; i++) f(); };
+  const coach = createCoach();
+  coach.start(0);
+  times(7, coach.crash);
+  coach.circle();
+  times(7, coach.crash);
+  assert.equal(coach.offer, null);
+  coach.crash();
+  assert.equal(coach.offer, 1);
+  assert.match(wheelsLine(0, 1).text, /Small/);
+  // Two rough races in a row, though not two clean ones that you just lost.
+  coach.start(1);
+  times(2, () => { coach.finish(false); coach.start(1); });
+  assert.equal(coach.offer, null);
+  times(2, () => { coach.start(1); times(4, coach.crash); coach.circle(); coach.finish(false); });
+  assert.equal(coach.offer, 2);
+  // After a no it doesn't bring up larger ones again.
+  coach.decline();
+  times(20, coach.crash);
+  assert.equal(coach.offer, null);
+  // Wins take them down, one step at a time. A no puts that off for three more.
+  coach.start(1);
+  coach.finish(true);
+  assert.equal(coach.offer, null);
+  coach.finish(true);
+  assert.equal(coach.offer, 0);
+  assert.match(wheelsLine(1, 0).text, /take them off/);
+  coach.decline();
+  times(2, () => coach.finish(true));
+  assert.equal(coach.offer, null);
+  coach.finish(true);
+  assert.equal(coach.offer, 0);
+  // Nothing beyond either end.
+  const top = createCoach();
+  top.start(WHEELS.length - 1);
+  times(8, top.crash);
+  assert.equal(top.offer, null);
+  // Whoever skipped the tutorial is offered the largest ones.
+  const skipped = createCoach();
+  skipped.start(0, true);
+  times(8, skipped.crash);
+  assert.equal(skipped.offer, WHEELS.length - 1);
+  const off = createCoach();
+  off.start(0);
+  times(5, () => off.finish(true));
+  assert.equal(off.offer, null);
+});
+
+test("with training wheels the pull and the thrust shrink and nothing else does", () => {
+  const mask = new Uint8Array(WW * HH);
+  const fly = (options) => {
+    const physics = createPhysics({ mask, pads: [], options });
+    const s = physics.spawn({ x: 2000, py: 2000, air: 1 }, "x");
+    physics.step(s, 0, 0, 1);
+    return [physics.gravAt(0, 0)[1], s.vy];
+  };
+  const [pull, up] = fly({}), [eased, slower] = fly({ ease: [0.5, 0.5] });
+  assert.ok(Math.abs(eased - pull / 2) < 1e-9);
+  assert.ok(Math.abs(slower - up / 2) < 1e-9);
+});
+
 test("Back stays in the game while there is something to go back from, and leaves from the main menu", () => {
   const entries = [null],
     on = {};
@@ -304,4 +367,26 @@ test("Back stays in the game while there is something to go back from, and leave
   key.sync();
   assert.equal(i, 0, "the main menu drops the spare entries");
   assert.equal(backs, 3);
+});
+
+test("training wheels stop a slow drift into a wall, more so when they're bigger, but not a crash with the nose first", () => {
+  const mask = new Uint8Array(WW * HH);
+  for (let y = 0; y < HH; y++) mask.fill(1, y * WW + 1100, (y + 1) * WW); // rock from x = 2200 on
+  // Drifting at the wall with the nose up, or pointing at it, for ten seconds without gravity.
+  const survives = (level, speed, a = -Math.PI / 2) => {
+    const physics = createPhysics({ mask, pads: [], options: { ease: [0, 1] }, wheels: wheelSpots(level), bump: WHEELS[level].bump });
+    const s = Object.assign(physics.spawn({ x: 2150, py: 2000, air: 1 }, "x"), { a, vx: speed });
+    for (let i = 0; i < 600; i++) if (physics.step(s, 0, 0, 0) === "crash") return false;
+    assert.ok(s.vx < 0 && s.vx > -speed, "it bounces off more slowly than it came");
+    return true;
+  };
+  const fastest = WHEELS.map((_, level) => {
+    let v = 0;
+    while (v < 10 && survives(level, v + 0.1)) v += 0.1;
+    return v;
+  });
+  assert.equal(fastest[0], 0);
+  for (let i = 1; i < fastest.length; i++) assert.ok(fastest[i] > fastest[i - 1] + 0.2, String(fastest));
+  assert.ok(fastest[1] > 1 && fastest[3] < 4, String(fastest));
+  assert.equal(survives(3, 1, 0), false);
 });

@@ -24,6 +24,16 @@ The browser remembers this as `sa_tutorial`, which is `new` or `done`.
 
 The default is **Multi-touch**: the left half of the screen thrusts, the right half turns. **Aim stick** and **Slider** are under **Settings**, which explains the one you've chosen, and under **Change Controls** in the in-game menu. Whoever picked one keeps it.
 
+## Training wheels
+
+A new player starts with training wheels on, the largest ones, from the tutorial on. Skipping the tutorial skips them too, until the player opens it after all. Someone who arrives by a link, and so isn't offered the tutorial, has them on. Whoever played before keeps the real game. **Settings** and **Training Wheels** in the in-game menu have four settings: Off, Small, Medium and Large. Each step up weakens gravity and thrust together, makes the circles bigger and slows the bot down. The ship gets wheels beside its wing tips. They collect circles too, and they're bumpers: they push the ship away from a wall it drifts into slowly, the more so the bigger they are. They don't stop a fast crash or one with the nose first. The results don't count for high scores or wins and losses. The numbers are in `public/wheels.js`. On Hadrons the ship flies as usual, since its magnets have to match its push.
+
+The game suggests a step up after eight crashes in a row without a circle, or after two rough losses in a row, and a step down after two wins in a row. Someone who skipped the tutorial is offered the largest ones right away. It only ever asks. After a no, it doesn't bring up larger wheels again until the page reloads.
+
+Against a person, both ships fly as gently as the larger of the two settings says, and each player has their own size of circles. The Room tells both at the start, so a change during a race is for the next one. Such a race counts for neither player's statistics.
+
+The browser remembers the setting as `sa_wheels`. `?wheels=2` in a link tries one out without keeping it.
+
 ## The in-game menu
 
 During a race and after it, the square button at the right below the minimap opens the menu, on phones and computers. So does a tap on the minimap itself. The square at the left switches fullscreen, where the browser allows it. On other screens that button is in the bottom right corner. `P` and `M` work too, and so does the browser's Back, which is the Back gesture on Android. Back again closes the menu, and on other screens it leads one step back towards the main menu, where it leaves the page as usual. Inside Telegram, Telegram's own back button does all this, so there's only the fullscreen button below the minimap and tapping the minimap does nothing.
@@ -121,6 +131,7 @@ With `npm run dev` running, use `npm run test:online` in another terminal to exe
 - `src/worker.js` runs one Durable Object per invite code. It checks the ordered map seeds before admitting a player, relays ship positions, awards circles, and tracks wins for the current pair. Each round has its own ID so delayed messages cannot affect the next race.
 - `public/forms.js` works out which side of the Penrose map a ship is on. That decides the colours and, against an opponent, which circles count.
 - `public/map-ask.js` shows the question about a new map during an online race. The Room decides whether an answer still counts.
+- `public/wheels.js` holds the training wheels' settings and decides when to suggest a step up or down.
 - One `Lobby` Durable Object, also in `src/worker.js`, knows who is free to race and passes challenges between them. An accepted challenge sends both players to a `Room` with a new code. It never shares player IDs, since those reclaim seats in a room. It keeps everything on the sockets and uses no timers, so it can hibernate and stay within the free plan. `public/lobby.js` is the page's side of it.
 - One `Ranking` Durable Object keeps the time trial times in its own SQLite table, so there is no separate database to set up. `public/times.js` is the page's side of it.
 - Telegram notifications use the same Durable Object binding with a separate object per verified Telegram user to enforce the one-minute cooldown across rooms.

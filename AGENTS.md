@@ -18,7 +18,7 @@ Space Ace is a browser game: fly a small ship through a cave and collect circles
 | --- | --- | --- |
 | `npm test` | Map files, game logic, Worker | Nothing beyond Node |
 | `npm run test:game` | Every map in a real browser: pads, camera, and whether the bot can win. Clicks in the in-game menu | Chromium |
-| `npm run test:online` | Country question, tutorial, rooms, lobby, high scores, notifications | Chromium, and `npm run dev` running |
+| `npm run test:online` | Country question, tutorial, rooms, lobby, high scores, notifications, training wheels | Chromium, and `npm run dev` running |
 
 Run the first two after any change to the game or a map, and the third after a change to the Worker or anything online.
 
@@ -66,6 +66,7 @@ These are the owner's decisions so far. Follow them unless asked to change one.
 - After a race in any mode, the result shows at once, the table after 1.5 seconds and the buttons after 3.
 - Only finished races count. Restarting or leaving a bot race is never a loss. Against a person, leaving is free until the first circle and a resignation after that. A lost connection counts for nobody.
 - Against a person, changing the map during a race needs their yes, and the race they leave counts for nobody. A no is worded kindly and the race goes on.
+- New players start with the largest training wheels, tutorial included. Skipping the tutorial skips them, and the settings and an offer after many crashes bring them back. Training wheels make flying gentler for both players in a race, so that neither is slower, but only whoever has them on gets bigger circles. Results with them on don't count. The game suggests a step up or down and never changes it by itself. They have to be easy to see on the ship. They collect circles and soften slow bumps into walls, more so the bigger they are, but don't prevent real crashes.
 - New defaults don't override what a player has picked.
 
 ## Style

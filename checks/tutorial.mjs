@@ -163,7 +163,7 @@ try {
   assert.ok(box.y + box.height <= 601, "on screen, below the canvas");
   await shot(page, "slider");
   await page.keyboard.press("KeyM");
-  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp"); // to the last line, which leaves
   await page.keyboard.press("Enter");
   assert.equal(await state(page), "menu");
   await pad.waitFor({ state: "hidden" });
