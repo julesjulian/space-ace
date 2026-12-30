@@ -60,6 +60,7 @@ The drawing has to come out the same on every device, or online players would fl
 | --- | --- | --- |
 | `seed` | Required and unique. Fixes the rough edges, random pads and generated circles, and identifies the map in highscores and win counts | all |
 | `circ` | Circle positions, `[[x, y], …]`. An odd number, at least 3. Without it, 13 are placed at random | `fjords.js` |
+| `alone` | Other circle positions for a time trial, any number of them. Against an opponent, `circ` counts | `42.js` |
 | `pads` | How many landing pads to aim for, 4 by default | `breath.js` |
 | `stops` | Spots for extra pads | `alhambra.js` |
 | `padgap` | How far apart pads have to be, 350 by default | `alpe-dhuez.js` |
@@ -93,7 +94,7 @@ Small changes in the pull matter a lot. On Broken Spoke, with the normal thrust 
 
 On a map with `forms`, ships fly through open tiles and wall tiles alike. What stops them is the edge between the two, and the crossings are tiles that are open on all sides.
 
-The colours depend on where the player is, in flight and on the minimap: the kind of tile you're in is black, and the other one has the wall colour. In a crossing, the side that the ship's nose points at is black (`forms.js`). Against an opponent, the world is the same for both: whoever flies out of a crossing turns the side they get to black, and only the circles there are shown and count. The other player can fly on through the purple, and turns it back at any crossing. Online, the Room keeps track of the side. The pattern goes on outside in much darker tiles that nobody can reach. The minimap shows only the part of the grid that the map fills, with plain dark grey around it. So you can always see which circles are on your side. A crossing is striped in black and the wall colour. The end of the map has the same line as the walls. Faint grey lines show the edges between tiles in the wall colour. What's black is plain.
+The colours depend on where the player is, in flight and on the minimap: the kind of tile you're in is black, and the other one has the wall colour. In a crossing, the side that the ship's nose points at is black (`forms.js`). Against an opponent, the world is the same for both: whoever flies out of a crossing turns the side they get to black, and only the circles there are shown and count. The other player can fly on through the purple, and turns it back at any crossing. Online, the Room keeps track of the side. The bot weighs the way to a circle that counts now against the detour through a crossing to a closer one. The pattern goes on outside in much darker tiles that nobody can reach. The minimap shows only the part of the grid that the map fills, with plain dark grey around it. So you can always see which circles are on your side. A crossing is striped in black and the wall colour. The end of the map has the same line as the walls. Faint grey lines show the edges between tiles in the wall colour. What's black is plain.
 
 `forms` is `{ tiles, walls, rim, around }`. `tiles` holds three lists of polygons: the open tiles, the wall tiles and the crossings. The others are lists of lines `[x, y, x, y]`: `walls` along the edges that stop you, and `rim` along the end of the map. `around` holds two lists of polygons outside the map, which are only for show: the second is a little lighter.
 
@@ -118,7 +119,7 @@ These are rules of thumb. Break one now and then if the map is better for it.
 - **One clear idea.** Each map is a place or a thing you recognise on the minimap: an ocean, a pumpkin, a molecule. Name it after that.
 - **The same look as the others.** One wall colour, black space, yellow pads. A new idea should show in the shape and the physics, not in new graphics.
 - **Tight spots a person can really fly.** Squeezing through a gap can make a map, as three of the circles in Seven Seas show. But a gap that's wide enough for the ship isn't always possible to fly, because gravity limits which way the ship can point. To hold its height it has to thrust upwards, so it can't fly a straight line sideways: it sinks, or it bobs up and down with its nose up. A narrow level passage is therefore much harder than a narrow vertical one, and needs more height than the ship's own size suggests. Think through how a player would fly each tight spot, with that map's gravity, and try it.
-- **Circles that pull players through the whole map,** with a real choice of order. Whoever gets more than half wins a race, and a time trial takes all of them. Maps with a long way round do well with 5 to 9.
+- **Circles that pull players through the whole map,** with a real choice of order. Whoever gets more than half wins a race, and a time trial takes all of them (or all of `alone`). Maps with a long way round do well with 5 to 9.
 - **Dangers have a reason.** If the walls are already hard enough, leave out rocks.
 
 The bot finishing shows that a map can be flown, not that it's fun or fair. For unusual physics, also try a simulated pilot that reacts slowly and makes mistakes, and compare its crashes with those on existing maps. A planner that looks ahead makes everything seem easy.
