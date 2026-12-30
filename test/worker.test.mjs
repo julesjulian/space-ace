@@ -670,7 +670,7 @@ function makeRanking() {
 }
 const player = (i) => "player" + String(i).padStart(4, "0");
 
-test("every run counts in the highscores, and only your own are marked", async () => {
+test("every run counts in the high scores, and only your own are marked", async () => {
   const { ask } = makeRanking();
   const send = async (i, c, f, map = 13) => (await ask(map, { pid: player(i), c, f }, "ip" + i)).json();
   await send(1, "DE", 2000);

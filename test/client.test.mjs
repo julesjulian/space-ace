@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createBack } from "../public/back.js";
 import { findCountries } from "../public/country.js";
 import { lobbyLine } from "../public/lobby.js";
 import { mapLine } from "../public/map-ask.js";
@@ -261,4 +262,46 @@ test("countries are found by any word, without accents, and by their other names
   assert.equal(codes("uk"), "GB");
   assert.equal(codes("usa"), "US");
   assert.equal(codes("land"), "", "only from the start of a word");
+});
+
+test("Back stays in the game while there is something to go back from, and leaves from the main menu", () => {
+  const entries = [null],
+    on = {};
+  let i = 0,
+    wanted = true,
+    backs = 0;
+  const pop = () => on.popstate(),
+    history = {
+      get state() {
+        return entries[i];
+      },
+      pushState(s) {
+        entries.splice(++i, Infinity, s);
+      },
+      replaceState(s) {
+        entries[i] = s;
+      },
+      go(n) {
+        i += n;
+        pop();
+      },
+    };
+  const key = createBack({ wanted: () => wanted, back: () => backs++, history, target: { addEventListener: (t, f) => (on[t] = f) } });
+  key.sync();
+  assert.equal(i, 0, "nothing is added before a touch or a key");
+  on.pointerup();
+  on.keydown();
+  assert.equal(i, 2);
+  history.go(-1);
+  history.go(-1);
+  assert.equal(backs, 2, "twice in a row, without a touch in between");
+  on.pointerup();
+  assert.equal(i, 2);
+  history.go(-1);
+  history.go(1);
+  assert.equal(backs, 3, "Forward does nothing");
+  wanted = false;
+  key.sync();
+  assert.equal(i, 0, "the main menu drops the spare entries");
+  assert.equal(backs, 3);
 });

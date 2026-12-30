@@ -1,4 +1,4 @@
-// The time trial highscores: asks the Worker for a map's best times or every map's record, and sends in each run you finish.
+// The time trial high scores: asks the Worker for a map's best times or every map's record, and sends in each run you finish.
 // Without a connection it stays empty, and the game carries on as if it weren't there.
 export function createTimes({ pid, country, fetch = globalThis.fetch.bind(globalThis) }) {
   let map = null, // seed of the map the ranking is for

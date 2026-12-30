@@ -1,7 +1,7 @@
 // The tutorial: a small cave of its own with three circles, a landing and a race against a slow bot, and one line on how to
 // do each.
 // The cave is in the same format as the files in maps/, but it isn't in their list: nobody races here, so it has no
-// highscores, and online rooms never pick it.
+// high scores, and online rooms never pick it.
 export const CAVE = [190, 1, [800, 1100], (P, C, K, S, Z, R, Q) => {
   // A roomy hall with a level floor by both pads, and a low mound between them that's easy to clear.
   Q(1, 660, 1200, 640, 1060, 670, 900, 760, 800, 880, 830, 980, 780, 1100, 820, 1230, 790, 1310, 880, 1340, 1040, 1310, 1200,

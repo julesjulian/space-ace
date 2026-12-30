@@ -1,3 +1,4 @@
+import { createBack } from "./back.js";
 import { createCountryPicker } from "./country.js";
 import { createJoinAlerts } from "./join-alerts.js";
 import { createLobby } from "./lobby.js";
@@ -91,8 +92,10 @@ fit();
 const DE = document.documentElement,
   isFS = () => (tgV("8.0") ? tg.isFullscreen : !!(document.fullscreenElement || document.webkitFullscreenElement));
 let fsOK = !!(DE.requestFullscreen || DE.webkitRequestFullscreen);
+let fsLeft = false;
 function toggleFS() {
   const d = document;
+  fsLeft = isFS(); // with the button or the key
   try {
     if (tgV("8.0")) tg.isFullscreen ? tg.exitFullscreen() : tg.requestFullscreen();
     else if (isFS()) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
@@ -102,24 +105,45 @@ function toggleFS() {
     }
   } catch (e) {}
 }
-const onFSButton = (e) => {
-  if (!fsOK || !e || e.clientX == null) return false;
-  const r = cv.getBoundingClientRect();
-  return ((e.clientX - r.left) / r.width) * W > W - 64 && ((e.clientY - r.top) / r.height) * H > H - 64;
-};
-cv.addEventListener("click", (e) => {
-  if (performance.now() < aimSilence) return;
-  if (onFSButton(e)) toggleFS();
+// On a phone in fullscreen, Android's Back leaves fullscreen and the page hears nothing else, so open the menu here.
+document.addEventListener("fullscreenchange", () => {
+  if (isFS()) return;
+  if (TOUCH && !fsLeft && !overlay) openOverlay();
+  fsLeft = false;
 });
+// During a race it's one of the two buttons below the minimap, elsewhere it's in the bottom right corner.
+function onFSButton(e) {
+  if (!fsOK || !e || e.clientX == null) return false;
+  const [x, y] = cpos(e);
+  if (overlay) {
+    const b = overlayBox(); // it may cover the button in a small window
+    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return false;
+  }
+  return inRace() ? inSquare(x, y, fsSquare()) : x > W - 64 && y > H - 64;
+}
+// On the click and not when the finger comes down: browsers don't count that as a tap yet and may refuse.
+for (const el of [cv, multiEl])
+  el.addEventListener("click", (e) => {
+    if (performance.now() < aimSilence) return;
+    if (onFSButton(e)) toggleFS();
+  });
 function fsIcon() {
   if (!fsOK) return;
-  const x = W - 44,
+  let x = W - 44,
     y = H - 44,
     s = 28,
-    k = 9,
-    f = isFS();
-  g.globalAlpha = 0.6;
-  g.strokeStyle = "#cfd2ff";
+    k = 9;
+  const f = isFS();
+  if (inRace()) {
+    const b = fsSquare();
+    drawSquare(b);
+    s = b.size * 0.46;
+    k = s * 0.32;
+    x = b.x + (b.size - s) / 2;
+    y = b.y + (b.size - s) / 2;
+  }
+  g.globalAlpha = inRace() ? 1 : 0.6;
+  g.strokeStyle = inRace() ? "#e6e9ff" : "#cfd2ff";
   g.lineWidth = 2.5;
   g.beginPath();
   for (const [cx, cy, dx, dy] of [
@@ -203,43 +227,47 @@ function tgInit() {
   fit();
 }
 // Telegram's back button (top left) leaves a race or the invite screen for the menu.
-// Menu button for touch screens during a race (bottom left). It takes two taps, so a stray thumb can't end a race.
-// Not inside Telegram, which has its own back button.
-let menuArm = 0;
-const menuIconPos = () => (ctrl === "multi" ? [W / 2 - 14, H - 44] : [16, H - 44]);
-const menuOK = () => TOUCH && !tgV("6.1") && !overlay && (state == "play" || state == "over"),
-  onMenuButton = (e) => {
-    if (!menuOK() || !e || e.clientX == null) return false;
-    const r = cv.getBoundingClientRect(),
-      x = ((e.clientX - r.left) / r.width) * W,
-      y = ((e.clientY - r.top) / r.height) * H,
-      [mx, my] = menuIconPos(),
-      armed = menuArm > performance.now();
-    if (x >= mx - 12 && x <= mx + 42 && y >= my - 12 && y <= my + 42) return true;
-    if (armed) {
-      g.save();
-      g.font = "18px Georgia,serif";
-      const tw = g.measureText("tap again for the menu").width;
-      g.restore();
-      if (x >= mx + 40 && x <= mx + 40 + tw && y >= my - 1 && y <= my + 26) return true;
-    }
-    return false;
-  };
+// During a race, the menu and fullscreen buttons are squares below the minimap, in the map's colours, one at each end so
+// that a thumb doesn't hit the wrong one. A tap on the minimap opens the menu too.
+// Inside Telegram, which has its own back button, there's no menu button, and fullscreen takes its place.
+const inRace = () => state == "play" || state == "over",
+  hasMenuButton = () => !tgV("6.1") && inRace();
+function squareAt(right) {
+  const size = Math.max(38, (37 * W) / cv.getBoundingClientRect().width); // at least 37 px on the page
+  return { x: right ? W - 8 - size : W - MW - 8, y: MW + 17, size };
+}
+const menuSquare = () => squareAt(true),
+  fsSquare = () => squareAt(!hasMenuButton());
+const inSquare = (x, y, b) => x >= b.x - 8 && x <= b.x + b.size + 8 && y >= b.y - 8 && y <= b.y + b.size + 8;
+function onMenuButton(e) {
+  if (!hasMenuButton() || overlay || !e || e.clientX == null) return false;
+  const [x, y] = cpos(e);
+  return inSquare(x, y, menuSquare()) || (x >= W - MW - 8 && y <= MW + 8);
+}
+function drawSquare({ x, y, size }) {
+  g.globalAlpha = 0.85; // like the minimap
+  g.fillStyle = FORMS ? FORMS.miniWall : RKm;
+  g.fillRect(x, y, size, size);
+  g.globalAlpha = 1;
+  g.strokeStyle = "#556";
+  g.lineWidth = 1;
+  g.strokeRect(x, y, size, size);
+}
 function menuIcon() {
-  if (!menuOK()) return;
-  const [x, y] = menuIconPos(),
-    armed = menuArm > performance.now();
-  g.globalAlpha = armed ? 1 : 0.6;
-  g.strokeStyle = armed ? "#ffdc3c" : "#cfd2ff";
+  if (!hasMenuButton()) return;
+  const b = menuSquare(),
+    x = b.x + b.size / 2,
+    y = b.y + b.size / 2,
+    r = b.size * 0.26;
+  drawSquare(b);
+  g.strokeStyle = "#e6e9ff";
   g.lineWidth = 2.5;
   g.beginPath();
-  for (const d of [5, 14, 23]) {
-    g.moveTo(x + 1, y + d);
-    g.lineTo(x + 27, y + d);
+  for (const d of [-0.7, 0, 0.7]) {
+    g.moveTo(x - r, y + r * d);
+    g.lineTo(x + r, y + r * d);
   }
   g.stroke();
-  g.globalAlpha = 1;
-  if (armed) txt("tap again for the menu", x + 40, y + 21, 18, "#ffdc3c", "left");
 }
 function tgSync() {
   const b = tg.BackButton;
@@ -251,12 +279,14 @@ function back() {
   if (overlay) {
     overlayBack();
   } else if (state == "join") {
-    history.replaceState(null, "", location.pathname + location.hash);
+    backKey.forgetLink(location.pathname + location.hash);
     state = "menu";
   } else if (state == "settings" || state == "fame") toMenu(state);
   else if (state == "play" || state == "over") openOverlay();
   else leave();
 }
+// The browser's Back does the same as Telegram's. In the main menu, or while you're picking a country, it leaves the page.
+const backKey = createBack({ wanted: () => !tgV("6.1") && state != "menu" && !picking(), back });
 const oy = () => (H - 600) / 2;
 // Countries: ISO codes; names come from the browser.
 const CC =
@@ -543,7 +573,7 @@ addEventListener("keyup", (e) => {
   if (k) K[k] = 0;
 });
 // Mobile aim stick: a fixed ring at bottom center. Touching anywhere aims from the ring toward the thumb;
-// touching outside the ring adds thrust, and dragging updates it. One pointer drives it; the corner menu icon still works.
+// touching outside the ring adds thrust, and dragging updates it. One pointer drives it; the menu button still works.
 const cpos = (e) => {
   const r = cv.getBoundingClientRect();
   return [((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H];
@@ -630,7 +660,7 @@ for (const t of ["pointerup", "pointercancel", "lostpointercapture"])
     if (fingers.delete(e.pointerId)) padSync();
   });
 // Multi-touch controls: the left half of the screen is thrust, and the right half is split evenly between
-// turn-left and turn-right. The round arcade buttons are centered in those zones, except for the menu/fullscreen icons.
+// turn-left and turn-right. The round arcade buttons are centered in those zones, except for the menu and fullscreen buttons.
 const MT = { l: 0, r: 0, t: 0 },
   mFingers = new Map(),
   mBtn = {
@@ -648,18 +678,14 @@ function mSync() {
 for (const key of ["t", "l", "r"]) {
   const el = mZone[key];
   el.addEventListener("pointerdown", (e) => {
-    if (state == "over") return;
-    if (!(TOUCH && ctrl === "multi" && !overlay && (state == "play" || state == "over"))) return;
-    if (onFSButton(e)) {
-      e.preventDefault();
-      toggleFS();
-      return;
-    }
     if (onMenuButton(e)) {
       e.preventDefault();
       click(e);
       return;
     }
+    if (state == "over") return;
+    if (!(TOUCH && ctrl === "multi" && !overlay && (state == "play" || state == "over"))) return;
+    if (onFSButton(e)) return e.preventDefault(); // the click does it
     if (tapTab(e)) return e.preventDefault();
     if (state == "over") {
       // Steering is handled for the first three seconds; result pointers use the buttons.
@@ -722,7 +748,6 @@ function openOverlay() {
   hidePostActions();
   overlay = "main";
   omSel = 0;
-  menuArm = 0;
   clearInputs();
   multiEl.style.display = "none";
   syncControlDOM();
@@ -731,7 +756,6 @@ function closeOverlay() {
   if (!overlay) return;
   overlay = null;
   omSel = 0;
-  menuArm = 0;
   clearInputs();
   syncControlDOM();
 }
@@ -782,7 +806,7 @@ function exitRace() {
   }
   if (soloLink) {
     soloLink = null;
-    history.replaceState(null, "", location.pathname + location.hash); // so that a reload stays in the menu
+    backKey.forgetLink(location.pathname + location.hash); // so that a reload stays in the menu
   }
   leave();
 }
@@ -1008,11 +1032,9 @@ function click(e) {
   if (picking()) return;
   if (onFSButton(e)) return; // handled by the click listener
   if (onMenuButton(e)) {
-    if (menuArm > performance.now()) openOverlay();
-    else menuArm = performance.now() + 2500;
+    openOverlay();
     return;
   }
-  menuArm = 0; // any other tap cancels it
   const has = e && e.clientX != null,
     r = cv.getBoundingClientRect(),
     y = (has ? ((e.clientY - r.top) / r.height) * H : -1) - oy(),
@@ -2229,7 +2251,7 @@ function drawRecord() {
 function drawHighscores() {
   const top = times.data?.top;
   if (!top?.length) return;
-  const { x, y, w, row } = resultBox("Highscores", top.length);
+  const { x, y, w, row } = resultBox("High Scores", top.length);
   top.forEach(({ c, f, you, now }, i) => {
     const ry = y + 45 + (i + 0.7) * row,
       col = now ? "#ffdc3c" : you ? "#7dff9a" : "#cfd2ff", // the run you've just flown, your others, everyone else's
@@ -2594,6 +2616,7 @@ function draw() {
   mapAsk.render();
   if (state == "over") syncPostActions();
   if (tg) tgSync();
+  backKey.sync();
   if (TOUCH && ctrl === "slider") syncControlDOM(); // races start and end in many places
   const control =
     TOUCH && ctrl === "multi" && !overlay && (state == "play" || (state == "over" && resolvePostRoundActionPhase(performance.now() - overAt, 3000) == "steering"));
@@ -2854,7 +2877,7 @@ function draw() {
     txt(`⏱ ${fmt(tm)}`, 12, 60, 24, "#ffdc3c", "left");
     txt(NAMES[map], 12, 86, 16, "#8f93c8", "left");
     const top = times.data?.top[0];
-    if (top && state != "over") txt(`highscore ${fmt(top.f)} · ${cname(top.c)}`, 12, 108, 16, "#8f93c8", "left");
+    if (top && state != "over") txt(`High Score ${fmt(top.f)} · ${cname(top.c)}`, 12, 108, 16, "#8f93c8", "left");
   } else {
     const foe = mode != "online" ? "BW" : oppC;
     const same = !!foe && foe === myC;
@@ -2961,7 +2984,6 @@ function leave() {
   oppN = "";
   pick = null;
   cd = 0;
-  menuArm = 0;
   overlay = null;
   omSel = 0;
   clearInputs();
