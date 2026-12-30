@@ -1,13 +1,20 @@
 // Training wheels: 0 is the real game, and each step up makes the ship gentler, the circles bigger and the bot slower.
 // The pull and the thrust go down together: with less pull alone, people crash as much as ever.
 // ease: what's left of the pull and the thrust. reach: how close to a circle's middle you have to get. bot: how fast its
-// clock runs. It flies the real game in slow motion, so it gets as far as ever on every map.
+// clock runs. It flies the real game in slow motion, so it gets as far as ever on every map. bump: how hard the wheels push
+// the ship away from rock. It stops a slow drift into a wall, not a fast one, and it never helps the nose.
 export const WHEELS = [
-  { name: "Off", ease: [1, 1], reach: 26, bot: 1 },
-  { name: "Small", ease: [0.75, 0.75], reach: 34, bot: 0.8 },
-  { name: "Medium", ease: [0.5, 0.5], reach: 42, bot: 0.6 },
-  { name: "Large", ease: [0.35, 0.35], reach: 52, bot: 0.4 },
+  { name: "Off", ease: [1, 1], reach: 26, bot: 1, bump: 0 },
+  { name: "Small", ease: [0.75, 0.75], reach: 34, bot: 0.8, bump: 0.1 },
+  { name: "Medium", ease: [0.5, 0.5], reach: 42, bot: 0.6, bump: 0.14 },
+  { name: "Large", ease: [0.35, 0.35], reach: 52, bot: 0.4, bump: 0.18 },
 ];
+
+// Where the two wheels are on a ship that points right, and their radius. They touch and collect just as they're drawn.
+export function wheelSpots(level) {
+  const r = 4 + 1.5 * level;
+  return level ? [-1, 1].map((side) => ({ x: -16 + r, y: side * (17 + r), r })) : [];
+}
 
 const CRASHES = 8, // in a row without a circle: too hard
   ROUGH = 4, // crashes that make a lost race a rough one

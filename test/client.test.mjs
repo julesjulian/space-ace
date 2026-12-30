@@ -3,7 +3,7 @@ import { createBack } from "../public/back.js";
 import { findCountries } from "../public/country.js";
 import { lobbyLine } from "../public/lobby.js";
 import { mapLine } from "../public/map-ask.js";
-import { WHEELS, createCoach, wheelsLine } from "../public/wheels.js";
+import { WHEELS, createCoach, wheelSpots, wheelsLine } from "../public/wheels.js";
 import { createTimes } from "../public/times.js";
 import { createRecord } from "../public/record.js";
 import assert from "node:assert/strict";
@@ -367,4 +367,26 @@ test("Back stays in the game while there is something to go back from, and leave
   key.sync();
   assert.equal(i, 0, "the main menu drops the spare entries");
   assert.equal(backs, 3);
+});
+
+test("training wheels stop a slow drift into a wall, more so when they're bigger, but not a crash with the nose first", () => {
+  const mask = new Uint8Array(WW * HH);
+  for (let y = 0; y < HH; y++) mask.fill(1, y * WW + 1100, (y + 1) * WW); // rock from x = 2200 on
+  // Drifting at the wall with the nose up, or pointing at it, for ten seconds without gravity.
+  const survives = (level, speed, a = -Math.PI / 2) => {
+    const physics = createPhysics({ mask, pads: [], options: { ease: [0, 1] }, wheels: wheelSpots(level), bump: WHEELS[level].bump });
+    const s = Object.assign(physics.spawn({ x: 2150, py: 2000, air: 1 }, "x"), { a, vx: speed });
+    for (let i = 0; i < 600; i++) if (physics.step(s, 0, 0, 0) === "crash") return false;
+    assert.ok(s.vx < 0 && s.vx > -speed, "it bounces off more slowly than it came");
+    return true;
+  };
+  const fastest = WHEELS.map((_, level) => {
+    let v = 0;
+    while (v < 10 && survives(level, v + 0.1)) v += 0.1;
+    return v;
+  });
+  assert.equal(fastest[0], 0);
+  for (let i = 1; i < fastest.length; i++) assert.ok(fastest[i] > fastest[i - 1] + 0.2, String(fastest));
+  assert.ok(fastest[1] > 1 && fastest[3] < 4, String(fastest));
+  assert.equal(survives(3, 1, 0), false);
 });

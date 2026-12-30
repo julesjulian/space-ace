@@ -105,6 +105,18 @@ try {
   assert.equal(await pull(solo), 0.0225);
   await solo.evaluate(() => game.draw());
   assert.equal(await line.isVisible(), false);
+  // The wheels collect circles too, as soon as they touch one. The ship itself is still too far away here.
+  const touch = (wheels, d) =>
+    solo.evaluate(([wheels, d]) => {
+      game.setWheels(wheels);
+      for (let i = 0; i < 181; i++) game.update();
+      const c = game.circ[0];
+      Object.assign(game.P1, { x: c.x - d, y: c.y, vx: 0, vy: 0, a: -Math.PI / 2, land: 0, dead: 0 });
+      game.update();
+      return game.P1.n;
+    }, [wheels, d]);
+  assert.deepEqual([await touch(3, 64), await touch(3, 72), await touch(1, 38), await touch(0, 38)], [1, 0, 1, 0]);
+  await solo.evaluate(() => game.setWheels(1));
   // Two wins, and it suggests taking them off.
   for (let k = 0; k < 2; k++) {
     await solo.evaluate(() => {

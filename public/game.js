@@ -3,7 +3,7 @@ import { createCountryPicker } from "./country.js";
 import { createJoinAlerts } from "./join-alerts.js";
 import { createLine, createLobby } from "./lobby.js";
 import { createMapAsk } from "./map-ask.js";
-import { WHEELS, createCoach, wheelsLine } from "./wheels.js";
+import { WHEELS, createCoach, wheelSpots, wheelsLine } from "./wheels.js";
 import { createNavigation } from "./navigation.js";
 import { inCrossing, sideOf } from "./forms.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
@@ -1688,7 +1688,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32), both = [0, 0]
     for (let y = 0; y < HH; y++) for (let x = 0; x < 1000; x++) mask[y * WW + 1999 - x] = mask[y * WW + x];
   // An accelerator's magnets have to stay as strong as its push, or they can't hold the ship in the ring.
   const flown = fx.rings ? fx : { ...fx, ease: WHEELS[race.flight].ease };
-  physics = createPhysics({ mask, pads, options: flown, onThrust: thrustFx });
+  physics = createPhysics({ mask, pads, options: flown, onThrust: thrustFx, wheels: wheelSpots(mine), bump: WHEELS[mine].bump });
   foePhysics = race.flight ? createPhysics({ mask, pads, options: fx, onThrust: thrustFx }) : physics;
   botClock = 0;
   RK = rgb(hs(h, sat ? 40 : 0, 20));
@@ -2037,7 +2037,12 @@ function crossed(s) {
 function reaches(s, c) {
   const d = Math.hypot(c.x - s.x, c.y - s.y);
   if (d < 26) return true;
-  if (s !== P1 || d >= WHEELS[race.mine].reach) return false;
+  if (s !== P1 || !race.mine) return false;
+  // The wheels collect too, as soon as one touches the circle as it's drawn.
+  const { reach } = WHEELS[race.mine],
+    co = Math.cos(s.a),
+    si = Math.sin(s.a);
+  if (d >= reach && !wheelSpots(race.mine).some((w) => Math.hypot(s.x + w.x * co - w.y * si - c.x, s.y + w.x * si + w.y * co - c.y) < w.r + 7 + reach - 26)) return false;
   for (let k = 0; k < d; k += 4) if (physics.solid(s.x + ((c.x - s.x) * k) / d, s.y + ((c.y - s.y) * k) / d)) return false;
   return true;
 }
@@ -2231,10 +2236,8 @@ function shipDraw(s) {
   // Training wheels on struts beside the wing tips, smaller with each step down. The filled hub makes them stand out.
   const size = s === P1 ? race.mine : race.foe;
   if (size) {
-    const r = 4 + 1.5 * size;
-    for (const side of [-1, 1]) {
-      const x = -16 + r,
-        y = side * (17 + r);
+    for (const { x, y, r } of wheelSpots(size)) {
+      const side = Math.sign(y);
       g.lineWidth = 2;
       g.beginPath();
       g.moveTo(-9, side * 9);

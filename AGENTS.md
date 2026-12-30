@@ -66,7 +66,7 @@ These are the owner's decisions so far. Follow them unless asked to change one.
 - After a race in any mode, the result shows at once, the table after 1.5 seconds and the buttons after 3.
 - Only finished races count. Restarting or leaving a bot race is never a loss. Against a person, leaving is free until the first circle and a resignation after that. A lost connection counts for nobody.
 - Against a person, changing the map during a race needs their yes, and the race they leave counts for nobody. A no is worded kindly and the race goes on.
-- New players start with the largest training wheels, tutorial included. Skipping the tutorial skips them, and the settings and an offer after many crashes bring them back. Training wheels make flying gentler for both players in a race, so that neither is slower, but only whoever has them on gets bigger circles. Results with them on don't count. The game suggests a step up or down and never changes it by itself. They have to be easy to see on the ship.
+- New players start with the largest training wheels, tutorial included. Skipping the tutorial skips them, and the settings and an offer after many crashes bring them back. Training wheels make flying gentler for both players in a race, so that neither is slower, but only whoever has them on gets bigger circles. Results with them on don't count. The game suggests a step up or down and never changes it by itself. They have to be easy to see on the ship. They collect circles and soften slow bumps into walls, more so the bigger they are, but don't prevent real crashes.
 - New defaults don't override what a player has picked.
 
 ## Style

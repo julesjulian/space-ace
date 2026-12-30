@@ -20,7 +20,7 @@ for (let i = 0; i < 4; i++) {
 export { HULL };
 
 // Each race owns its terrain and gravity. Positions are in world pixels, twice the mask resolution.
-export function createPhysics({ mask, pads, options, onThrust }) {
+export function createPhysics({ mask, pads, options, onThrust, wheels = [], bump = 0 }) {
   const GD = options.inv ? -1 : 1,
     TORUS = !!options.torus,
     WRAP = !!options.wrap || TORUS;
@@ -126,6 +126,32 @@ export function createPhysics({ mask, pads, options, onThrust }) {
       s = Math.sin(a);
     return OUT.some((p) => solid(x + p[0] * c - p[1] * s, y + p[0] * s + p[1] * c));
   };
+  // Training wheels are bumpers: while one is in rock, it pushes the ship away. Less so on the way out, so that it doesn't
+  // bounce about. They leave landings alone, since a pad is there to be touched.
+  function bumpers(s) {
+    const c = Math.cos(s.a),
+      n = Math.sin(s.a);
+    for (const w of wheels) {
+      const x = s.x + w.x * c - w.y * n,
+        y = s.y + w.x * n + w.y * c;
+      if (pads.some((p) => x > p.x0 - 30 && x < p.x1 + 30 && Math.abs(y - p.py) < 40)) continue;
+      let ux = 0,
+        uy = 0;
+      for (let k = 0; k < 16; k++) {
+        const dx = Math.cos((k * Math.PI) / 8),
+          dy = Math.sin((k * Math.PI) / 8);
+        if (solid(x + dx * w.r, y + dy * w.r)) {
+          ux -= dx;
+          uy -= dy;
+        }
+      }
+      const L = Math.hypot(ux, uy);
+      if (L < 0.1) continue;
+      const push = (bump / L) * (s.vx * ux + s.vy * uy < 0 ? 1 : 0.4);
+      s.vx += ux * push;
+      s.vy += uy * push;
+    }
+  }
   // How far the ship reaches below its centre at angle a (where it touches a pad).
   const low = (a) => {
     const c = Math.cos(a),
@@ -254,6 +280,7 @@ export function createPhysics({ mask, pads, options, onThrust }) {
       if (!s.ghost) onThrust?.(s, l, r);
       s.land = 0;
     }
+    if (bump) bumpers(s);
     const [gx, gy] = gravAt(s.x, s.y, s.vx, s.vy);
     s.vx += gx;
     s.vy += gy;
