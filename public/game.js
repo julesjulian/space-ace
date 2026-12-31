@@ -1755,12 +1755,61 @@ const linesPath = (list) => {
   }
   return p;
 };
-// Diagonal stripes across the whole map, as wide as the spaces between them.
-const stripes = (width) => {
-  const lines = [];
-  for (let d = 0; d < 2 * WW; d += 2 * width * Math.SQRT2) lines.push([d, 0, d - WW, WW]);
-  return { width, path: linesPath(lines) };
+// Diagonal stripes in these tiles, as wide as the spaces between them. They're cut to shape once here, because clipping
+// them to the tiles in every frame is slow.
+const stripes = (tiles, width) => {
+  const pieces = [],
+    half = width / Math.SQRT2;
+  // the part of a tile where x + y is more (sign 1) or less (sign -1) than at
+  const cut = (tile, at, sign) => {
+    const out = [];
+    for (let i = 0; i < tile.length; i += 2) {
+      const j = (i + 2) % tile.length,
+        [x, y, X, Y] = [tile[i], tile[i + 1], tile[j], tile[j + 1]],
+        a = sign * (x + y - at),
+        b = sign * (X + Y - at);
+      if (a >= 0) out.push(x, y);
+      if (a * b < 0) out.push(x + ((X - x) * a) / (a - b), y + ((Y - y) * a) / (a - b));
+    }
+    return out;
+  };
+  for (const tile of tiles)
+    for (let d = 0; d < 2 * WW; d += 4 * half) {
+      const piece = cut(cut(tile, d - half, 1), d + half, -1);
+      if (piece.length) pieces.push(piece);
+    }
+  return wallPath(pieces);
 };
+// The edges of these tiles, each only once although two tiles share it.
+const tileEdges = (tiles) => {
+  const edges = new Map();
+  for (const t of tiles)
+    for (let i = 0; i < t.length; i += 2) {
+      const j = (i + 2) % t.length,
+        edge = [t[i], t[i + 1], t[j], t[j + 1]];
+      edges.set(Math.round(edge[0] + edge[2]) + "," + Math.round(edge[1] + edge[3]), edge);
+    }
+  return [...edges.values()];
+};
+// Splits a long list of shapes ([x, y, x, y, ...]) into paths for squares of the map, so that a frame draws only those in view.
+function patches(shapes, makePath) {
+  const squares = new Map();
+  for (const a of shapes) {
+    const xs = a.filter((_, i) => i % 2 == 0),
+      ys = a.filter((_, i) => i % 2),
+      box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+      key = Math.floor((box[0] + box[2]) / 2 / PATCH) + "," + Math.floor((box[1] + box[3]) / 2 / PATCH),
+      s = squares.get(key);
+    if (!s) squares.set(key, { box, list: [a] });
+    else {
+      s.list.push(a);
+      s.box = s.box.map((n, i) => (i < 2 ? Math.min : Math.max)(n, box[i]));
+    }
+  }
+  return [...squares.values()].map(({ box, list }) => ({ box, path: makePath(list) }));
+}
+const PATCH = 336;
+const inView = ({ box: [x, y, X, Y] }) => x < (camx + W) / 2 + 1 && X > camx / 2 - 1 && y < (camy + H) / 2 + 1 && Y > camy / 2 - 1;
 function buildForms({ tiles, walls, rim, around }, h) {
   // The minimap shows only the square around the map.
   const xs = rim.flatMap(([x, , X]) => [x, X]),
@@ -1774,11 +1823,12 @@ function buildForms({ tiles, walls, rim, around }, h) {
     view: [x + (w - size) / 2, y + (t - size) / 2, size],
     tiles,
     paths: tiles.map(wallPath), // open, wall and crossings
+    faint: tiles.map((t) => linesPath(tileEdges(t))),
     edges: linesPath([...walls, ...rim]),
-    stripes: stripes(8),
-    miniStripes: stripes(size / 72),
-    around: wallPath(around.flat()),
-    aroundThin: wallPath(around[1]),
+    stripes: stripes(tiles[2], 8),
+    miniStripes: stripes(tiles[2], size / 72),
+    around: patches(tileEdges(around.flat()), linesPath),
+    aroundThin: patches(around[1], wallPath),
     outside: rgb(hs(h, 40, 8)),
     outsideThin: rgb(hs(h, 40, 12)),
     miniOutside: rgb(hs(h, 20, 17)), // plain, so that it can't be mistaken for an open tile
@@ -1797,36 +1847,30 @@ function botPhysics(q, fx) {
 }
 // Draws such a map, also as the minimap. px is the size of a pixel there.
 function drawForms(ctx, wallColour, side, px = 0) {
-  const { paths, edges, around, aroundThin, outside, outsideThin, miniOutside } = FORMS;
-  ctx.fillStyle = px ? miniOutside : outside;
-  ctx.fillRect(0, 0, WW, HH);
-  if (!px) {
+  const { paths, faint, edges, around, aroundThin, outsideThin, miniOutside } = FORMS;
+  if (px) {
+    ctx.fillStyle = miniOutside;
+    ctx.fillRect(0, 0, WW, HH);
+  } else {
+    // draw() has already filled the screen with the outside colour
     ctx.fillStyle = outsideThin;
-    ctx.fill(aroundThin);
+    for (const p of aroundThin) if (inView(p)) ctx.fill(p.path);
     ctx.strokeStyle = ED;
     ctx.lineWidth = 1;
     ctx.globalAlpha = 0.15;
-    ctx.stroke(around);
+    for (const p of around) if (inView(p)) ctx.stroke(p.path);
     ctx.globalAlpha = 1;
   }
-  const wall = paths[1 - side],
-    crossings = paths[2];
   ctx.fillStyle = "#000";
   ctx.fill(paths[side]);
-  ctx.fill(crossings);
+  ctx.fill(paths[2]);
   ctx.fillStyle = wallColour;
-  ctx.fill(wall);
-  const { width, path } = px ? FORMS.miniStripes : FORMS.stripes;
-  ctx.save();
-  ctx.clip(crossings);
-  ctx.strokeStyle = wallColour;
-  ctx.lineWidth = width;
-  ctx.stroke(path);
-  ctx.restore();
+  ctx.fill(paths[1 - side]);
+  ctx.fill(px ? FORMS.miniStripes : FORMS.stripes);
   ctx.strokeStyle = "#fff"; // a faint grey, so that nobody takes these lines for walls
   ctx.lineWidth = px || 1;
   ctx.globalAlpha = px ? 0.15 : 0.25;
-  ctx.stroke(wall);
+  ctx.stroke(faint[1 - side]);
   ctx.globalAlpha = 1;
   ctx.strokeStyle = ED;
   ctx.lineWidth = px || 1.5;
@@ -2905,28 +2949,29 @@ function draw() {
   g.scale(2, 2);
   const kxs = WRAP ? [-1, 0, 1].filter((k) => camx < (k + 1) * WD && camx + W > k * WD) : [0];
   const kys = TORUS ? [-1, 0, 1].filter((k) => camy < (k + 1) * WD && camy + H > k * WD) : [0];
-  for (const ky of kys)
-    for (const kx of kxs) {
-      const off = kx || ky;
-      if (off) {
-        g.save();
-        g.translate(kx * WW, ky * WW);
-      } // a wraparound map is drawn again beside itself
-      g.fillStyle = "#000";
-      g.fill(WP, "evenodd");
-      g.strokeStyle = ED;
-      g.lineWidth = 0.75;
-      g.lineJoin = "miter";
-      g.miterLimit = 4;
-      g.stroke(WE);
-      drawPads(g, DIM ? 2 : 1.25);
-      if (off) g.restore();
-    }
-  if (TILE) drawTiles();
   if (FORMS) {
     drawForms(g, RK, side);
     drawPads(g, 1.25);
+  } else {
+    for (const ky of kys)
+      for (const kx of kxs) {
+        const off = kx || ky;
+        if (off) {
+          g.save();
+          g.translate(kx * WW, ky * WW);
+        } // a wraparound map is drawn again beside itself
+        g.fillStyle = "#000";
+        g.fill(WP, "evenodd");
+        g.strokeStyle = ED;
+        g.lineWidth = 0.75;
+        g.lineJoin = "miter";
+        g.miterLimit = 4;
+        g.stroke(WE);
+        drawPads(g, DIM ? 2 : 1.25);
+        if (off) g.restore();
+      }
   }
+  if (TILE) drawTiles();
   g.restore();
   g.strokeStyle = "#fff";
   g.lineWidth = 1.5;
