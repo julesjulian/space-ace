@@ -45,7 +45,11 @@ export function createPhysics({ mask, pads, options, onThrust }) {
     C2 = RINGS ? RINGS.c * RINGS.c : 0,
     THRUST = options.thrust ?? 0.13,
     DRAG = RINGS ? 1 : 0.9995,
-    SOFT = options.soft ?? 1.5; // how fast a ship may touch down
+    // fx.grip: pads that catch a ship at any speed, as long as it leans no more than this (in radians). Elsewhere, both matter.
+    GRIP = options.grip,
+    SOFT = GRIP ? Infinity : 1.5, // how fast a ship may touch down
+    LEAN = GRIP || 0.35,
+    EDGE = GRIP ? 16 : 0; // how far past the end of a pad they still catch it
   // Which ring is (x,y) in, and where: angle clockwise from its leftmost point, distance outwards from its centre line.
   function ringAt(x, y, ring) {
     ring ??= RINGS.list.find(([rx, ry, r, w]) => Math.abs(Math.hypot(x / 2 - rx, y / 2 - ry) - r) < w) || RINGS.list[0];
@@ -141,11 +145,11 @@ export function createPhysics({ mask, pads, options, onThrust }) {
     const d = reach(p, a) + 1;
     return p.side ? { x: p.x + p.side * d, y } : { x, y: p.py - GD * d };
   };
-  // Is (x, y) in front of the pad, with the hull no more than 16 from its surface?
-  const above = (p, x, y, a) =>
+  // Is (x, y) in front of the pad, with the hull no more than deep from its surface?
+  const above = (p, x, y, a, deep) =>
     p.side
-      ? y > p.y0 && y < p.y1 && Math.abs((x - p.x) * p.side - reach(p, a)) < 16
-      : x > p.x0 && x < p.x1 && Math.abs((p.py - y) * GD - reach(p, a)) < 16;
+      ? y > p.y0 - EDGE && y < p.y1 + EDGE && Math.abs((x - p.x) * p.side - reach(p, a)) < deep
+      : x > p.x0 - EDGE && x < p.x1 + EDGE && Math.abs((p.py - y) * GD - reach(p, a)) < deep;
   const lean = (p, a) => Math.atan2(Math.sin(upright(p) - a), Math.cos(upright(p) - a));
   function spawn(p, col) {
     const s = { x: p.x, y: p.py, home: p, pad: p, vx: 0, vy: 0, a: upright(p), dead: 0, n: 0, col, land: 1, fix: 0 };
@@ -272,13 +276,13 @@ export function createPhysics({ mask, pads, options, onThrust }) {
       s.x = ((s.x % WD) + WD) % WD;
     }
     if (hit(s.x, s.y, s.a)) {
-      const p = pads.find((p) => above(p, s.x, s.y, s.a)),
-        to = p && seat(p, s.x, s.y, s.a),
-        [nx, ny] = p ? off(p) : [0, 0],
-        away = s.vx * nx + s.vy * ny;
-      if (p && Math.abs(s.vy) < SOFT && Math.abs(s.vx) < SOFT && (away > 0 || Math.abs(lean(p, s.a)) < 0.35) && !hit(to.x, to.y, s.a)) {
+      const deep = GRIP ? 16 + Math.hypot(s.vx, s.vy) : 16, // a fast ship gets further into the rock before it's noticed
+        leaving = (p) => s.vx * off(p)[0] + s.vy * off(p)[1] > 0,
+        p = pads.find((p) => above(p, s.x, s.y, s.a, deep) && (leaving(p) || Math.abs(lean(p, s.a)) < LEAN)),
+        to = p && seat(p, s.x, s.y, s.a);
+      if (p && Math.abs(s.vy) < SOFT && Math.abs(s.vx) < SOFT && !hit(to.x, to.y, s.a)) {
         Object.assign(s, to);
-        if (away <= 0) {
+        if (!leaving(p)) {
           s.fix = 12;
           s.pad = p;
           if (!options.air) s.home = p; // where there are pads only to rest on, a crash takes you back to the start

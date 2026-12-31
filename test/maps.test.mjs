@@ -39,7 +39,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
   const names = new Set();
   const seeds = new Set();
   const allowedOptions = new Set([
-    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "dim", "forms", "padgap", "climb", "alone", "field", "thin", "soft", "sides",
+    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "dim", "forms", "padgap", "climb", "alone", "field", "thin", "grip", "sides",
   ]);
 
   for (const { name, map, file } of maps) {
@@ -95,7 +95,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
     }
     if ("field" in options) assert.equal(typeof options.field, "function", `${file}: field`);
     if ("sides" in options) for (const p of options.sides) assert.ok(p.length === 4 && p.every(Number.isFinite) && Math.abs(p[3]) === 1, `${file}: sides`);
-    if ("soft" in options) assert.ok(Number.isFinite(options.soft) && options.soft > 0, `${file}: soft`);
+    if ("grip" in options) assert.ok(options.grip > 0 && options.grip < Math.PI / 2, `${file}: grip`);
     if ("padgap" in options) assert.ok(Number.isFinite(options.padgap) && options.padgap > 0, `${file}: padgap`);
     if ("climb" in options) {
       assert.ok(options.climb.length >= 4 && options.climb.length % 2 === 0, `${file}: climb`);
@@ -327,7 +327,7 @@ test("ships can rest on all three sides of the right pole of Monopoles and get a
   const { map } = maps.find((m) => m.name === "Monopoles");
   // The tip of the right pole, as in the game, with a pad on its underside and one on each side.
   const mask = new Uint8Array(2016 * 2016);
-  for (let y = 1068; y < 1190; y++) mask.fill(1, y * 2016 + 1228, y * 2016 + 1438);
+  for (let y = 990; y < 1190; y++) mask.fill(1, y * 2016 + 1228, y * 2016 + 1438);
   const pads = [{ mx: 1333, my: 1190, hw: 105, x: 2666, py: 2380, x0: 2456, x1: 2876 }];
   for (const [x, y, hw, side] of map[4].sides) pads.push({ mx: x, my: y, hw, side, x: x * 2, py: y * 2, y0: (y - hw) * 2, y1: (y + hw) * 2 });
   const physics = createPhysics({ mask, pads, options: map[4] });
@@ -343,8 +343,11 @@ test("ships can rest on all three sides of the right pole of Monopoles and get a
       for (let i = 0; i < 60 && !ship.dead && !ship.land; i++) physics.step(ship, 0, 0, 0);
       return ship;
     };
-    assert.ok(arrive(5, nose).dead); // too fast
-    assert.ok(arrive(1, nose + Math.PI).dead); // nose first
+    for (const speed of [1, 6, 15]) {
+      // Only the angle counts, not the speed.
+      for (const lean of [-0.5, 0, 0.5]) assert.ok(arrive(speed, nose + lean).land, `speed ${speed}, leaning ${lean}`);
+      for (const lean of [-0.8, 0.8, Math.PI]) assert.ok(arrive(speed, nose + lean).dead, `speed ${speed}, leaning ${lean}`);
+    }
     const ship = arrive(1, nose + 0.2);
     assert.ok(ship.land && !ship.dead && ship.pad === pad);
     assert.equal(ship.home, start); // a crash still takes it back to the start, not to where it's hard to leave

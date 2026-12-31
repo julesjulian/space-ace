@@ -1,8 +1,8 @@
 // Monopoles: a horseshoe magnet on a sheet of paper, with iron filings. There's no gravity. Ships are magnetic monopoles, so
 // they're pushed along the field lines, away from the left pole and into the right one, but nothing turns them.
-// The right pole's tip is a landing pad on all three sides. Taking off from there is slow, since the engine is hardly stronger than the pull.
+// The right pole's tip is a landing pad on all three sides, and holds any ship that comes in tail first. Taking off from there is slow, since the engine is hardly stronger than the pull.
 addMap('Monopoles',(()=>{
- const X=1008,Y=800,OUT=430,IN=220,END=1190;// the bow's centre, its outer and inner radius, and where the pole faces are
+ const X=1008,Y=800,OUT=430,IN=220,END=1190,TIP=200;// the bow's centre, its outer and inner radius, where the pole faces are, and how long the tips are
  const PULL=.09;// how strong the magnet is; between the poles the push is a third more than this
  const MOST=.115;// it never gets stronger than this, so that the engine (0.13) can just about get away from the right pole
  const SPARSE=1.6;// how far apart the filings are
@@ -26,6 +26,7 @@ addMap('Monopoles',(()=>{
   const dir=(x,y)=>{const[u,v]=field(x,y),m=Math.hypot(u,v)||1;return[u/m,v/m,Math.min(1,m/PULL/.8)]};
   const magnet=(x,y)=>{const r=y<Y?Math.hypot(x-X,y-Y):Math.abs(x-X),d=Math.max(IN-r,r-OUT);return y<Y?d:Math.hypot(Math.max(0,d),Math.max(0,y-END))||d};
   const free=(x,y,room,chain)=>x>70&&x<1946&&y>70&&y<1946&&magnet(x,y)>62&&Math.hypot(x-start[0],y-start[1])>110
+   &&Math.hypot(Math.max(0,X+IN-x,x-X-OUT),Math.max(0,END-TIP-y,y-END))>150// the way to the landing pads is clear
    &&circ.every(c=>Math.hypot(x-c[0],y-c[1])>58)&&all.every(f=>f.chain===chain||Math.hypot(x-f.x,y-f.y)>room);
   const lay=(x,y,chain)=>{
    const[u,v,m]=dir(x,y),h=11+12*m,w=2.5+1.5*m,room=(118-26*m)*SPARSE;
@@ -50,7 +51,7 @@ addMap('Monopoles',(()=>{
   R(20,20,1976,1976);
   const arc=(r,from,to)=>[...Array(61)].flatMap((_,i)=>{const a=(from+(to-from)*i/60)*Math.PI/180;return[X+r*Math.cos(a),Y+r*Math.sin(a)]});
   Q(0,X-OUT,END,...arc(OUT,180,360),X+OUT,END,X+IN,END,...arc(IN,360,180),X-IN,END);
-  for(const s of[-1,1])Q(1,X+s*IN,END-130,X+s*OUT,END-130,X+s*OUT,END-122,X+s*IN,END-122);// a groove sets off the pole tips
+  for(const s of[-1,1])Q(1,X+s*IN,END-TIP-8,X+s*OUT,END-TIP-8,X+s*OUT,END-TIP,X+s*IN,END-TIP);// a groove sets off the pole tips
   for(const{x,y,u,v,h,w}of filings())Q(0,x-u*h,y-v*h,x-v*w,y+u*w,x+u*h,y+v*h,x+v*w,y-u*w);
- },{seed:126936,air:1,heading:-Math.PI/2,inv:1,stops:[[X+325,END+60]],wide:1,sides:[[X+IN,END-61,61,-1],[X+OUT,END-61,61,1]],soft:3,fineGrid:1,thin:1,field,circ}];
+ },{seed:126937,air:1,heading:-Math.PI/2,inv:1,stops:[[X+325,END+60]],wide:1,sides:[[X+IN,END-TIP/2,TIP/2,-1],[X+OUT,END-TIP/2,TIP/2,1]],grip:.6,fineGrid:1,thin:1,field,circ}];
 })());
