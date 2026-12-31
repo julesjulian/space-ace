@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const source = fs.readFileSync(path.join(root, "src/worker.js"), "utf8");
@@ -12,7 +12,7 @@ const source = fs.readFileSync(path.join(root, "src/worker.js"), "utf8");
 const testable = source.replace(
   'import { DurableObject } from "cloudflare:workers";',
   'class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }',
-);
+).replace("./push.js", pathToFileURL(path.join(root, "src/push.js")).href);
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(testable + "\nexport { MAPS, catalog };").toString("base64")}`;
 globalThis.WebSocketRequestResponsePair = class {};
 const { Room, Lobby, Ranking, MAPS, catalog, default: worker } = await import(moduleUrl);
@@ -41,9 +41,12 @@ class FakeCtx {
     return {
       get: async (key) => this.data.get(key),
       put: async (key, value) => { this.puts++; this.data.set(key, value); },
+      setAlarm: (at) => { this.alarm = at; },
+      deleteAlarm: () => { this.alarm = null; },
     };
   }
-  blockConcurrencyWhile(fn) { this.loading = fn(); }
+  blockConcurrencyWhile(fn) { return (this.loading = fn()); }
+  waitUntil(promise) { this.background = promise; }
   acceptWebSocket(ws) { this.sockets.push(ws); }
   getWebSockets() { return this.sockets; }
   setWebSocketAutoResponse() {}
@@ -639,4 +642,150 @@ test("the ranking refuses impossible times, bad input and floods", async () => {
   for (let i = 0; i < 10; i++) assert.equal((await ask(13, ok)).status, 200);
   assert.equal((await ask(13, ok)).status, 429);
   assert.equal((await ask(13, ok, "2.2.2.2")).status, 200);
+});
+
+// A browser's side of a subscription, with the push service played by fetch().
+async function subscriber(t, status = 201) {
+  const b64 = (b) => Buffer.from(b).toString("base64url");
+  const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const theirs = Buffer.from(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const auth = crypto.getRandomValues(new Uint8Array(16));
+  const got = [];
+  t.mock.method(globalThis, "fetch", async (url, { headers, body }) => {
+    // Decrypt as RFC 8291 says a browser does, with Node's own HKDF.
+    const { hkdfSync, createDecipheriv } = await import("node:crypto");
+    body = Buffer.from(body);
+    const salt = body.subarray(0, 16), sender = body.subarray(21, 86), sealed = body.subarray(86);
+    const key = await crypto.subtle.importKey("raw", sender, { name: "ECDH", namedCurve: "P-256" }, false, []);
+    const shared = await crypto.subtle.deriveBits({ name: "ECDH", public: key }, pair.privateKey, 256);
+    const secret = hkdfSync("sha256", Buffer.from(shared), auth, Buffer.concat([Buffer.from("WebPush: info\0"), theirs, sender]), 32);
+    const part = (info, n) => Buffer.from(hkdfSync("sha256", Buffer.from(secret), salt, Buffer.from(info), n));
+    const open = createDecipheriv("aes-128-gcm", part("Content-Encoding: aes128gcm\0", 16), part("Content-Encoding: nonce\0", 12));
+    open.setAuthTag(sealed.subarray(-16));
+    const text = Buffer.concat([open.update(sealed.subarray(0, -16)), open.final()]);
+    assert.equal(text.at(-1), 2);
+    got.push({ url, headers, data: JSON.parse(text.subarray(0, -1)) });
+    return { ok: status < 300, status };
+  });
+  return { got, sub: { endpoint: "https://fcm.googleapis.com/fcm/send/abc", keys: { p256dh: b64(theirs), auth: b64(auth) } } };
+}
+async function pushRoom() {
+  const { room, ctx } = await makeRoom();
+  const keeper = new Room(new FakeCtx(), {});
+  room.env = { ROOMS: { idFromName: (name) => name, get: (id) => (assert.equal(id, "push:keys"), keeper) } };
+  return { room, ctx, keeper };
+}
+
+test("a player who has closed the game is notified, keeps their seat and map, and the race starts when they're back", async (t) => {
+  const connect = mockUpgrades(t);
+  const { got, sub } = await subscriber(t);
+  const { room, ctx, keeper } = await pushRoom();
+  const host = await connect(room, "host");
+  await send(room, host, { t: "pick", i: 5 });
+  await send(room, host, { t: "sub", s: sub });
+  assert.deepEqual(host.sent.at(-1), { t: "held", on: true });
+  room.webSocketClose(host, 1001);
+
+  const guest = await connect(room, "guest");
+  await ctx.background;
+  assert.deepEqual(guest.sent.at(-1), { t: "peer", n: 1, me: true, them: false, map: 5, held: 1 });
+  assert.equal(got.length, 1);
+  assert.deepEqual(got[0].data, { room: "TEST" });
+  assert.ok(!JSON.stringify(guest.sent).includes("fcm"), "the friend never sees where the notification goes");
+
+  // The signature is the Worker's, for this push service.
+  const [, jwt, k] = got[0].headers.Authorization.match(/^vapid t=(.+), k=(.+)$/);
+  const [head, claims, signature] = jwt.split(".");
+  assert.equal(k, (await keeper.pushKeys()).publicKey);
+  const key = await crypto.subtle.importKey("raw", Buffer.from(k, "base64url"), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  assert.ok(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, Buffer.from(signature, "base64url"), Buffer.from(head + "." + claims)));
+  const { aud, sub: subject, exp } = JSON.parse(Buffer.from(claims, "base64url"));
+  assert.equal(aud, "https://fcm.googleapis.com");
+  assert.equal(subject, "https://example.test");
+  assert.ok(exp * 1000 - Date.now() < 86400000);
+
+  assert.equal((await connect(room, "stranger")).sent[0].t, "full");
+  await send(room, guest, { t: "pick", i: 1 });
+  const back = await connect(room, "host");
+  assert.equal(back.sent.find((m) => m.t === "go").map, 5);
+  assert.equal(room.att(back).slot, 0);
+  assert.deepEqual(room.holds, []);
+  assert.equal(ctx.alarm, null);
+});
+
+test("no notification while you're looking, or twice in a minute, or after leaving", async (t) => {
+  const connect = mockUpgrades(t);
+  const { got, sub } = await subscriber(t);
+  const { room, ctx } = await pushRoom();
+  const host = await connect(room, "host");
+  await send(room, host, { t: "sub", s: sub });
+  const visit = async () => {
+    const guest = await connect(room, "guest");
+    await ctx.background;
+    room.webSocketClose(guest, 1001);
+  };
+  await visit();
+  assert.equal(got.length, 0);
+  await send(room, host, { t: "away", on: true });
+  await visit();
+  await visit();
+  assert.equal(got.length, 1);
+  room.holds[0].told -= 60000;
+  await visit();
+  assert.equal(got.length, 2);
+  room.holds[0].told = 0;
+  await send(room, host, { t: "sub", s: null });
+  await visit();
+  assert.equal(got.length, 2);
+});
+
+test("a friend waiting for a held seat who looks away has to tap, and can be notified too", async (t) => {
+  const connect = mockUpgrades(t);
+  const { got, sub } = await subscriber(t);
+  const { room, ctx } = await pushRoom();
+  const host = await connect(room, "host");
+  await send(room, host, { t: "sub", s: sub });
+  room.webSocketClose(host, 1001);
+  const guest = await connect(room, "guest");
+  await ctx.background;
+  await send(room, guest, { t: "sub", s: sub });
+  await send(room, guest, { t: "away", on: true });
+  await connect(room, "host");
+  await ctx.background;
+  assert.equal(room.st.live, false);
+  assert.equal(got.length, 2);
+  await send(room, guest, { t: "start" });
+  assert.equal(room.st.live, true);
+});
+
+test("a seat is given up when the notification can't be delivered or nobody comes for a day", async (t) => {
+  const connect = mockUpgrades(t);
+  const { sub } = await subscriber(t, 410);
+  const { room, ctx } = await pushRoom();
+  const host = await connect(room, "host");
+  await send(room, host, { t: "sub", s: sub });
+  room.webSocketClose(host, 1001);
+  const guest = await connect(room, "guest");
+  await ctx.background;
+  assert.deepEqual(guest.sent.at(-1), { t: "peer", n: 1, me: false, them: false, map: null });
+
+  await send(room, guest, { t: "sub", s: sub });
+  assert.ok(ctx.alarm > Date.now());
+  room.holds[0].at -= 86400000;
+  room.alarm();
+  assert.deepEqual(ctx.data.get("holds"), []);
+});
+
+test("notifications only go to the browsers' push services", async (t) => {
+  const { sub } = await subscriber(t);
+  const { room, ctx } = await pushRoom();
+  const host = join(ctx, { slot: 0, pid: "host", room: "TEST" });
+  for (const endpoint of ["https://evil.test/", "http://fcm.googleapis.com/x", "https://fcm.googleapis.com.evil.test/x", "https://evil.test/?.push.apple.com/", undefined]) {
+    await send(room, host, { t: "sub", s: { ...sub, endpoint } });
+    assert.deepEqual(host.sent.at(-1), { t: "held", on: false });
+  }
+  for (const endpoint of ["https://web.push.apple.com/x", "https://updates.push.services.mozilla.com/wpush/v2/x", "https://wns2-par02p.notify.windows.com/w/?token=x"]) {
+    await send(room, host, { t: "sub", s: { ...sub, endpoint } });
+    assert.deepEqual(host.sent.at(-1), { t: "held", on: true });
+  }
 });

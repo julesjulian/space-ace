@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { createKeys, push, validSub } from "./push.js";
 const j = (o) => JSON.stringify(o);
 const enc = new TextEncoder();
 async function hmac(key, data) {
@@ -17,17 +18,25 @@ const MAPS = [
 ];
 const catalog = "1." + MAPS.map(([seed]) => seed).join(".");
 
+const HOLD_MS = 24 * 3600 * 1000; // how long a room keeps the seat of a player who asked to be notified
+const TELL_MS = 60000; // at most one notification a minute, however often the friend comes and goes
+const KEYS = "push:keys"; // the Room that keeps the key pair for notifications; no invite code can contain a colon
 const ASK_MS = 30000; // how long a question to another player stands; the page hides it after the same time
 
 // One Room per invite code. It relays ship positions, decides who touched each circle first, and picks the maps.
 // Everything else (drawing the maps, physics) runs on the phones. A race starts once both players are ready: whoever joins is ready at once;
 // whoever was waiting taps to start, since they may have gone off to send the invite.
+//
+// Someone waiting who asked for a notification can close the game. The room holds their seat and, when the friend
+// arrives, sends it. The friend then waits in the room, and the race starts as soon as both are there.
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.st = { map: -1, pick: null, rid: 0, taken: {}, live: false, catalog, bag: [], wins: [0, 0], players: [] };
+    this.holds = []; // the held seats: { pid, slot, sub, origin, at, told }
     ctx.blockConcurrencyWhile(async () => {
       const s = await ctx.storage.get("st");
+      this.holds = (await ctx.storage.get("holds")) || [];
       if (s?.catalog === catalog) Object.assign(this.st, s);
       else if (s) this.st.rid = s.rid;
       for (const ws of this.socks()) {
@@ -45,12 +54,62 @@ export class Room extends DurableObject {
   all(o, except) {
     for (const w of this.socks(except)) { try { w.send(j(o)); } catch {} }
   }
-  // Tell each player how many are here, who is ready, and which map was picked for the first race, if any.
+  // A seat held for someone other than this player.
+  held(pid) { return this.holds.find((h) => h.pid !== pid && Date.now() - h.at < HOLD_MS); }
+  setHolds(holds) {
+    if (!holds.length && !this.holds.length) return;
+    this.holds = holds;
+    this.ctx.storage.put("holds", holds);
+    if (holds.length) this.ctx.storage.setAlarm(Math.max(...holds.map((h) => h.at)) + HOLD_MS);
+    else this.ctx.storage.deleteAlarm();
+  }
+  // Nobody came for a day: forget where to send the notification.
+  alarm() { this.setHolds(this.holds.filter((h) => Date.now() - h.at < HOLD_MS)); }
+  hold(ws, s) {
+    const { pid, slot, origin } = this.att(ws);
+    const sub = pid && validSub(s, this.env.PUSH_TEST);
+    const others = this.holds.filter((h) => h.pid !== pid);
+    this.setHolds(sub ? [...others, { pid, slot, sub, origin, at: Date.now(), told: this.holds.find((h) => h.pid === pid)?.told || 0 }] : others);
+    try { ws.send(j({ t: "held", on: !!sub })); } catch {}
+  }
+  // This player has just arrived: notify the other one if they've left the game or aren't looking at it.
+  async tell(pid, room) {
+    const h = this.held(pid);
+    if (!h || Date.now() - h.told < TELL_MS) return;
+    const there = this.socks().find((w) => this.att(w).pid === h.pid);
+    if (there && !this.att(there).away) return;
+    h.told = Date.now();
+    this.setHolds(this.holds);
+    let sent = false;
+    try {
+      const keys = await this.env.ROOMS.get(this.env.ROOMS.idFromName(KEYS)).pushKeys();
+      sent = await push(h.sub, { room }, keys, h.origin);
+    } catch {}
+    if (sent || !this.holds.includes(h)) return;
+    // They can't be reached, so don't promise the friend that they've been notified.
+    this.setHolds(this.holds.filter((x) => x !== h));
+    if (!there) for (const w of this.socks()) this.set(w, { ready: false });
+    this.peers();
+  }
+  // Only for other objects and the Worker below; nothing a page sends gets here.
+  async pushKeys() {
+    if (!this.keys) {
+      await this.ctx.blockConcurrencyWhile(async () => {
+        this.keys = await this.ctx.storage.get("keys");
+        if (this.keys) return;
+        this.keys = await createKeys();
+        await this.ctx.storage.put("keys", this.keys);
+      });
+    }
+    return this.keys;
+  }
+  // Tell each player how many are here, who is ready, and which map was picked for the first race, if any. held: your
+  // friend isn't here, but the room keeps their seat.
   peers(except) {
     const s = this.socks(except);
     for (const w of s) {
       const o = s.find((x) => x !== w);
-      try { w.send(j({ t: "peer", n: s.length, me: !!this.att(w).ready, them: !!(o && this.att(o).ready), map: this.st.pick ?? null })); } catch {}
+      try { w.send(j({ t: "peer", n: s.length, me: !!this.att(w).ready, them: !!(o && this.att(o).ready), map: this.st.pick ?? null, ...(!o && this.held(this.att(w).pid) && { held: 1 }) })); } catch {}
     }
   }
   maybeGo() {
@@ -79,6 +138,7 @@ export class Room extends DurableObject {
     if (players.some((pid, i) => pid !== this.st.players[i])) this.st.wins = [0, 0];
     this.st = { ...this.st, players, winner: null, map, pick: null, ask: null, bag: this.st.bag.filter((i) => i !== map), rid: this.st.rid + 1, taken: {}, side: 0, live: true };
     this.save();
+    this.setHolds([]); // both are here
     // Some maps are different every round. The layout number makes both players build the same one.
     const layout = crypto.getRandomValues(new Uint32Array(1))[0];
     this.all({ t: "go", map, layout, rid: this.st.rid, wins: this.st.wins });
@@ -164,12 +224,13 @@ export class Room extends DurableObject {
       try { old.close(4000, "replaced"); } catch {}
       this.st.live = false; this.save();
     }
-    const socks = this.socks();
-    if (socks.length >= 2) {
+    const socks = this.socks(), mine = this.holds.find((h) => h.pid === pid), held = this.held(pid);
+    const there = socks.map((w) => this.att(w).pid);
+    if (socks.length + this.holds.filter((h) => h.pid !== pid && h.at > Date.now() - HOLD_MS && !there.includes(h.pid)).length >= 2) {
       server.accept(); server.send(j({ t: "full" })); server.close(1000, "full");
       return new Response(null, { status: 101, webSocket: client });
     }
-    if (!old && !socks.length) {
+    if (!old && !socks.length && !mine && !held) {
       this.st.players = [];
       this.st.wins = [0, 0];
       this.st.pick = null;
@@ -182,17 +243,18 @@ export class Room extends DurableObject {
       this.st.pick = +map;
       this.save();
     }
-    if (slot === undefined) slot = socks.map((w) => this.att(w).slot).includes(0) ? 1 : 0;
+    slot ??= mine?.slot ?? ([...socks.map((w) => this.att(w).slot), held?.slot].includes(0) ? 1 : 0);
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ slot, pid, room, catalog, ready: socks.length > 0 });
+    server.serializeAttachment({ slot, pid, room, catalog, origin: u.origin, ready: socks.length > 0 || !!held });
     server.send(j({ t: "hello", slot }));
     this.peers(); this.maybeGo();
+    if (!old || this.att(old).away) this.ctx.waitUntil(this.tell(pid, room));
     return new Response(null, { status: 101, webSocket: client });
   }
   webSocketMessage(ws, msg) {
-    if (typeof msg !== "string" || msg.length > 400) return;
+    if (typeof msg !== "string" || msg.length > 2048) return;
     let m; try { m = JSON.parse(msg); } catch { return; }
-    if (!m || typeof m !== "object") return;
+    if (!m || typeof m !== "object" || (msg.length > 400 && m.t !== "sub")) return;
     const a = this.att(ws), st = this.st;
     if (a.gone) return;
     const n = (v) => Math.max(-9999, Math.min(9999, +v || 0));
@@ -219,10 +281,20 @@ export class Room extends DurableObject {
       else this.dropAsk("mapno");
     } else if (m.t === "mapoff") {
       if (this.askedMap(a.slot) != null) this.dropAsk("mapoff");
-    } else if (m.t === "pick" && !st.live && !a.ready && (m.i === null || (Number.isInteger(m.i) && m.i >= 0 && m.i < MAPS.length))) {
+    } else if (m.t === "pick" && !st.live && !a.ready && !this.held(a.pid) && (m.i === null || (Number.isInteger(m.i) && m.i >= 0 && m.i < MAPS.length))) {
       // Whoever is waiting picks the map for the first race, or null for any.
       st.pick = m.i;
       this.save(); this.peers();
+    } else if (m.t === "sub" && !st.live) {
+      // Notify this player when their friend comes, and hold their seat. Without a subscription: don't any more.
+      this.hold(ws, m.s);
+    } else if (m.t === "away") {
+      this.set(ws, { away: !!m.on });
+      // Someone waiting for a held seat to fill who looks away taps to start after all, so the race can't start unseen.
+      if (m.on && a.ready && !st.live && this.socks().length === 1) {
+        this.set(ws, { ready: false });
+        this.peers();
+      }
     } else if (m.t === "start") {
       this.set(ws, { ready: true }); this.peers(); this.maybeGo();
     } else if (m.t === "me" && typeof m.c === "string" && /^[A-Z]{2}$/.test(m.c)) {
@@ -239,8 +311,10 @@ export class Room extends DurableObject {
     try { ws.close(code && code < 1005 ? code : 1000, "bye"); } catch {}
     if (this.att(ws).gone) return;// replaced by the same player's new connection
     this.set(ws, { gone: 1 });
-    // Whoever stays is waiting again, and taps to start when someone (re)joins.
-    for (const w of this.socks(ws)) this.set(w, { ready: false });
+    // Whoever stays is waiting again, and taps to start when someone (re)joins, unless they're waiting for a player
+    // whose seat is held.
+    const back = this.holds.some((h) => h.pid === this.att(ws).pid);
+    for (const w of this.socks(ws)) this.set(w, { ready: back && !!this.att(w).ready });
     this.st.live = false; this.save(); this.peers(ws);
   }
   webSocketError(ws) { this.webSocketClose(ws, 1011); }
@@ -469,6 +543,10 @@ export default {
       if (req.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
       return env.LOBBY.get(env.LOBBY.idFromName("global")).fetch(req);
     }
+    // For notifications: the public key that a browser's subscription is made with.
+    if (u.pathname === "/push-key") return new Response((await env.ROOMS.get(env.ROOMS.idFromName(KEYS)).pushKeys()).publicKey);
+    // Which deployment is live, so that a page left open can tell when it's out of date.
+    if (u.pathname === "/version") return new Response(env.VERSION?.id || "", { headers: { "Cache-Control": "no-store" } });
     if (u.pathname === "/times") return env.RANKING.get(env.RANKING.idFromName("global")).fetch(req);
     return new Response("Not found", { status: 404 });
   },

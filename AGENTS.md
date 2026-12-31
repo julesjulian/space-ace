@@ -37,6 +37,7 @@ Run the first two after any change to the game or a map, and the third after a c
 - Messages about a race carry its round ID (`rid`), and the Room ignores those from an earlier round.
 - Maps are known by position in online messages, by seed in high scores and win counts, and by name in links (`mapSlug()`), so renaming a map breaks links to it. The order in `index.html` and in `MAPS` in `src/worker.js` must match.
 - `?mode=bot&map=seven-seas` or `?mode=time&map=seven-seas` opens a map directly. Use it to try a map, and give the owner such a link to the preview when you've built one.
+- A push subscription says where to reach a player's browser. It stays in the Room, like the player ID, and is deleted when the race starts or after a day.
 - `sa_pid` in `localStorage` is the player's random ID. It reclaims a seat in a room, so never send it to another player.
 - Never list a private room's invite code anywhere.
 - The Lobby has no timers, so that it can sleep and stay within Cloudflare's free plan. Keep it that way.
@@ -70,6 +71,8 @@ These are the owner's decisions so far. Follow them unless asked to change one.
 - After a race in any mode, the result shows at once, the table after 1.5 seconds and the buttons after 3.
 - Only finished races count. Restarting or leaving a bot race is never a loss. Against a person, leaving is free until the first circle and a resignation after that. A lost connection counts for nobody.
 - Against a person, changing the map during a race needs their yes, and the race they leave counts for nobody. A no is worded kindly and the race goes on.
+- Notifications are only for an invited friend joining your room, never for strangers coming online.
+- The page reloads itself after a deploy, but never during a race.
 - New defaults don't override what a player has picked.
 
 ## Style

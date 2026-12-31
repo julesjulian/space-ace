@@ -68,13 +68,19 @@ If you change a map's layout, give it a new unique seed, in its file and in `MAP
 
 A moment after a race, a box above the result shows how many you've won and lost on that map, against the bot and against humans. The counts live in the browser, next to the player ID, so they don't follow you to another device and clearing the site's data resets them. In a race against a human, the in-game menu offers **Withdraw** until either player has collected a circle, which calls the race off without counting it. After that it offers **Resign**, a loss for you and a win for your opponent, and leaving through the menu counts as resigning too. When a connection drops, the race counts for neither. Restarting or leaving a race against the bot never counts.
 
-## Browser notifications
+## Being notified when your friend joins
 
-While waiting alone in an online room, choose **Notify me when my friend joins** and allow notifications. Switch tabs or apps and keep the lobby open. When your friend joins, click the alert to return to the game. Choose **Turn off** in a waiting lobby to disable alerts for that browser profile.
+While waiting alone in an online room, choose **Notify me when my friend joins** and allow notifications. After that you can close the game. The room holds your seat for a day, and when your friend opens the invite, your browser shows a notification. Tapping it takes you into the room, and the race starts. Until you're there, your friend sees that you've been notified, and can ask for a notification too. Opening the game yourself also takes you back to the room. Leaving the room gives up the seat, and so does **Turn off**, which disables notifications for that browser.
 
-The existing WebSocket supplies the join event. The tab must stay connected, so closing it or letting the device suspend the game can prevent delivery. Alerts are limited to one per minute in a browser profile.
+You get at most one notification a minute for a room, and none while you're looking at the game. In browsers without push the page shows the notification itself, so there the tab has to stay open and connected.
 
-Use HTTPS or localhost. On supported iPhones and iPads, [add the game to the Home Screen](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) and launch it there. If the browser blocks notifications, the lobby and tab title still show when a friend joins.
+On Android and computers this works in the browser. iPhones and iPads need iOS 16.4 or later and [the game on the Home Screen](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/), which the waiting room says there. The Home Screen game doesn't share the browser's rooms, so the invite has to come from it.
+
+There's nothing to set up. The Worker makes its own key pair the first time it's needed and keeps it in a Durable Object. If that object's data is deleted, everyone has to turn notifications off and on again.
+
+## Updates
+
+A page that's been left open reloads itself after a deploy, so nobody has to refresh. It does so in the main menu, or in an online room whose connection the deploy cut, and then goes back to that room. It never reloads during a race. Deploying does cut the connection of online races, though, as Cloudflare restarts the rooms.
 
 ## Test locally
 
@@ -94,7 +100,7 @@ For the gameplay checks, install Chromium once after `npm ci`, then run the brow
 
 The suite loads the local game files, advances the simulation without waiting for real time, and checks that the bot can finish every map against an idle player.
 
-With `npm run dev` running, use `npm run test:online` in another terminal to exercise joining, scoring, rematching, disconnecting, challenges between strangers, the high scores, and browser notifications with isolated Chromium profiles. The tests mock notification permission and display. Set `WRANGLER_PORT` if you use a port other than 8787.
+With `npm run dev` running, use `npm run test:online` in another terminal to exercise joining, scoring, rematching, disconnecting, challenges between strangers, the high scores, and browser notifications with isolated Chromium profiles. The tests mock notification permission, the push service and display. Set `WRANGLER_PORT` if you use a port other than 8787.
 
 ## How it works
 
@@ -106,6 +112,8 @@ With `npm run dev` running, use `npm run test:online` in another terminal to exe
 - `public/multiplayer.js` manages the WebSocket protocol, round IDs, and opponent movement between updates.
 - `public/maps/` holds one file per map. To add a map, give it a unique seed, append its script tag to `index.html`, and append its seed and circle count to `MAPS` in `src/worker.js`. Generated layouts use 13 circles. A map that changes every round has a `vary` option, which builds it from a layout number (see `knossos.js`); online, the room picks the number so that both players fly the same one. Run the unit and browser checks after a change.
 - `src/worker.js` runs one Durable Object per invite code. It checks the ordered map seeds before admitting a player, relays ship positions, awards circles, and tracks wins for the current pair. Each round has its own ID so delayed messages cannot affect the next race.
+- `src/push.js` encrypts and signs notifications and posts them to the browser's push service. `public/join-alerts.js` is the button and the subscription, and `public/join-worker.js` the service worker that shows them. It doesn't cache anything.
+- `public/updates.js` compares the live version with the one the page came from, and reloads when that's safe.
 - `public/forms.js` works out which side of the Penrose map a ship is on. That decides the colours and, against an opponent, which circles count.
 - `public/map-ask.js` shows the question about a new map during an online race. The Room decides whether an answer still counts.
 - One `Lobby` Durable Object, also in `src/worker.js`, knows who is free to race and passes challenges between them. An accepted challenge sends both players to a `Room` with a new code. It never shares player IDs, since those reclaim seats in a room. It keeps everything on the sockets and uses no timers, so it can hibernate and stay within the free plan. `public/lobby.js` is the page's side of it.

@@ -1,6 +1,7 @@
 import { createBack } from "./back.js";
 import { createCountryPicker } from "./country.js";
 import { createJoinAlerts } from "./join-alerts.js";
+import { createUpdates } from "./updates.js";
 import { createLobby } from "./lobby.js";
 import { createMapAsk } from "./map-ask.js";
 import { createNavigation } from "./navigation.js";
@@ -242,7 +243,22 @@ const cname = (c) => {
     },
   };
 const alertButton = document.getElementById("join-alerts");
-const joinAlerts = createJoinAlerts(alertButton, store);
+const joinAlerts = createJoinAlerts(alertButton, store, {
+  onChange: () => askHold(),
+  onReturn(code) {
+    // The notification was tapped. If you're already in that room, there's nothing to do.
+    code = roomOf(code);
+    if (!code) return;
+    if (room === code && mp && !mp.closed) return;
+    startMP(code);
+  },
+});
+// iPhones and iPads allow notifications only for a game on the Home Screen, which also starts out as a new player with
+// its own rooms. So say it before you've sent an invite from the browser.
+const HOME_SCREEN_FIRST =
+  !joinAlerts &&
+  !navigator.standalone &&
+  (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
 // This device's player id: coming back to a room (a reload, or from a notification) takes over the old seat.
 let myPid = store.get("sa_pid");
 if (!/^[a-z0-9]{8,16}$/.test(myPid || "")) {
@@ -761,7 +777,7 @@ function ctrlHit(mx, my, L) {
   return -1;
 }
 // While you wait for a friend, you can pick the map for your first race. The room keeps it and tells you both.
-const canPick = () => state == "lobby" && !rival && !!mp?.open && mp.n === 1;
+const canPick = () => state == "lobby" && !rival && !!mp?.open && mp.n === 1 && !mp.friendHeld;
 function pickMap(i) {
   pick = i;
   send({ t: "pick", i });
@@ -1013,7 +1029,7 @@ function click(e) {
     else if (has && canPick() && y >= 300 && y < 346) {
       overlay = "maps";
       omSel = pick == null ? MAP_ORDER.length : MAP_ORDER.indexOf(pick);
-    } else if (mp.open) rival || share();
+    } else if (mp.open) rival || mp.friendHeld || share();
     else if (mp.closed && !mp.full) rejoin();
   }
 }
@@ -2710,11 +2726,19 @@ function draw() {
       } else txt("Waiting for your friend to start the race…", W / 2, o + 300, 20, "#cfd2ff");
       if (pick != null) txt("Map: " + NAMES[pick], W / 2, o + 425, 24, "#cfd2ff");
     } else {
-      txt(lmsg, W / 2, o + 215, 19, "#cfd2ff");
+      txt(mp?.open && mp.friendHeld ? "Your friend isn\u2019t here right now, but has been notified" : lmsg, W / 2, o + 215, 19, "#cfd2ff");
       txt("Room " + room, W / 2, o + 275, 38, "#7dff9a");
       if (canPick()) txt("Map: " + (pick == null ? "any" : NAMES[pick]) + " ▾", W / 2, o + 332, 26, "#cfd2ff");
-      if (mp && mp.open) txt("Tap to share the invite link", W / 2, o + 390, 22, "#ffdc3c");
+      else if (mp?.open && mp.friendHeld && pick != null) txt("Map: " + NAMES[pick], W / 2, o + 332, 26, "#cfd2ff");
+      if (mp?.open && mp.friendHeld) txt(mp.me ? "The race starts as soon as you\u2019re both here" : "You\u2019ll be asked to start once you\u2019re both here", W / 2, o + 390, 19, "#cfd2ff");
+      else if (mp && mp.open) txt("Tap to share the invite link", W / 2, o + 390, 22, "#ffdc3c");
       else if (mp && mp.closed && !mp.full) txt("Tap to reconnect", W / 2, o + 405, 22, "#ffdc3c");
+      if (mp?.open && mp.held) txt("You can close the game in the meantime", W / 2, o + 500, 17, "#cfd2ff");
+      else if (mp?.open && HOME_SCREEN_FIRST) {
+        txt("Want a notification when your friend joins?", W / 2, o + 446, 17, "#cfd2ff");
+        txt("Use Share → Add to Home Screen first,", W / 2, o + 470, 17, "#cfd2ff");
+        txt("then open the game there and invite your friend", W / 2, o + 494, 17, "#cfd2ff");
+      }
     }
     txt("Tap down here to leave", W / 2, H - 60, 16, "#8f93c8");
     fsIcon();
@@ -3030,7 +3054,36 @@ function awaitRival() {
   }, 12000);
 }
 const rejoin = () => startMP(room, false, rival, pick);
-function leave() {
+// The room that holds your seat, so that opening the game again takes you back there. The Room forgets it after a day too.
+const waitingRoom = {
+  get() {
+    const [code, at] = (store.get("sa_waiting") || "").split(" ");
+    return Date.now() - at < 24 * 3600 * 1000 ? roomOf(code) : "";
+  },
+  set: (code) => store.set("sa_waiting", code ? code + " " + Date.now() : ""),
+};
+// While you wait alone, ask the Room to hold your seat and to notify you, or not to any more.
+async function askHold() {
+  const waiting = () => !rival && mp?.open && mp.n === 1,
+    asked = mp;
+  if (!joinAlerts || !waiting()) return;
+  const s = await joinAlerts.subscription();
+  if (mp === asked && waiting() && !!s !== mp.held) send({ t: "sub", s });
+}
+// The Room notifies you only while you aren't looking.
+function sendAway() {
+  if (!mp?.open || !joinAlerts) return;
+  const away = joinAlerts.away();
+  if (mp.away !== away) send({ t: "away", on: (mp.away = away) });
+  if (!away) joinAlerts.clear(room);
+}
+for (const type of ["focus", "blur"]) window.addEventListener(type, sendAway);
+document.addEventListener("visibilitychange", sendAway);
+function leave(to = "") {
+  if (room !== to) {
+    if (mp?.held) send({ t: "sub", s: null }); // leaving for good gives up the seat
+    if (room && waitingRoom.get() === room) waitingRoom.set("");
+  }
   clearTimeout(rivalTimer);
   rival = null;
   joinAlerts?.clear();
@@ -3060,7 +3113,7 @@ function share() {
 // who: the opponent, when the lobby matched you.
 // at: the map for the first race, if the invite link names one or you had picked one before the connection dropped.
 function startMP(code, host, who = null, at = null) {
-  leave();
+  leave(code);
   pick = at;
   rival = who;
   room = code;
@@ -3074,6 +3127,7 @@ function startMP(code, host, who = null, at = null) {
       lmsg = "Waiting for your friend…";
       if (rival) awaitRival();
       sendMe();
+      sendAway();
     },
     onMessage: net,
     onClose(reason) {
@@ -3085,6 +3139,7 @@ function startMP(code, host, who = null, at = null) {
       omSel = 0;
       clearInputs();
       lmsg = reason;
+      updates.check(); // a new version cuts the connection
     },
   });
 }
@@ -3094,15 +3149,18 @@ document.addEventListener("visibilitychange", () => {
 });
 function net(m) {
   const f = (v) => Math.max(-9999, Math.min(9999, +v || 0));
-  if (m.t == "me") {
+  if (m.t == "held") {
+    waitingRoom.set(m.on ? room : "");
+  } else if (m.t == "me") {
     if (/^[A-Z]{2}$/.test(m.c)) oppC = m.c;
   } else if (m.t == "peer") {
     pick = MAPS[m.map] ? m.map : null;
     if (rival && !m.me) send({ t: "start" }); // both of you already said yes
     document.title = !rival && m.n >= 2 && !m.me ? "▶ Your friend is here · " + baseTitle : baseTitle;
-    if (m.friendJoined && state === "lobby") joinAlerts?.joined(room);
+    if (m.friendJoined && state === "lobby" && !mp.held) joinAlerts?.joined(room);
     if (m.n < 2 || m.me) joinAlerts?.clear();
     if (m.n < 2) {
+      if (!mp.held) askHold();
       mapAsk.clear();
       oppC = null;
       if (rival) awaitRival();
@@ -3133,6 +3191,7 @@ function net(m) {
   } else if (m.t == "go") {
     joinAlerts?.clear();
     mapAsk.clear();
+    waitingRoom.set("");
     pick = null;
     wins = m.wins;
     document.title = baseTitle;
@@ -3166,6 +3225,18 @@ function net(m) {
     P2.dead = m.d ? 1 : 0;
   }
 }
+// A new version is live: reload in the main menu, or in a room whose connection it cut, and go back to that room.
+// Never during a race, and not while you're waiting for a friend with everything working.
+const updates = createUpdates({
+  can: () => (state == "menu" && !mp) || (state == "lobby" && !rival && !!mp?.closed && (mp.stale || !mp.full)),
+  reload() {
+    if (state == "menu") {
+      backKey.forgetLink(location.pathname);
+      return location.reload();
+    }
+    location.replace("/?r=" + room + "_back" + (pick == null ? "" : "&map=" + mapSlug(NAMES[pick])));
+  },
+});
 let last = 0,
   acc = 0;
 function loop(t) {
@@ -3187,8 +3258,9 @@ function openInvite(s, at) {
   const [c, back] = String(s).split("_");
   room = roomOf(c);
   if (!room) return;
-  if (back == "back") return startMP(room);
   pick = findMap(NAMES, at);
+  // The same goes for a reload while the room holds your seat.
+  if (back == "back" || waitingRoom.get() === room) return startMP(room, false, null, pick);
   state = "join";
 }
 // ?mode=bot or ?mode=time goes straight into a race against the bot or a time trial, on a random map unless the link
@@ -3203,7 +3275,7 @@ if (typeof location != "undefined") {
   else if (["bot", "time"].includes(q.get("mode"))) {
     soloLink = { mode: q.get("mode"), map: findMap(NAMES, q.get("map")) };
     if (chosen) startLink(); // a new player says first which country they race for
-  }
+  } else if (waitingRoom.get()) startMP(waitingRoom.get());
 }
 
 export { changeMap, update, draw, state, mode, W, H, camx, camy, P1, P2, need, circ, pads, physics, WP as openPath, fameTab, fameSel, fameLayout, MAP_ORDER, map };

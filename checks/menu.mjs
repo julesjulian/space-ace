@@ -14,7 +14,7 @@ async function run(touch) {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
-    if (url.origin !== "http://localhost" || url.pathname === "/times") return route.abort(); // no Worker here
+    if (url.origin !== "http://localhost" || ["/times", "/version"].includes(url.pathname)) return route.abort(); // no Worker here
     return route.fulfill({ path: fileURLToPath(new URL("../public" + url.pathname, import.meta.url)) });
   });
   await page.addInitScript(() => {

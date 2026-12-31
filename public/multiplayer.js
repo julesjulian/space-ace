@@ -62,6 +62,9 @@ export function connectRoom(ws, maps, { onOpen, onMessage, onClose }) {
     open: false,
     closed: false,
     full: false,
+    stale: false, // this page is out of date
+    held: false, // the room keeps your seat, and notifies you when your friend is here
+    friendHeld: false, // the same for your friend, who isn't here now
     slot: 0,
     rid: 0,
     send(message) {
@@ -84,6 +87,7 @@ export function connectRoom(ws, maps, { onOpen, onMessage, onClose }) {
     room.open = false;
     room.closed = true;
     if (code === 4001) reason = refresh;
+    room.stale = reason === refresh;
     if (code === 4000) reason = "You opened this race somewhere else.";
     room.full = Boolean(reason);
     onClose(reason || "Connection lost.");
@@ -110,6 +114,7 @@ export function connectRoom(ws, maps, { onOpen, onMessage, onClose }) {
         m.friendJoined = room.n === 1 && m.n === 2 && !m.me && m.them;
         room.n = m.n;
         room.me = !!m.me;
+        room.friendHeld = !!m.held;
         break;
       case "go":
         if (!maps[m.map]) {
@@ -119,6 +124,10 @@ export function connectRoom(ws, maps, { onOpen, onMessage, onClose }) {
         }
         if (m.rid <= room.rid) return;
         room.rid = m.rid;
+        room.held = false;
+        break;
+      case "held":
+        room.held = !!m.on;
         break;
     }
     if (m.t === "go" || m.t === "result") {

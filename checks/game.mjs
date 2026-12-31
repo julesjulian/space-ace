@@ -9,7 +9,7 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
-    if (url.origin !== "http://localhost") return route.abort();
+    if (url.origin !== "http://localhost" || url.pathname === "/version") return route.abort();
     const path = fileURLToPath(new URL("../public" + url.pathname, import.meta.url));
     return route.fulfill({ path });
   });
@@ -251,7 +251,7 @@ try {
   solo.on("pageerror", (e) => errors.push(e.message));
   await solo.route("**/*", (route) => {
     const url = new URL(route.request().url());
-    if (url.origin !== "http://localhost" || url.pathname === "/times") return route.abort();
+    if (url.origin !== "http://localhost" || ["/times", "/version"].includes(url.pathname)) return route.abort();
     return route.fulfill({ path: fileURLToPath(new URL("../public" + url.pathname, import.meta.url)) });
   });
   await solo.addInitScript(() => {

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --var PUSH_TEST:http://127.0.0.1:8788/",
     "deploy": "wrangler deploy",
     "test": "node --test",
     "test:game": "node checks/game.mjs && node checks/menu.mjs",
