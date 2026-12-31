@@ -329,12 +329,12 @@ test("the switch on Monopoles reverses the field once per flight through it", as
   physics.setCurrent(-1);
   assert.deepEqual(physics.gravAt(1366, 2600), [-u, -v]);
   const [x, y, half] = fx.switch.map((n) => n * 2);
-  const flips = (path, ship = {}) => path.filter(([dx, dy, dead = 0]) => throughSwitch(fx.switch, Object.assign(ship, { x: x + dx, y: y + dy, dead }))).length;
+  const flips = (path, ship = {}) => path.filter(([dy, dx, dead = 0]) => throughSwitch(fx.switch, Object.assign(ship, { x: x + dx, y: y + dy, dead }))).length;
   assert.equal(flips([[0, 60], [0, 20], [0, 5], [0, -5], [0, -20], [0, -60]]), 1);
-  assert.equal(flips([[0, 60], [0, -60], [0, 60]]), 2); // up and down again
+  assert.equal(flips([[0, 60], [0, -60], [0, 60]]), 2); // there and back
   assert.equal(flips([[0, 60], [0, 8], [0, -8], [0, 8], [0, -8], [0, 60]]), 0); // hovering in it, then back out
   assert.equal(flips([[half + 30, 60], [half + 30, -60]]), 0); // past it
-  assert.equal(flips([[0, 60], [0, 60, 1], [0, -60]]), 0); // crashed below, back above
+  assert.equal(flips([[0, 60], [0, 60, 1], [0, -60]]), 0); // crashed on one side, back on the other
   assert.equal(flips([[0, 900], [0, -900]]), 0);
 });
 

@@ -220,7 +220,7 @@ try {
       for (let i = 0; i < 180; i++) game.update();
       const [x, y] = MAPS[NAMES.indexOf("Monopoles")][4].switch;
       for (const side of [1, -1]) {
-        Object.assign(game.P1, { x: x * 2, y: y * 2 + side * 40, vx: 0, vy: 0, dead: 0 });
+        Object.assign(game.P1, { x: x * 2 + side * 40, y: y * 2, vx: 0, vy: 0, dead: 0 });
         game.update();
       }
     });

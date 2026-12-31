@@ -2006,14 +2006,14 @@ function runCurrent() {
   current = to > current ? Math.min(to, current + 1 / 15) : Math.max(to, current - 1 / 15);
   physics.setCurrent(current);
 }
-// The lever hangs on the left contact and rests on the upper or lower one of the two on the right.
+// The lever stands on the lower contact and leans on the left or right one of the two above.
 function drawLever(ctx, width) {
   const [x, y, half] = SWITCH;
   ctx.strokeStyle = "#ffdc3c";
   ctx.lineWidth = width;
   ctx.beginPath();
-  ctx.moveTo(x - half, y);
-  ctx.lineTo(x + half, y - current * half * 0.36);
+  ctx.moveTo(x, y + half);
+  ctx.lineTo(x + current * half * 0.36, y - half);
   ctx.stroke();
 }
 function step(s, l, r, t) {

@@ -1,6 +1,6 @@
 // Monopoles: a horseshoe magnet on a sheet of paper, with iron filings. There's no gravity. Ships are magnetic monopoles, so
 // they're pushed along the field lines, away from the left pole and into the right one, but nothing turns them. The magnet has a
-// coil around its bow, and flying through the switch inside reverses the field.
+// coil around its bow, and flying through the switch near the start reverses the field.
 addMap('Monopoles',(()=>{
  const X=1008,Y=800,OUT=430,IN=220,END=1190;// the bow's centre, its outer and inner radius, and where the pole faces are
  const PULL=.09;// how strong the magnet is; at the middle of a pole face the push is about three times this
@@ -14,9 +14,9 @@ addMap('Monopoles',(()=>{
   const n=face(x,y,X-OUT,X-IN),s=face(x,y,X+IN,X+OUT);
   return[(n[0]-s[0])*PULL,(n[1]-s[1])*PULL];
  };
- const flip=[X,890,62];// the switch: its middle, and how far the contacts are from there
+ const flip=[X-180,190,62];// the switch: its middle, and how far the contacts are from there
  const start=[X,190];
- const circ=[[X,1190],[X-325,1330],[X+325,1340],[X,680],[X-650,1000],[X+650,1000],[X,1740],[300,330],[1716,330]];
+ const circ=[[X,1190],[X-325,1330],[X+325,1340],[X,700],[X-650,1000],[X+650,1000],[X,1740],[300,330],[1716,330]];
  // Filings lie along the field, end to end in chains, longer and closer together where it's strong. So the way along the lines
  // is open, and crossing them takes a gap.
  const filings=()=>{
@@ -55,7 +55,7 @@ addMap('Monopoles',(()=>{
    Q(1,...at(IN-2,-2.5),...at(OUT+2,-2.5),...at(OUT+2,2.5),...at(IN-2,2.5));
   }
   const[fx,fy,half]=flip,post=(x,y,r)=>Q(0,x-r,y-r,x+r,y-r,x+r,y+r,x-r,y+r);
-  post(fx-half-9,fy,11);for(const s of[-1,1])post(fx+half+9,fy+s*half*.36,9);
+  post(fx,fy+half+9,11);for(const s of[-1,1])post(fx+s*half*.36,fy-half-9,9);
   for(const{x,y,u,v,h,w}of filings())Q(0,x-u*h,y-v*h,x-v*w,y+u*w,x+u*h,y+v*h,x+v*w,y-u*w);
- },{seed:126933,air:1,fineGrid:1,thin:1,field,switch:flip,circ}];
+ },{seed:126934,air:1,fineGrid:1,thin:1,field,switch:flip,circ}];
 })());
