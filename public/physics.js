@@ -32,7 +32,10 @@ export function createPhysics({ mask, pads, options, onThrust }) {
   // squared) times the distance from there, so nothing at the hub and strongest at the rim.
   const SPIN = options.spin;
   // fx.field: any other force field, as a function of mask pixels that returns the pull [x, y].
+  // On a map with fx.switch, the current through the magnet's coil scales it, from 1 to -1 (see throwSwitch in game.js).
   const FIELD = options.field;
+  let current = 1;
+  const setCurrent = (c) => (current = c);
   // fx.rings: a particle accelerator. list holds [x, y, radius, half width, cavity angles] in mask pixels, first ring on top
   // where they overlap. Each ring pushes ships clockwise, and its cavities give an extra boost. That's more than a ship's own
   // thrust, so they're one-way. The boost fades out as the momentum nears full, the push at half of that; beyond, only thrust
@@ -70,7 +73,10 @@ export function createPhysics({ mask, pads, options, onThrust }) {
   function gravAt(x, y, vx = 0, vy = 0) {
     if (RINGS) return ringPush(x, y, vx, vy);
     if (SPIN) return [(x - SPIN[0] * 2) * SPIN[2], (y - SPIN[1] * 2) * SPIN[2]];
-    if (FIELD) return FIELD(x / 2, y / 2);
+    if (FIELD) {
+      const [ax, ay] = FIELD(x / 2, y / 2);
+      return [ax * current, ay * current];
+    }
     if (!GM) return [0, GD * G];
     let dx = GCX - x,
       dy = GCY - y;
@@ -303,5 +309,5 @@ export function createPhysics({ mask, pads, options, onThrust }) {
     return "flying";
   }
 
-  return { GD, WRAP, TORUS, spawn, step, solid, gravAt, ringAt, ghostHorizon };
+  return { GD, WRAP, TORUS, spawn, step, solid, gravAt, setCurrent, ringAt, ghostHorizon };
 }

@@ -54,6 +54,7 @@ These are the owner's decisions so far. Follow them unless asked to change one.
 - Keyboard keys are drawn as outlined keycaps wherever a text names one. Write `[Ctrl]` or `[←]` and draw the line with `keyTxt()`.
 - Yellow (`#ffdc3c`) marks pads and what matters right now. Green (`#7dff9a`) is you, purple (`#b79bff`) is the opponent.
 - On a map with `climb` (Alpe d'Huez), only the pad you'd start again from after a crash shows, in the usual yellow. The others are invisible.
+- On a map with a `switch` (Monopoles), its lever is yellow, in flight and on the minimap, and shows which way the magnet is turned. Nothing else does.
 - During a race, the menu and fullscreen buttons are squares below the minimap, in the map's colours and with its outline, one at each end. Without fullscreen (iPhones), the menu button is alone. One tap on it or on the minimap opens the menu. The browser's Back opens and closes the menu too.
 - On phones, nothing may cover the middle of the screen during a race.
 - The ship is always at the centre of the screen, at the map's edges too. The view never stops at an edge; you see what lies beyond.

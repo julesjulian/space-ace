@@ -44,7 +44,7 @@ const MAPS = [
   [95041,13], [102960,13], [110879,3], [118798,5], [126717,7], [134636,7],
   [142555,5], [150474,7], [158394,7], [166312,9], [174231,5], [182150,11],
   [190069,7], [77331,9], [398200,9], [271828,9],
-  [314159,7], [700192,9], [441476,9], [161803,15], [137081,31], [424242,83], [126932,9],
+  [314159,7], [700192,9], [441476,9], [161803,15], [137081,31], [424242,83], [126933,9],
 ];
 const catalog = "1." + MAPS.map(([seed]) => seed).join(".");
 
@@ -136,6 +136,7 @@ export class Room extends DurableObject {
     this.all({ t, rid: this.st.rid });
   }
   // On Penrose, flying through a crossing turns the world to one side for both players, and only the circles there count.
+  // On Monopoles, flying through the switch reverses the magnet for both, and side 1 is the reversed one.
   turn(side) {
     const st = this.st;
     if (st.winner != null || (side !== 0 && side !== 1) || side === st.side) return;

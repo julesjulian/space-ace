@@ -78,6 +78,7 @@ The drawing has to come out the same on every device, or online players would fl
 | `radial` | Gravity towards a point, `[x, y, strength, radius]`. Crash debris vanishes within the radius | `galaxy.js` |
 | `spin` | Gravity away from a point, as in a spinning wheel, `[x, y, w2]`. The pull is `w2` times the distance in world coordinates: zero at the centre, strongest at the edge | `broken-spoke.js` |
 | `field` | Any other force, as a function of `x` and `y` on this grid that returns the pull `[x, y]`. The bot stays away from where it's nearly as strong as the engine | `monopoles.js` |
+| `switch` | With `field`, a switch that reverses the field for both players when someone flies through it, up or down: its middle and half its width, `[x, y, half]`. The game draws only the lever, so draw the contacts as solid rock. The field takes half a second to turn. The bot doesn't plan with it | `monopoles.js` |
 | `rings` | A particle accelerator, with its own bot. See `physics.js` | `hadrons.js` |
 | `wrap` | East and west edges meet, and the top edge is the North Pole | `seven-seas.js` |
 | `torus` | All opposite edges meet | `galaxy.js` |

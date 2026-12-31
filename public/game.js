@@ -5,6 +5,7 @@ import { createLobby } from "./lobby.js";
 import { createMapAsk } from "./map-ask.js";
 import { createNavigation } from "./navigation.js";
 import { inCrossing, sideOf } from "./forms.js";
+import { throughSwitch } from "./switch.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
 import { connectRoom, roomUrl, mapSlug, findMap, lobbyUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
 import { createTimes } from "./times.js";
@@ -443,6 +444,8 @@ let msel = 0,
   WE = null,
   TILE = null,
   FORMS = null,
+  SWITCH = null,
+  current = 1, // through the magnet's coil, on a map with a switch
   world = 0, // against an opponent on such a map, the side that's black and has its circles, for both
   SEAM = null,
   state = "menu",
@@ -1661,6 +1664,9 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
   ({ circ, bot } = createNavigation(FORMS || fx.thin ? botPhysics(q, fx) : physics, fx, p0, r));
   need = Math.floor(circ.length / 2) + 1;
+  SWITCH = fx.switch || null;
+  current = 1;
+  if (SWITCH) world = 0;
   if (FORMS) {
     for (const c of circ) c.side = sideOf(FORMS, { ...c, a: 0 });
     setWorld(sideOf(FORMS, P1));
@@ -1797,7 +1803,7 @@ function botPhysics(q, fx) {
   if (!fx.field) return { ...physics, solid };
   // It also keeps away from where the pull is nearly as strong as its engine, as if there were a wall.
   const most = (fx.thrust ?? 0.13) * 0.94;
-  return { ...physics, solid: (x, y) => solid(x, y) || Math.hypot(...physics.gravAt(x, y)) > most };
+  return { ...physics, solid: (x, y) => solid(x, y) || Math.hypot(...fx.field(x / 2, y / 2)) > most };
 }
 // Draws such a map, also as the minimap. px is the size of a pixel there.
 function drawForms(ctx, wallColour, side, px = 0) {
@@ -1988,6 +1994,28 @@ function crossed(s) {
   if (mp) send({ t: "side", side });
   else if (side !== world) setWorld(side);
 }
+// On a map with fx.switch, flying through it reverses the field for both players. world is 1 while it's reversed.
+function throwSwitch(side) {
+  if (side === world) return;
+  world = side;
+  pop({ x: SWITCH[0] * 2, y: SWITCH[1] * 2 }, "#ffdc3c");
+}
+// A coil's current takes a moment to turn round: half a second here.
+function runCurrent() {
+  const to = world ? -1 : 1;
+  current = to > current ? Math.min(to, current + 1 / 15) : Math.max(to, current - 1 / 15);
+  physics.setCurrent(current);
+}
+// The lever hangs on the left contact and rests on the upper or lower one of the two on the right.
+function drawLever(ctx, width) {
+  const [x, y, half] = SWITCH;
+  ctx.strokeStyle = "#ffdc3c";
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(x - half, y);
+  ctx.lineTo(x + half, y - current * half * 0.36);
+  ctx.stroke();
+}
 function step(s, l, r, t) {
   const event = physics.step(s, l, r, t, state === "play");
   if (event === "crash") {
@@ -1997,6 +2025,11 @@ function step(s, l, r, t) {
   }
   if (event === "respawn") parts = parts.filter((p) => p.owner !== s);
   if (FORMS) crossed(s);
+  if (SWITCH && throughSwitch(SWITCH, s) && state == "play") {
+    // Online, it turns once the Room says so. If both players throw it at the same moment, it turns once.
+    if (mp) send({ t: "side", side: 1 - world });
+    else throwSwitch(1 - world);
+  }
   if (event !== "flying" && event !== "landed") return;
   if (state == "play")
     for (const c of circ)
@@ -2018,6 +2051,7 @@ const fmt = (f) => {
 function update() {
   if (overlay && mode != "online") return;
   if (shake > 0) shake--;
+  if (SWITCH) runCurrent();
   for (const p of parts) {
     const ox = p.x,
       oy = p.y;
@@ -2931,6 +2965,7 @@ function draw() {
     drawForms(g, RK, side);
     drawPads(g, 1.25);
   }
+  if (SWITCH) drawLever(g, 1.25);
   g.restore();
   g.strokeStyle = "#fff";
   g.lineWidth = 1.5;
@@ -3008,6 +3043,13 @@ function draw() {
   if (duel()) {
     g.fillStyle = P2.col;
     g.fillRect(left + P2.x * k - 2, top + P2.y * k - 2, 4, 4);
+  }
+  if (SWITCH) {
+    g.save();
+    g.translate(left, top);
+    g.scale(2 * k, 2 * k);
+    drawLever(g, 1 / k);
+    g.restore();
   }
   if (CLIMB) {
     g.fillStyle = "#ffdc3c";
@@ -3258,6 +3300,7 @@ function net(m) {
     state = "play";
   } else if (m.t == "side") {
     if (FORMS) setWorld(m.side ? 1 : 0);
+    if (SWITCH) throwSwitch(m.side ? 1 : 0);
   } else if (m.t == "took") {
     const c = circ && circ[m.i];
     if (c && !c.t) {

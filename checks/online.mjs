@@ -206,6 +206,27 @@ try {
   await shot(guest.page, "world-turned");
   await fly(guest, 0);
   await worlds(0);
+  // On Monopoles, whoever flies through the switch reverses the magnet for both.
+  await changeMap(host, "Monopoles");
+  const pulls = async (sign) => {
+    for (const { page } of players) await page.waitForFunction((sign) => {
+      for (let i = 0; i < 40; i++) game.update();
+      return Math.sign(game.physics.gravAt(2016, 2380)[0]) === sign;
+    }, sign, { polling: 50, timeout: 5000 });
+  };
+  await pulls(1);
+  for (const [player, sign] of [[host, -1], [guest, 1]]) {
+    await player.page.evaluate(() => {
+      for (let i = 0; i < 180; i++) game.update();
+      const [x, y] = MAPS[NAMES.indexOf("Monopoles")][4].switch;
+      for (const side of [1, -1]) {
+        Object.assign(game.P1, { x: x * 2, y: y * 2 + side * 40, vx: 0, vy: 0, dead: 0 });
+        game.update();
+      }
+    });
+    await pulls(sign);
+    if (sign < 0) await shot(guest.page, "magnet-reversed");
+  }
   // The host collects one of Genesis's three circles, and both players see it.
   const collectOne = async () => {
     await host.page.evaluate(() => {

@@ -39,7 +39,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
   const names = new Set();
   const seeds = new Set();
   const allowedOptions = new Set([
-    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "dim", "forms", "padgap", "climb", "alone", "field", "thin",
+    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "dim", "forms", "padgap", "climb", "alone", "field", "thin", "switch",
   ]);
 
   for (const { name, map, file } of maps) {
@@ -94,6 +94,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
       assert.ok(options.spin.every(Number.isFinite), `${file}: spin should be numeric`);
     }
     if ("field" in options) assert.equal(typeof options.field, "function", `${file}: field`);
+    if ("switch" in options) assert.ok(options.field && options.switch.length === 3 && options.switch.every(Number.isFinite), `${file}: switch`);
     if ("padgap" in options) assert.ok(Number.isFinite(options.padgap) && options.padgap > 0, `${file}: padgap`);
     if ("climb" in options) {
       assert.ok(options.climb.length >= 4 && options.climb.length % 2 === 0, `${file}: climb`);
@@ -317,6 +318,24 @@ test("Monopoles pushes ships from the left pole to the right one, without turnin
   for (let i = 0; i < 200; i++) physics.step(ship, 0, 0, 0);
   assert.equal(ship.a, a);
   assert.ok(ship.x > map[2][0] * 2);
+});
+
+test("the switch on Monopoles reverses the field once per flight through it", async () => {
+  const { createPhysics } = await import("../public/physics.js");
+  const { throughSwitch } = await import("../public/switch.js");
+  const fx = maps.find((m) => m.name === "Monopoles").map[4];
+  const physics = createPhysics({ mask: new Uint8Array(2016 * 2016), pads: [], options: fx });
+  const [u, v] = physics.gravAt(1366, 2600);
+  physics.setCurrent(-1);
+  assert.deepEqual(physics.gravAt(1366, 2600), [-u, -v]);
+  const [x, y, half] = fx.switch.map((n) => n * 2);
+  const flips = (path, ship = {}) => path.filter(([dx, dy, dead = 0]) => throughSwitch(fx.switch, Object.assign(ship, { x: x + dx, y: y + dy, dead }))).length;
+  assert.equal(flips([[0, 60], [0, 20], [0, 5], [0, -5], [0, -20], [0, -60]]), 1);
+  assert.equal(flips([[0, 60], [0, -60], [0, 60]]), 2); // up and down again
+  assert.equal(flips([[0, 60], [0, 8], [0, -8], [0, 8], [0, -8], [0, 60]]), 0); // hovering in it, then back out
+  assert.equal(flips([[half + 30, 60], [half + 30, -60]]), 0); // past it
+  assert.equal(flips([[0, 60], [0, 60, 1], [0, -60]]), 0); // crashed below, back above
+  assert.equal(flips([[0, 900], [0, -900]]), 0);
 });
 
 test("Penrose has a black and a purple network, which meet only at the crossings", () => {
