@@ -320,9 +320,9 @@ try {
     await waitForState(player.page, "play");
     assert.equal(await nameOf(player), "L'Hexagone");
   }
-  // With nobody in the room, the link alone is enough. Telegram has a single value for the room and the map.
+  // With nobody in the room, the link alone is enough.
   const code = randomUUID().slice(0, 8);
-  const eve = await join(`${origin}/?tgWebAppStartParam=${code}_seven-seas`);
+  const eve = await join(`${origin}/?r=${code}&map=seven-seas`);
   const fay = await join(`${origin}/?r=${code}&map=genesis`);
   await peers(fay, await fay.page.evaluate(() => NAMES.indexOf("Seven Seas")));
   await press(eve, "Enter");

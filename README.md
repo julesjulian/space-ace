@@ -26,19 +26,21 @@ The default is **Multi-touch**: the left half of the screen thrusts, the right h
 
 ## The in-game menu
 
-During a race and after it, the square button at the right below the minimap opens the menu, on phones and computers. So does a tap on the minimap itself. The square at the left switches fullscreen, where the browser allows it. On other screens that button is in the bottom right corner. `P` and `M` work too, and so does the browser's Back, which is the Back gesture on Android. Back again closes the menu, and on other screens it leads one step back towards the main menu, where it leaves the page as usual. Inside Telegram, Telegram's own back button does all this, so there's only the fullscreen button below the minimap and tapping the minimap does nothing.
+During a race and after it, the square button at the right below the minimap opens the menu, on phones and computers. So does a tap on the minimap itself. The square at the left switches fullscreen, where the browser allows it. On other screens that button is in the bottom right corner. `P` and `M` work too, and so does the browser's Back, which is the Back gesture on Android. Back again closes the menu, and on other screens it leads one step back towards the main menu, where it leaves the page as usual.
 
 ## Racing whoever is around
 
 When someone else has the game open too, a line at the top names their country with a **Race** button. They get **Accept**, and the race starts for both. Challenges expire after 30 seconds. When nobody else is around, nothing shows.
 
-You're visible while you're in the menu or flying alone, not in an online room, on an invite screen or in a hidden tab. Others see only your country and, in Telegram, your first name. Dismissing someone hides them until you reload the page. **Settings → Online** turns the line off and hides you.
+You're visible while you're in the menu or flying alone, not in an online room, on an invite screen or in a hidden tab. Others see only your country. Dismissing someone hides them until you reload the page. **Settings → Online** turns the line off and hides you.
 
 ## Challenging a friend on a map
 
+A race with a friend starts once you're both in: whoever joins is ready at once, and whoever was waiting taps "Tap to start the race".
+
 After **Play a friend online**, tap **Map: any** in the waiting room to pick the map for your first race. The invite link then names it, as in `?r=ROOM&map=seven-seas`, and your friend sees it before joining. You can also add `&map=` to an invite link by hand, with the map's name in lower case and hyphens for spaces. Without it, or with a name the game doesn't know, the room picks a random map. After the first race, the room carries on as usual.
 
-If you change your mind after sharing the link, what you picked last counts. In Telegram the link is `?startapp=ROOM_seven-seas`.
+If you change your mind after sharing the link, what you picked last counts.
 
 ## Linking straight to a race
 
@@ -70,26 +72,9 @@ A moment after a race, a box above the result shows how many you've won and lost
 
 While waiting alone in an online room, choose **Notify me when my friend joins** and allow notifications. Switch tabs or apps and keep the lobby open. When your friend joins, click the alert to return to the game. Choose **Turn off** in a waiting lobby to disable alerts for that browser profile.
 
-The existing WebSocket supplies the join event. The tab must stay connected, so closing it or letting the device suspend the game can prevent delivery. Alerts are limited to one per minute in a browser profile. Telegram launches continue to use the bot.
+The existing WebSocket supplies the join event. The tab must stay connected, so closing it or letting the device suspend the game can prevent delivery. Alerts are limited to one per minute in a browser profile.
 
 Use HTTPS or localhost. On supported iPhones and iPads, [add the game to the Home Screen](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) and launch it there. If the browser blocks notifications, the lobby and tab title still show when a friend joins.
-
-## Telegram
-
-The game also runs as a Telegram Mini App ([@SpaceAceGameBot](https://t.me/SpaceAceGameBot)). Telegram opens the same URL, and the page loads Telegram's script only when Telegram opened it. Inside Telegram it goes fullscreen on phones, stops a swipe from closing it, uses Telegram's back button, and shows your first name to your opponent.
-
-Online races start when both players are in: whoever joins is ready at once, and whoever was waiting taps "Tap to start the race". With the bot's token set (step 6), a player in Telegram who is waiting gets a message from the bot when their friend joins, with a "▶ Start the race" button that brings them straight back into the room.
-
-Setup, in a chat with [@BotFather](https://t.me/BotFather):
-
-1. `/newbot`: pick a display name and a username ending in `bot`.
-2. `/mybots` → your bot → Bot Settings → Configure Mini App → Enable Mini App → send the game's URL.
-3. Optional: `/mybots` → your bot → Bot Settings → Menu Button → the same URL, titled `Play`. This puts a Play button next to the message box in the bot's chat.
-4. Optional: `/setuserpic` → send `public/telegram-bot-picture.png`.
-5. Set `TG_BOT` in `public/game.js` to the bot's username, without the `@`. Invites sent from inside Telegram then look like `https://t.me/<bot>?startapp=ROOM` and open the game in Telegram. Until it's set, they carry the web link.
-6. For "your friend joined" messages: in BotFather, `/mybots` → your bot → API Token, and copy it. In the Cloudflare dashboard: Workers & Pages → `space-ace` → Settings → Variables and Secrets → Add → type **Secret**, name `TG_BOT_TOKEN`, paste the token → Deploy. Secrets stay set across deploys. Never commit the token; this repo is public.
-
-The worker only messages a player after checking Telegram's signature on their launch data with the token, and at most once a minute per player. To test locally, put `TG_BOT_TOKEN=…` in `.dev.vars` (ignored by git).
 
 ## Test locally
 
@@ -125,7 +110,6 @@ With `npm run dev` running, use `npm run test:online` in another terminal to exe
 - `public/map-ask.js` shows the question about a new map during an online race. The Room decides whether an answer still counts.
 - One `Lobby` Durable Object, also in `src/worker.js`, knows who is free to race and passes challenges between them. An accepted challenge sends both players to a `Room` with a new code. It never shares player IDs, since those reclaim seats in a room. It keeps everything on the sockets and uses no timers, so it can hibernate and stay within the free plan. `public/lobby.js` is the page's side of it.
 - One `Ranking` Durable Object keeps the time trial times in its own SQLite table, so there is no separate database to set up. `public/times.js` is the page's side of it.
-- Telegram notifications use the same Durable Object binding with a separate object per verified Telegram user to enforce the one-minute cooldown across rooms.
 
 ## Credits
 

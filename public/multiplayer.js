@@ -106,9 +106,6 @@ export function connectRoom(ws, maps, { onOpen, onMessage, onClose }) {
       case "hello":
         room.slot = m.slot;
         return;
-      case "tgok":
-        room.tgok = true;
-        return;
       case "peer":
         m.friendJoined = room.n === 1 && m.n === 2 && !m.me && m.them;
         room.n = m.n;
