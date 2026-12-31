@@ -66,6 +66,7 @@ The drawing has to come out the same on every device, or online players would fl
 | `padgap` | How far apart pads have to be, 350 by default | `alpe-dhuez.js` |
 | `climb` | The way from the start to the finish, `[x, y, x, y, …]`. After a crash, a ship starts again from the last pad it came past on the way, without having landed there. Only that pad shows | `alpe-dhuez.js` |
 | `padw` | Half the width of a pad, 35 by default | `alhambra.js` |
+| `sides` | Pads on straight, vertical walls, where ships stand sideways: `[[x, y, half, side], …]` with the wall's `x`, the middle and half the length of the pad, and `side` 1 if the ship stands to the right of the wall, or -1 | `monopoles.js` |
 | `soft` | How fast a ship may touch down on a pad, 1.5 by default | `monopoles.js` |
 | `wide` | The first pad covers the whole flat floor it's on | `swirl.js` |
 | `extendPads: false` | Leaves the ground beside a pad as drawn | `all-hallows.js` |

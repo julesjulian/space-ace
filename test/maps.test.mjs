@@ -39,7 +39,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
   const names = new Set();
   const seeds = new Set();
   const allowedOptions = new Set([
-    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "dim", "forms", "padgap", "climb", "alone", "field", "thin", "soft",
+    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "dim", "forms", "padgap", "climb", "alone", "field", "thin", "soft", "sides",
   ]);
 
   for (const { name, map, file } of maps) {
@@ -94,6 +94,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
       assert.ok(options.spin.every(Number.isFinite), `${file}: spin should be numeric`);
     }
     if ("field" in options) assert.equal(typeof options.field, "function", `${file}: field`);
+    if ("sides" in options) for (const p of options.sides) assert.ok(p.length === 4 && p.every(Number.isFinite) && Math.abs(p[3]) === 1, `${file}: sides`);
     if ("soft" in options) assert.ok(Number.isFinite(options.soft) && options.soft > 0, `${file}: soft`);
     if ("padgap" in options) assert.ok(Number.isFinite(options.padgap) && options.padgap > 0, `${file}: padgap`);
     if ("climb" in options) {
@@ -321,29 +322,39 @@ test("Monopoles pushes ships from the left pole to the right one, without turnin
   assert.ok(ship.x > map[2][0] * 2);
 });
 
-test("ships can rest on the right pole of Monopoles and get away again", async () => {
+test("ships can rest on all three sides of the right pole of Monopoles and get away again", async () => {
   const { createPhysics } = await import("../public/physics.js");
   const { map } = maps.find((m) => m.name === "Monopoles");
-  // Rock above the pole face, as in the game, with a pad on its underside.
-  const mask = new Uint8Array(2016 * 2016).fill(1, 0, 1190 * 2016);
-  const pad = { mx: 1333, my: 1190, hw: 105, x: 2666, py: 2380, x0: 2456, x1: 2876 };
-  const physics = createPhysics({ mask, pads: [pad], options: map[4] });
+  // The tip of the right pole, as in the game, with a pad on its underside and one on each side.
+  const mask = new Uint8Array(2016 * 2016);
+  for (let y = 1068; y < 1190; y++) mask.fill(1, y * 2016 + 1228, y * 2016 + 1438);
+  const pads = [{ mx: 1333, my: 1190, hw: 105, x: 2666, py: 2380, x0: 2456, x1: 2876 }];
+  for (const [x, y, hw, side] of map[4].sides) pads.push({ mx: x, my: y, hw, side, x: x * 2, py: y * 2, y0: (y - hw) * 2, y1: (y + hw) * 2 });
+  const physics = createPhysics({ mask, pads, options: map[4] });
   const start = { x: map[2][0] * 2, py: map[2][1] * 2, air: 1 };
-  const arrive = (vy, a) => {
-    const ship = Object.assign(physics.spawn(start), { x: 2666, y: 2420, vy, a });
-    for (let i = 0; i < 60 && !ship.dead && !ship.land; i++) physics.step(ship, 0, 0, 0);
-    return ship;
-  };
-  assert.ok(arrive(-5, Math.PI / 2).dead); // too fast
-  assert.ok(arrive(-1, -Math.PI / 2).dead); // nose first
-  const ship = arrive(-1, Math.PI / 2);
-  assert.ok(ship.land && !ship.dead);
-  assert.equal(ship.home, start); // a crash still takes it back to the start, not to where it's hard to leave
-  for (let i = 0; i < 600; i++) physics.step(ship, 0, 0, 0);
-  assert.ok(ship.land);
-  let frames = 0;
-  while (ship.y < pad.py + 200 && !ship.dead && frames < 600) { physics.step(ship, 0, 0, 1); frames++; }
-  assert.ok(!ship.dead && frames > 90 && frames < 400, `${frames} frames to get away`);
+  assert.deepEqual(pads.map((p) => p.side), [undefined, -1, 1]);
+  for (const pad of pads) {
+    const [nx, ny] = pad.side ? [pad.side, 0] : [0, 1], nose = Math.atan2(ny, nx);
+    // The pull is towards each side, too.
+    const [u, v] = physics.gravAt(pad.x + nx * 40, pad.py + ny * 40);
+    assert.ok(u * nx + v * ny < 0);
+    const arrive = (speed, a) => {
+      const ship = Object.assign(physics.spawn(start), { x: pad.x + nx * 40, y: pad.py + ny * 40, vx: -speed * nx, vy: -speed * ny, a });
+      for (let i = 0; i < 60 && !ship.dead && !ship.land; i++) physics.step(ship, 0, 0, 0);
+      return ship;
+    };
+    assert.ok(arrive(5, nose).dead); // too fast
+    assert.ok(arrive(1, nose + Math.PI).dead); // nose first
+    const ship = arrive(1, nose + 0.2);
+    assert.ok(ship.land && !ship.dead && ship.pad === pad);
+    assert.equal(ship.home, start); // a crash still takes it back to the start, not to where it's hard to leave
+    for (let i = 0; i < 600; i++) physics.step(ship, 0, 0, 0);
+    assert.ok(ship.land && Math.abs(Math.sin(ship.a - nose)) < 1e-9); // it has straightened up
+    let frames = 0;
+    const height = () => (ship.x - pad.x) * nx + (ship.y - pad.py) * ny;
+    while (height() < 200 && !ship.dead && frames < 600) { physics.step(ship, 0, 0, 1); frames++; }
+    assert.ok(!ship.dead && frames > 60 && frames < 400, `${frames} frames to get away`);
+  }
 });
 
 test("Penrose has a black and a purple network, which meet only at the crossings", () => {

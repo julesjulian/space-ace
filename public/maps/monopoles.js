@@ -1,6 +1,6 @@
 // Monopoles: a horseshoe magnet on a sheet of paper, with iron filings. There's no gravity. Ships are magnetic monopoles, so
 // they're pushed along the field lines, away from the left pole and into the right one, but nothing turns them.
-// The right pole is a landing pad, on its underside. Taking off from there is slow, since the engine is hardly stronger than the pull.
+// The right pole's tip is a landing pad on all three sides. Taking off from there is slow, since the engine is hardly stronger than the pull.
 addMap('Monopoles',(()=>{
  const X=1008,Y=800,OUT=430,IN=220,END=1190;// the bow's centre, its outer and inner radius, and where the pole faces are
  const PULL=.09;// how strong the magnet is; between the poles the push is a third more than this
@@ -52,5 +52,5 @@ addMap('Monopoles',(()=>{
   Q(0,X-OUT,END,...arc(OUT,180,360),X+OUT,END,X+IN,END,...arc(IN,360,180),X-IN,END);
   for(const s of[-1,1])Q(1,X+s*IN,END-130,X+s*OUT,END-130,X+s*OUT,END-122,X+s*IN,END-122);// a groove sets off the pole tips
   for(const{x,y,u,v,h,w}of filings())Q(0,x-u*h,y-v*h,x-v*w,y+u*w,x+u*h,y+v*h,x+v*w,y-u*w);
- },{seed:126935,air:1,heading:-Math.PI/2,inv:1,stops:[[X+325,END+60]],wide:1,soft:3,fineGrid:1,thin:1,field,circ}];
+ },{seed:126936,air:1,heading:-Math.PI/2,inv:1,stops:[[X+325,END+60]],wide:1,sides:[[X+IN,END-61,61,-1],[X+OUT,END-61,61,1]],soft:3,fineGrid:1,thin:1,field,circ}];
 })());

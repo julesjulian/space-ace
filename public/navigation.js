@@ -198,7 +198,10 @@ export function createNavigation(physics, fx, p0, r) {
     };
   }
   function bot(b) {
-    if (b.dead) return [0, 0, 0];
+    if (b.dead) {
+      b.up = 0;
+      return [0, 0, 0];
+    }
     if (b.n !== b.seenN) {
       b.seenN = b.n;
       b.care = 0;
@@ -228,7 +231,7 @@ export function createNavigation(physics, fx, p0, r) {
       }
       if (b.up > 0 || b.vy * GD > 1) {
         b.up = Math.max(0, b.up - 1);
-        let e = (GD > 0 ? -Math.PI / 2 : Math.PI / 2) - b.a;
+        let e = physics.upright(b.pad) - b.a;
         e = Math.atan2(Math.sin(e), Math.cos(e));
         return [e < -0.08 ? 1 : 0, e > 0.08 ? 1 : 0, Math.abs(e) < 0.2 ? 1 : 0];
       }
@@ -319,6 +322,7 @@ export function createNavigation(physics, fx, p0, r) {
       const headroom = clearLine(b.x, b.y, b.x, b.y - GD * 260, 20);
       const boost = headroom ? 35 : 20;
       b.up = goals[target].tight ? Math.max(12, boost - 4 * (b.care || 0)) : 12;
+      if (fx.field) b.up = 200; // a field can hold it so fast that it has to climb away for seconds
     }
     const lift = b.up > 0;
     if (lift) b.up--;
@@ -326,7 +330,7 @@ export function createNavigation(physics, fx, p0, r) {
     let tx = ax - gx,
       ty = ay - gy;
     if (lift) {
-      const la = GD > 0 ? -Math.PI / 2 : Math.PI / 2;
+      const la = physics.upright(b.pad);
       tx = Math.cos(la) * 0.2;
       ty = Math.sin(la) * 0.2;
     }
