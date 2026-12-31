@@ -322,11 +322,12 @@ export function createNavigation(physics, fx, p0, r) {
       const headroom = clearLine(b.x, b.y, b.x, b.y - GD * 260, 20);
       const boost = headroom ? 35 : 20;
       b.up = goals[target].tight ? Math.max(12, boost - 4 * (b.care || 0)) : 12;
-      if (fx.field) b.up = 200; // a field can hold it so fast that it has to climb away for seconds
+      if (fx.field) b.up = 200; // a field can hold it so fast that it has to climb away for seconds, until the pull lets go
     }
+    const [gx, gy] = physics.gravAt(b.x, b.y);
+    if (fx.field && !b.land && Math.hypot(gx, gy) < 0.06) b.up = 0;
     const lift = b.up > 0;
     if (lift) b.up--;
-    const [gx, gy] = physics.gravAt(b.x, b.y);
     let tx = ax - gx,
       ty = ay - gy;
     if (lift) {

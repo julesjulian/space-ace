@@ -73,7 +73,7 @@ The drawing has to come out the same on every device, or online players would fl
 | `mirror` | Copies the left half to the right, about x = 1000. List the circles on both sides yourself | `castle.js` |
 | `duo` | On a mirrored map, the players start on opposite pads | `alhambra.js` |
 | `rag` | Roughens all walls, or those in a box `[x0, y0, x1, y1]` | `throne-room.js` |
-| `air` | Start floating at the start point. The only pads are those in `stops`, to rest on: after a crash, a ship still starts again from the start point | `galaxy.js` |
+| `air` | Start floating at the start point. The only pads are those in `stops` and `sides` | `galaxy.js` |
 | `heading` | With `air`, the direction the ship points at the start, in radians | `hadrons.js` |
 | `thrust` | Engine strength, 0.13 by default. Gravity is 0.03 | `hadrons.js` |
 | `inv` | Gravity points up, and pads hang from the rock above | `antigravity.js` |

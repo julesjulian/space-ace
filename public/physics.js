@@ -284,8 +284,7 @@ export function createPhysics({ mask, pads, options, onThrust }) {
         Object.assign(s, to);
         if (!leaving(p)) {
           s.fix = 12;
-          s.pad = p;
-          if (!options.air) s.home = p; // where there are pads only to rest on, a crash takes you back to the start
+          s.home = s.pad = p;
           s.vx = s.vy = 0;
           s.land = 1;
         }

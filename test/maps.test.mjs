@@ -350,13 +350,19 @@ test("ships can rest on all three sides of the right pole of Monopoles and get a
     }
     const ship = arrive(1, nose + 0.2);
     assert.ok(ship.land && !ship.dead && ship.pad === pad);
-    assert.equal(ship.home, start); // a crash still takes it back to the start, not to where it's hard to leave
     for (let i = 0; i < 600; i++) physics.step(ship, 0, 0, 0);
     assert.ok(ship.land && Math.abs(Math.sin(ship.a - nose)) < 1e-9); // it has straightened up
     let frames = 0;
     const height = () => (ship.x - pad.x) * nx + (ship.y - pad.py) * ny;
     while (height() < 200 && !ship.dead && frames < 600) { physics.step(ship, 0, 0, 1); frames++; }
     assert.ok(!ship.dead && frames > 60 && frames < 400, `${frames} frames to get away`);
+    // After a crash, it starts again from the side it landed on.
+    Object.assign(ship, { x: 2666, y: 2100 });
+    physics.step(ship, 0, 0, 0);
+    assert.ok(ship.dead);
+    while (ship.dead) physics.step(ship, 0, 0, 0);
+    assert.ok(ship.land && ship.pad === pad && ship.vx === 0 && ship.vy === 0);
+    assert.ok(Math.abs((ship.x - pad.x) * nx + (ship.y - pad.py) * ny) < 30);
   }
 });
 
