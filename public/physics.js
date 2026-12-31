@@ -44,7 +44,8 @@ export function createPhysics({ mask, pads, options, onThrust }) {
   const RINGS = options.rings,
     C2 = RINGS ? RINGS.c * RINGS.c : 0,
     THRUST = options.thrust ?? 0.13,
-    DRAG = RINGS ? 1 : 0.9995;
+    DRAG = RINGS ? 1 : 0.9995,
+    SOFT = options.soft ?? 1.5; // how fast a ship may touch down
   // Which ring is (x,y) in, and where: angle clockwise from its leftmost point, distance outwards from its centre line.
   function ringAt(x, y, ring) {
     ring ??= RINGS.list.find(([rx, ry, r, w]) => Math.abs(Math.hypot(x / 2 - rx, y / 2 - ry) - r) < w) || RINGS.list[0];
@@ -285,15 +286,16 @@ export function createPhysics({ mask, pads, options, onThrust }) {
         );
       if (
         p &&
-        Math.abs(s.vy) < 1.5 &&
-        Math.abs(s.vx) < 1.5 &&
+        Math.abs(s.vy) < SOFT &&
+        Math.abs(s.vx) < SOFT &&
         (s.vy * GD < 0 || Math.abs(d) < 0.35) &&
         !hit(s.x, p.py - lo - GD, s.a)
       ) {
         s.y = p.py - lo - GD;
         if (GD > 0 ? s.vy >= 0 : s.vy <= 0) {
           s.fix = 12;
-          s.home = s.pad = p;
+          s.pad = p;
+          if (!options.air) s.home = p; // where there are pads only to rest on, a crash takes you back to the start
           s.vx = s.vy = 0;
           s.land = 1;
         }

@@ -66,12 +66,13 @@ The drawing has to come out the same on every device, or online players would fl
 | `padgap` | How far apart pads have to be, 350 by default | `alpe-dhuez.js` |
 | `climb` | The way from the start to the finish, `[x, y, x, y, …]`. After a crash, a ship starts again from the last pad it came past on the way, without having landed there. Only that pad shows | `alpe-dhuez.js` |
 | `padw` | Half the width of a pad, 35 by default | `alhambra.js` |
-| `wide` | The start pad covers the whole flat floor it's on | `swirl.js` |
+| `soft` | How fast a ship may touch down on a pad, 1.5 by default | `monopoles.js` |
+| `wide` | The first pad covers the whole flat floor it's on | `swirl.js` |
 | `extendPads: false` | Leaves the ground beside a pad as drawn | `all-hallows.js` |
 | `mirror` | Copies the left half to the right, about x = 1000. List the circles on both sides yourself | `castle.js` |
 | `duo` | On a mirrored map, the players start on opposite pads | `alhambra.js` |
 | `rag` | Roughens all walls, or those in a box `[x0, y0, x1, y1]` | `throne-room.js` |
-| `air` | Start floating at the start point. The map has no pads | `galaxy.js` |
+| `air` | Start floating at the start point. The only pads are those in `stops`, to rest on: after a crash, a ship still starts again from the start point | `galaxy.js` |
 | `heading` | With `air`, the direction the ship points at the start, in radians | `hadrons.js` |
 | `thrust` | Engine strength, 0.13 by default. Gravity is 0.03 | `hadrons.js` |
 | `inv` | Gravity points up, and pads hang from the rock above | `antigravity.js` |

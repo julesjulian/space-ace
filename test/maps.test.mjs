@@ -39,7 +39,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
   const names = new Set();
   const seeds = new Set();
   const allowedOptions = new Set([
-    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "dim", "forms", "padgap", "climb", "alone", "field", "thin",
+    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "dim", "forms", "padgap", "climb", "alone", "field", "thin", "soft",
   ]);
 
   for (const { name, map, file } of maps) {
@@ -94,6 +94,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
       assert.ok(options.spin.every(Number.isFinite), `${file}: spin should be numeric`);
     }
     if ("field" in options) assert.equal(typeof options.field, "function", `${file}: field`);
+    if ("soft" in options) assert.ok(Number.isFinite(options.soft) && options.soft > 0, `${file}: soft`);
     if ("padgap" in options) assert.ok(Number.isFinite(options.padgap) && options.padgap > 0, `${file}: padgap`);
     if ("climb" in options) {
       assert.ok(options.climb.length >= 4 && options.climb.length % 2 === 0, `${file}: climb`);
@@ -308,15 +309,41 @@ test("Monopoles pushes ships from the left pole to the right one, without turnin
     const [u, v] = pull(x, y), [U, V] = pull(2016 - x, y);
     assert.ok(Math.abs(u - U) < 1e-12 && Math.abs(v + V) < 1e-12);
   }
-  // Nearly weightless at the start, and the engine beats the pull at every circle. Right at the right pole it doesn't.
+  // Nearly weightless at the start. The engine beats the pull everywhere, but only just where it's strongest.
   assert.ok(size(...map[2]) < 0.013);
-  for (const c of fx.circ) assert.ok(size(...c) < 0.13 * 0.94);
-  assert.ok(size(1333, 1200) > 0.13);
+  let most = 0;
+  for (let x = 20; x < 2000; x += 10) for (let y = 20; y < 2000; y += 10) most = Math.max(most, size(x, y));
+  assert.ok(most > 0.13 * 0.8 && most < 0.13 * 0.92);
   const ship = physics.spawn({ x: map[2][0] * 2, py: map[2][1] * 2, air: 1 });
   const { a } = ship;
   for (let i = 0; i < 200; i++) physics.step(ship, 0, 0, 0);
   assert.equal(ship.a, a);
   assert.ok(ship.x > map[2][0] * 2);
+});
+
+test("ships can rest on the right pole of Monopoles and get away again", async () => {
+  const { createPhysics } = await import("../public/physics.js");
+  const { map } = maps.find((m) => m.name === "Monopoles");
+  // Rock above the pole face, as in the game, with a pad on its underside.
+  const mask = new Uint8Array(2016 * 2016).fill(1, 0, 1190 * 2016);
+  const pad = { mx: 1333, my: 1190, hw: 105, x: 2666, py: 2380, x0: 2456, x1: 2876 };
+  const physics = createPhysics({ mask, pads: [pad], options: map[4] });
+  const start = { x: map[2][0] * 2, py: map[2][1] * 2, air: 1 };
+  const arrive = (vy, a) => {
+    const ship = Object.assign(physics.spawn(start), { x: 2666, y: 2420, vy, a });
+    for (let i = 0; i < 60 && !ship.dead && !ship.land; i++) physics.step(ship, 0, 0, 0);
+    return ship;
+  };
+  assert.ok(arrive(-5, Math.PI / 2).dead); // too fast
+  assert.ok(arrive(-1, -Math.PI / 2).dead); // nose first
+  const ship = arrive(-1, Math.PI / 2);
+  assert.ok(ship.land && !ship.dead);
+  assert.equal(ship.home, start); // a crash still takes it back to the start, not to where it's hard to leave
+  for (let i = 0; i < 600; i++) physics.step(ship, 0, 0, 0);
+  assert.ok(ship.land);
+  let frames = 0;
+  while (ship.y < pad.py + 200 && !ship.dead && frames < 600) { physics.step(ship, 0, 0, 1); frames++; }
+  assert.ok(!ship.dead && frames > 90 && frames < 400, `${frames} frames to get away`);
 });
 
 test("Penrose has a black and a purple network, which meet only at the crossings", () => {

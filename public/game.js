@@ -1626,7 +1626,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
       const s = sd[Math.floor(r() * sd.length)];
       addM(s[0], s[1], 1);
     }
-  }
+  } else for (const [x, y] of fx.stops || []) addM(x, y); // you start in the air, but can land there
   // Vectorize the walls, then rebuild the collision mask from those same polygons: what you see is what you hit.
   FORMS = fx.forms ? buildForms(fx.forms, h) : null;
   const LP = trace(levelLedges(fx));
