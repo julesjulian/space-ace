@@ -1659,7 +1659,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
     sw = mp && mp.slot == 1;
   P1 = physics.spawn(sw ? p1 : p0, "#7dff9a");
   P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
-  ({ circ, bot } = createNavigation(FORMS ? botPhysics(q, fx) : physics, fx, p0, r));
+  ({ circ, bot } = createNavigation(FORMS || fx.thin ? botPhysics(q, fx) : physics, fx, p0, r));
   need = Math.floor(circ.length / 2) + 1;
   if (FORMS) {
     for (const c of circ) c.side = sideOf(FORMS, { ...c, a: 0 });
@@ -1789,11 +1789,15 @@ function buildForms({ tiles, walls, rim, around }, h) {
 function botPhysics(q, fx) {
   q.strokeStyle = "#000";
   q.lineWidth = 8;
-  q.stroke(FORMS.edges);
+  q.stroke(FORMS ? FORMS.edges : WP);
   const d = q.getImageData(0, 0, WW, HH).data,
     thick = new Uint8Array(WW * HH);
   for (let i = 0; i < thick.length; i++) thick[i] = d[i * 4] < 128 ? 1 : 0;
-  return { ...physics, solid: createPhysics({ mask: thick, pads, options: fx }).solid };
+  const { solid } = createPhysics({ mask: thick, pads, options: fx });
+  if (!fx.field) return { ...physics, solid };
+  // It also keeps away from where the pull is nearly as strong as its engine, as if there were a wall.
+  const most = (fx.thrust ?? 0.13) * 0.75;
+  return { ...physics, solid: (x, y) => solid(x, y) || Math.hypot(...physics.gravAt(x, y)) > most };
 }
 // Draws such a map, also as the minimap. px is the size of a pixel there.
 function drawForms(ctx, wallColour, side, px = 0) {

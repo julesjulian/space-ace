@@ -31,6 +31,8 @@ export function createPhysics({ mask, pads, options, onThrust }) {
   // fx.spin [x, y, w2]: the centrifugal pull inside a spinning wheel, away from (x,y) in mask pixels. It's w2 (the spin rate
   // squared) times the distance from there, so nothing at the hub and strongest at the rim.
   const SPIN = options.spin;
+  // fx.field: any other force field, as a function of mask pixels that returns the pull [x, y].
+  const FIELD = options.field;
   // fx.rings: a particle accelerator. list holds [x, y, radius, half width, cavity angles] in mask pixels, first ring on top
   // where they overlap. Each ring pushes ships clockwise, and its cavities give an extra boost. That's more than a ship's own
   // thrust, so they're one-way. The boost fades out as the momentum nears full, the push at half of that; beyond, only thrust
@@ -68,6 +70,7 @@ export function createPhysics({ mask, pads, options, onThrust }) {
   function gravAt(x, y, vx = 0, vy = 0) {
     if (RINGS) return ringPush(x, y, vx, vy);
     if (SPIN) return [(x - SPIN[0] * 2) * SPIN[2], (y - SPIN[1] * 2) * SPIN[2]];
+    if (FIELD) return FIELD(x / 2, y / 2);
     if (!GM) return [0, GD * G];
     let dx = GCX - x,
       dy = GCY - y;

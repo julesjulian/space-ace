@@ -39,7 +39,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
   const names = new Set();
   const seeds = new Set();
   const allowedOptions = new Set([
-    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "dim", "forms", "padgap", "climb", "alone",
+    "seed", "wrap", "pads", "circ", "mirror", "duo", "padw", "stops", "wide", "rag", "inv", "radial", "torus", "air", "fineGrid", "extendPads", "tile", "rings", "heading", "thrust", "vary", "spin", "dim", "forms", "padgap", "climb", "alone", "field", "thin",
   ]);
 
   for (const { name, map, file } of maps) {
@@ -70,7 +70,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
     for (const key of Object.keys(options)) {
       assert.ok(allowedOptions.has(key), `${file}: unknown option "${key}"`);
     }
-    for (const key of ["wrap", "torus", "air", "fineGrid", "extendPads", "tile", "mirror", "duo", "wide", "inv", "dim"]) {
+    for (const key of ["wrap", "torus", "air", "fineGrid", "extendPads", "tile", "mirror", "duo", "wide", "inv", "dim", "thin"]) {
       if (key in options) {
         assert.ok([true, false, 0, 1].includes(options[key]), `${file}: ${key} should be a flag`);
       }
@@ -93,6 +93,7 @@ test("every map has a valid descriptor, unique name, and unique fixed seed", () 
       assert.ok(Array.isArray(options.spin) && options.spin.length === 3, `${file}: spin`);
       assert.ok(options.spin.every(Number.isFinite), `${file}: spin should be numeric`);
     }
+    if ("field" in options) assert.equal(typeof options.field, "function", `${file}: field`);
     if ("padgap" in options) assert.ok(Number.isFinite(options.padgap) && options.padgap > 0, `${file}: padgap`);
     if ("climb" in options) {
       assert.ok(options.climb.length >= 4 && options.climb.length % 2 === 0, `${file}: climb`);
@@ -292,6 +293,30 @@ test("Broken Spoke flings ships outwards, in proportion to their distance from t
   assert.deepEqual([ship.x, ship.y], [hx, hy]);
   // Thrust still beats the pull at the rim, with room to spare.
   assert.ok(Math.abs(physics.gravAt(hx, hy + 1880)[1]) < 0.13 * 0.6);
+});
+
+test("Monopoles pushes ships from the left pole to the right one, without turning them", async () => {
+  const { createPhysics } = await import("../public/physics.js");
+  const { map } = maps.find((m) => m.name === "Monopoles");
+  const fx = map[4];
+  const physics = createPhysics({ mask: new Uint8Array(2016 * 2016), pads: [], options: fx });
+  const pull = (x, y) => physics.gravAt(x * 2, y * 2);
+  const size = (x, y) => Math.hypot(...pull(x, y));
+  // Out of the left face, across the gap, into the right one. The field is the same on both sides, mirrored.
+  assert.ok(pull(683, 1250)[1] > 0.05 && pull(1008, 1190)[0] > 0.05 && pull(1333, 1250)[1] < -0.05);
+  for (const [x, y] of [[100, 300], [500, 1500], [900, 900]]) {
+    const [u, v] = pull(x, y), [U, V] = pull(2016 - x, y);
+    assert.ok(Math.abs(u - U) < 1e-12 && Math.abs(v + V) < 1e-12);
+  }
+  // Nearly weightless at the start, and the engine beats the pull at every circle. Right at the right pole it doesn't.
+  assert.ok(size(...map[2]) < 0.01);
+  for (const c of fx.circ) assert.ok(size(...c) < 0.13 * 0.75);
+  assert.ok(size(1333, 1200) > 0.13);
+  const ship = physics.spawn({ x: map[2][0] * 2, py: map[2][1] * 2, air: 1 });
+  const { a } = ship;
+  for (let i = 0; i < 200; i++) physics.step(ship, 0, 0, 0);
+  assert.equal(ship.a, a);
+  assert.ok(ship.x > map[2][0] * 2);
 });
 
 test("Penrose has a black and a purple network, which meet only at the crossings", () => {

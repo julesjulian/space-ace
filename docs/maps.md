@@ -77,6 +77,7 @@ The drawing has to come out the same on every device, or online players would fl
 | `inv` | Gravity points up, and pads hang from the rock above | `antigravity.js` |
 | `radial` | Gravity towards a point, `[x, y, strength, radius]`. Crash debris vanishes within the radius | `galaxy.js` |
 | `spin` | Gravity away from a point, as in a spinning wheel, `[x, y, w2]`. The pull is `w2` times the distance in world coordinates: zero at the centre, strongest at the edge | `broken-spoke.js` |
+| `field` | Any other force, as a function of `x` and `y` on this grid that returns the pull `[x, y]`. The bot stays away from where it's nearly as strong as the engine | `monopoles.js` |
 | `rings` | A particle accelerator, with its own bot. See `physics.js` | `hadrons.js` |
 | `wrap` | East and west edges meet, and the top edge is the North Pole | `seven-seas.js` |
 | `torus` | All opposite edges meet | `galaxy.js` |
@@ -84,6 +85,7 @@ The drawing has to come out the same on every device, or online players would fl
 | `dim` | Quieter walls, and a minimap with bigger dots and no outlines. For a busy map. Avoid hues near 50 all the same: pads get lost, and dark yellow looks green | `nordstadt.js` |
 | `vary` | A function that builds the map from a layout number, for a map that's different every round. See below | `knossos.js` |
 | `forms` | Open tiles and wall tiles that ships can both ride through, with thin walls between them and striped crossings. See below | `penrose.js` |
+| `thin` | For walls only a few pixels thick. The bot sees them thicker, since it looks for walls only every few pixels | `monopoles.js` |
 | `fineGrid` | With `circ`, a finer grid for the bot in narrow bends | `virtual-photon.js` |
 
 A new option also goes into `allowedOptions` in `test/maps.test.mjs`, with a test of what it does. New physics belongs in `physics.js`, behind an option, so that the other maps stay as they are. `gravAt()` is the place for a new kind of gravity: ships, debris and the bot all use it.
