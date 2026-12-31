@@ -1796,7 +1796,7 @@ function botPhysics(q, fx) {
   const { solid } = createPhysics({ mask: thick, pads, options: fx });
   if (!fx.field) return { ...physics, solid };
   // It also keeps away from where the pull is nearly as strong as its engine, as if there were a wall.
-  const most = (fx.thrust ?? 0.13) * 0.75;
+  const most = (fx.thrust ?? 0.13) * 0.94;
   return { ...physics, solid: (x, y) => solid(x, y) || Math.hypot(...physics.gravAt(x, y)) > most };
 }
 // Draws such a map, also as the minimap. px is the size of a pixel there.

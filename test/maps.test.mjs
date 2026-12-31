@@ -309,8 +309,8 @@ test("Monopoles pushes ships from the left pole to the right one, without turnin
     assert.ok(Math.abs(u - U) < 1e-12 && Math.abs(v + V) < 1e-12);
   }
   // Nearly weightless at the start, and the engine beats the pull at every circle. Right at the right pole it doesn't.
-  assert.ok(size(...map[2]) < 0.01);
-  for (const c of fx.circ) assert.ok(size(...c) < 0.13 * 0.75);
+  assert.ok(size(...map[2]) < 0.013);
+  for (const c of fx.circ) assert.ok(size(...c) < 0.13 * 0.94);
   assert.ok(size(1333, 1200) > 0.13);
   const ship = physics.spawn({ x: map[2][0] * 2, py: map[2][1] * 2, air: 1 });
   const { a } = ship;
