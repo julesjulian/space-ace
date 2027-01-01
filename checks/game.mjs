@@ -7,12 +7,13 @@ try {
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.route("**/*", (route) => {
+  const serve = (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== "http://localhost") return route.abort();
     const path = fileURLToPath(new URL("../public" + url.pathname, import.meta.url));
     return route.fulfill({ path });
-  });
+  };
+  await page.route("**/*", serve);
   // Run the game clock manually so a six-minute race takes only a few seconds.
   await page.addInitScript(() => {
     window.requestAnimationFrame = () => {};
@@ -105,6 +106,61 @@ try {
     return 0;
   });
   assert.ok(left > 0, "the bot leaves circles behind when others are closer");
+  // Whoever stays in the purple there crashes after 15 seconds, and gets as long again after that. In the black, nothing happens.
+  const away = await page.evaluate(async () => {
+    const game = await import("/game.js");
+    const { tiles } = MAPS[NAMES.indexOf("Penrose")][4].forms;
+    const put = (p) => {
+      Object.assign(game.P1, { x: p[0] + p[4], y: p[1] + p[5], vx: 0, vy: 0, land: 0, dead: 0 });
+      game.update();
+    };
+    const wait = () => {
+      game.P2.dead = 1e9; // so that the bot doesn't turn the world
+      let frames = 0;
+      while (!game.P1.dead && frames < 2000) game.update(), frames++;
+      return frames;
+    };
+    game.changeMap(NAMES.indexOf("Penrose"));
+    while (game.state !== "play" || game.P1.dead) game.update();
+    for (let i = 0; i < 200; i++) game.update();
+    const black = wait();
+    put(tiles[2][0]);
+    put(tiles[1][0]);
+    Object.assign(game.P1, game.physics.spawn(game.pads[0], game.P1.col));
+    const first = wait();
+    while (game.P1.dead) game.update();
+    return [black, first, wait()];
+  });
+  assert.deepEqual(away.map((frames) => Math.round(frames / 60)), [33, 15, 15], "15 seconds in the purple, and no limit in the black");
+  // The bot gets out of the purple in time, also in the trial where the circles there count.
+  for (const lila of ["0", "1"]) {
+    const trial = await browser.newPage();
+    await trial.route("**/*", serve);
+    await trial.addInitScript(() => (window.requestAnimationFrame = () => {}));
+    await trial.goto("http://localhost/index.html?lila=" + lila);
+    const late = await trial.evaluate(async () => {
+      const game = await import("/game.js");
+      const { tiles } = MAPS[NAMES.indexOf("Penrose")][4].forms;
+      const late = [];
+      for (let turn = 200; turn < 2400; turn += 200) {
+        game.changeMap(NAMES.indexOf("Penrose"));
+        for (let frame = 0; frame < 9000 && game.state === "play"; frame++) {
+          if (frame === turn)
+            for (const p of [tiles[2][0], tiles[1][0]]) {
+              Object.assign(game.P1, { x: p[0] + p[4], y: p[1] + p[5], vx: 0, vy: 0, land: 0, dead: 0 });
+              game.update();
+            }
+          const { away } = game.P2;
+          game.update();
+          if (away >= 15 * 60 && game.P2.dead) late.push(turn);
+        }
+        if (game.P2.n < 8) late.push("no win after " + turn);
+      }
+      return late;
+    });
+    assert.deepEqual(late, [], "the bot leaves the purple in time, lila=" + lila);
+    await trial.close();
+  }
   // The ship stays at the centre of the screen in every corner of every map, and beyond the North Pole there is only ocean.
   const camera = await page.evaluate(async () => {
     const game = await import("/game.js");

@@ -4,7 +4,7 @@ import { createJoinAlerts } from "./join-alerts.js";
 import { createLobby } from "./lobby.js";
 import { createMapAsk } from "./map-ask.js";
 import { createNavigation } from "./navigation.js";
-import { inCrossing, sideOf } from "./forms.js";
+import { AWAY, inCrossing, sideOf } from "./forms.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
 import { connectRoom, roomUrl, mapSlug, findMap, lobbyUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
 import { createTimes } from "./times.js";
@@ -1897,14 +1897,21 @@ function boom(s) {
       flash: EXP.flashSize,
     });
 }
-// Flying out of a crossing turns the world to the side you get to. The circles on the other side are gone until someone
-// turns it back.
+// Flying out of a crossing turns the world to the side you get to. The circles on the other side turn faint and don't
+// count until someone turns it back.
+// A trial for now, only against the bot: with ?lila=1, the circles in the purple count as well, for as long as you last there.
+const PURPLE = new URLSearchParams(location.search).get("lila") == "1";
 function setWorld(side) {
   world = side;
   for (const c of circ) {
-    c.off = duel() && c.side !== side;
+    c.off = duel() && c.side !== side && !(PURPLE && mode == "bot");
     c.pend = 0; // the Room drops a claim that came after the turn
   }
+}
+function tooLongAway(s) {
+  const away = !s.dead && !s.crossing && duel() && state == "play" && sideOf(FORMS, s) !== world;
+  s.away = away ? (s.away || 0) + 1 : 0;
+  return s.away > AWAY;
 }
 function crossed(s) {
   const before = s.crossing;
@@ -1916,14 +1923,17 @@ function crossed(s) {
   else if (side !== world) setWorld(side);
 }
 function step(s, l, r, t) {
-  const event = physics.step(s, l, r, t, state === "play");
+  let event = physics.step(s, l, r, t, state === "play");
+  if (FORMS) {
+    crossed(s);
+    if (tooLongAway(s)) event = physics.crash(s);
+  }
   if (event === "crash") {
     boom(s);
     if (s === P1) shake = 16;
     if (s === P1 && mode == "learn" && state == "play") noteCrash();
   }
   if (event === "respawn") parts = parts.filter((p) => p.owner !== s);
-  if (FORMS) crossed(s);
   if (event !== "flying" && event !== "landed") return;
   if (state == "play")
     for (const c of circ)
@@ -2859,11 +2869,13 @@ function draw() {
   g.strokeStyle = "#fff";
   g.lineWidth = 1.5;
   for (const c of circ)
-    if (!c.t && !c.off) {
+    if (!c.t) {
+      g.globalAlpha = c.off ? 0.3 : 1; // still there, but it doesn't count until someone turns the world
       g.beginPath();
       g.arc(sx(c.x), sy(c.y), 7, 0, 6.283);
       g.stroke();
     }
+  g.globalAlpha = 1;
   for (const p of parts) {
     const a = p.hold ? 1 : p.l / p.L;
     g.globalAlpha = a;
@@ -2893,6 +2905,20 @@ function draw() {
     }
   }
   g.globalAlpha = 1;
+  if (P1.away > 20) {
+    // Online, the Room takes a moment to turn the world, so don't flash the ring at every crossing.
+    const ring = (alpha, width, part) => {
+      g.globalAlpha = alpha;
+      g.lineWidth = width;
+      g.beginPath();
+      g.arc(sx(P1.x), sy(P1.y), 38, -Math.PI / 2, (part * 2 - 0.5) * Math.PI);
+      g.stroke();
+    };
+    g.strokeStyle = "#ffdc3c";
+    ring(0.25, 2, 1);
+    ring(1, 3, 1 - P1.away / AWAY);
+    g.globalAlpha = 1;
+  }
   if (duel()) shipDraw(P2);
   shipDraw(P1);
   const mx = W - MW - 8,
@@ -2924,11 +2950,13 @@ function draw() {
   g.restore();
   g.fillStyle = "#fff";
   for (const c of circ)
-    if (!c.t && !c.off) {
+    if (!c.t) {
+      g.globalAlpha = c.off ? 0.35 : 1;
       g.beginPath();
       g.arc(left + c.x * k, top + c.y * k, DIM ? 2.8 : 1.8, 0, 6.283);
       g.fill();
     }
+  g.globalAlpha = 1;
   if (duel()) {
     g.fillStyle = P2.col;
     g.fillRect(left + P2.x * k - 2, top + P2.y * k - 2, 4, 4);

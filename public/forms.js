@@ -22,3 +22,7 @@ export function sideOf({ tiles }, ship) {
   }
   return tiles[1].some((p) => inside(p, x, y)) ? 1 : 0;
 }
+
+// Against an opponent, whoever is on the side that doesn't count has this many frames to get to a crossing, or crashes. From the
+// farthest corners, the bot needs about 11 seconds.
+export const AWAY = 15 * 60;
