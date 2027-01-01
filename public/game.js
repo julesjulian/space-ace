@@ -1,6 +1,7 @@
 import { createBack } from "./back.js";
 import { createCountryPicker } from "./country.js";
 import { createJoinAlerts } from "./join-alerts.js";
+import { LAST, atRod, bounce, createContacts, pieces, splits } from "./fission.js";
 import { createLobby } from "./lobby.js";
 import { createMapAsk } from "./map-ask.js";
 import { createNavigation } from "./navigation.js";
@@ -368,6 +369,12 @@ let msel = 0,
   FORMS = null,
   world = 0, // against an opponent on such a map, the side that's black and has its circles, for both
   SEAM = null,
+  FISSION = null,
+  contacts,
+  extra = [[], []], // on such a map, your ships besides P1, and the opponent's besides P2
+  foeSplit = new Set(), // online, the ids of the opponent's ships that have split
+  view = 1, // below 1, the camera is zoomed out
+  glide = [0, 0], // how far the camera still has to go to the ship it follows
   state = "menu",
   overlay = null,
   omSel = 0,
@@ -1440,6 +1447,12 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   GD = fx.inv ? -1 : 1;
   AIR = !!fx.air;
   CLIMB = !!fx.climb;
+  FISSION = fx.fission || null;
+  contacts = createContacts();
+  extra = [[], []];
+  foeSplit.clear();
+  view = 1;
+  glide = [0, 0];
   // fx.rag: roughen every wall by stamping small open and solid blobs along the edges
   if (fx.rag) {
     const d = q.getImageData(0, 0, WW, HH).data,
@@ -1581,10 +1594,19 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   mini = null;
   const p0 = AIR ? { mx: m[2][0], my: m[2][1], hw: 0, x: m[2][0] * 2, py: m[2][1] * 2, air: 1 } : pads[0];
   // fx.duo: the players start apart, on the start pad and its mirror twin; online, slot 0 takes the left one and slot 1 the right
-  const p1 = (fx.duo && pads[1]) || p0,
-    sw = mp && mp.slot == 1;
+  let p1 = (fx.duo && pads[1]) || p0;
+  // fx.fission: they start side by side and face each other
+  if (FISSION) {
+    p1 = { ...p0, x: p0.x + FISSION.gap, heading: Math.PI };
+    Object.assign(p0, { x: p0.x - FISSION.gap, heading: 0 });
+  }
+  const sw = mp && mp.slot == 1;
   P1 = physics.spawn(sw ? p1 : p0, "#7dff9a");
   P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
+  if (FISSION) {
+    Object.assign(P1, { id: 1, team: 0 });
+    Object.assign(P2, { id: 1, team: 1 });
+  }
   ({ circ, bot } = createNavigation(FORMS || fx.thin ? botPhysics(q, fx) : physics, fx, p0, r));
   need = Math.floor(circ.length / 2) + 1;
   if (FORMS) {
@@ -1774,6 +1796,16 @@ function drawPads(ctx, width) {
   }
   ctx.stroke();
 }
+// fx.fission: the control rods are of carbon, so they're dark grey, and they reach out of the reactor.
+function drawRods(ctx, width) {
+  ctx.fillStyle = "#26272d";
+  ctx.strokeStyle = "#9a9da8";
+  ctx.lineWidth = width;
+  for (const r of FISSION.rods) {
+    ctx.fillRect(...r);
+    ctx.strokeRect(...r);
+  }
+}
 function buildMini(side) {
   const n = Math.max(1, Math.round(MW * S)),
     c = document.createElement("canvas");
@@ -1794,6 +1826,7 @@ function buildMini(side) {
     m.stroke(WE);
   }
   if (FORMS) drawForms(m, FORMS.miniWall, side, S / k);
+  if (FISSION) drawRods(m, S / k);
   if (!CLIMB) drawPads(m, (2 * S) / k); // there, the pad that shows changes during the race
   return c;
 }
@@ -1840,7 +1873,7 @@ function thrustFx(s, l, r) {
 // Crash: sparks in the ship's colour, starting from points all along the hull. Each piece keeps the ship's impact
 // velocity as a directed drift, with an isotropic explosion burst superimposed, and gravity acts on it.
 // The debris does not fade; it stays until the ship respawns.
-function boom(s) {
+function boom(s, hold = true) {
   const c = Math.cos(s.a),
     n = Math.sin(s.a);
   const edges = HULL.map((p, i) => {
@@ -1879,8 +1912,9 @@ function boom(s) {
       L: 1,
       c: s.col,
       w: i % 3 ? EXP.thin : EXP.thick,
-      hold: 1,
+      hold: hold ? 1 : 0,
       owner: s,
+      ...(!hold && { l: 50 + (i % 50), L: 100 }), // on a map without new ships, it fades
     });
   }
   if (EXP.flashFrames > 0)
@@ -1915,9 +1949,89 @@ function crossed(s) {
   if (mp) send({ t: "side", side });
   else if (side !== world) setWorld(side);
 }
+// fx.fission: a ship that touches a wall is gone for good, and one that touches a control rod just fades away. If it was the
+// one in the lead, the nearest of the others takes over, with the camera and the count of circles.
+function lose(s, reach) {
+  if (atRod(FISSION.rods, s, reach)) parts.push({ x: s.x, y: s.y, vx: 0, vy: 0, l: 40, L: 40, c: s.col, hull: s.a });
+  else boom(s, false);
+  const others = extra[s.team];
+  if (s !== P1 && s !== P2) others.splice(others.indexOf(s), 1);
+  else if (others.length) {
+    const far = (o) => Math.hypot(o.x - s.x, o.y - s.y),
+      next = others.reduce((a, b) => (far(b) < far(a) ? b : a));
+    others.splice(others.indexOf(next), 1);
+    setLead(next, s);
+  } else s.dead = 1e9; // nobody gets a new ship
+}
+function setLead(s, before) {
+  s.n = before.n;
+  if (s.team) P2 = s;
+  else {
+    P1 = s;
+    glide = [glide[0] + before.x - s.x, glide[1] + before.y - s.y];
+  }
+}
+const fleet = (team) => [team ? P2 : P1, ...extra[team]].filter((s) => !s.dead);
+// A ship has collided with another: it splits in two, or only bounces if it's too small.
+function split(s, v, n) {
+  const made = pieces(s, v, n);
+  if (made.length < 2) return made;
+  for (const m of made) Object.assign(m, { tx: m.x, ty: m.y });
+  if (s === P1 || s === P2) {
+    setLead(made[0], s);
+    extra[s.team].push(made[1]);
+  } else extra[s.team].splice(extra[s.team].indexOf(s), 1, ...made);
+  if (s.team) foeSplit.add(s.id);
+  return made;
+}
+function collide(a, b, { va, vb, n }) {
+  contacts.join([...split(a, va, n), ...split(b, vb, n)]);
+  parts.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, vx: 0, vy: 0, l: 14, L: 14, c: "#fff", flash: EXP.flashSize });
+}
+function findCollisions() {
+  for (const [a, b] of contacts.find([...fleet(0), ...(duel() ? fleet(1) : [])])) {
+    if (a.gone || b.gone) continue; // it has just split in another collision
+    const after = bounce(a, b);
+    if (mp) {
+      // The Room tells both players, so that the same ships split on both screens. Each player reports what hits their own.
+      if (a.team === 0) send({ t: "hit", a: a.id, b: b.id, own: b.team === 0 ? 1 : 0, ...after });
+      continue;
+    }
+    collide(a, b, after);
+    for (const s of [a, b]) if (splits(s.id)) s.gone = 1;
+  }
+}
+// Zoom out to keep all your ships on the screen, as far as that makes sense, with the one in the lead at the centre.
+const FURTHEST = 0.45;
+function followFleet() {
+  let to = 1;
+  for (const s of extra[0]) to = Math.min(to, W / 2 / (Math.abs(s.x - P1.x) + 70), H / 2 / (Math.abs(s.y - P1.y) + 70));
+  view += (Math.max(FURTHEST, to) - view) * 0.06;
+  glide = glide.map((d) => d * 0.9);
+}
+// Online: where the opponent's ships are, as [id, x, y, vx, vy, a].
+function foeShips(list) {
+  const before = fleet(1);
+  for (const [id, x, y, vx, vy, a] of list) {
+    if (foeSplit.has(id) || id < 1 || id >= 2 * LAST) continue; // sent before they knew
+    let s = before.find((s) => s.id === id);
+    if (!s) extra[1].push((s = { ...P2, id, x, y }));
+    Object.assign(s, { tx: x, ty: y, vx, vy, a });
+  }
+  const sent = new Set(list.map(([id]) => id));
+  for (const s of before) {
+    let id = s.id;
+    while (id && !sent.has(id)) id >>= 1;
+    if (!id) lose(s, 50); // neither it nor the ship that it comes from is there any more
+  }
+}
 function step(s, l, r, t) {
-  const event = physics.step(s, l, r, t, state === "play");
-  if (event === "crash") {
+  const event = physics.step(s, l, r, t, state === "play"),
+    lead = extra[0].includes(s) ? P1 : extra[1].includes(s) ? P2 : s; // it has the count of circles
+  if (event === "crash" && FISSION) {
+    if (s === P1) shake = 16;
+    lose(s);
+  } else if (event === "crash") {
     boom(s);
     if (s === P1) shake = 16;
     if (s === P1 && mode == "learn" && state == "play") noteCrash();
@@ -1930,13 +2044,28 @@ function step(s, l, r, t) {
       if (!c.t && !c.off && Math.hypot(c.x - s.x, c.y - s.y) < 26) {
         if (!mp) {
           c.t = 1;
-          s.n++;
+          lead.n++;
           pop(c, s.col);
-        } else if (s === P1 && !c.pend) {
+        } else if (lead === P1 && !c.pend) {
           c.pend = 1;
           send({ t: "take", i: circ.indexOf(c), ...(FORMS && { side: world }) });
         }
       }
+}
+// fx.fission: someone has no ships left. If you both lost your last one at once, the circles decide.
+function lastShip() {
+  if (mode == "online") {
+    if (!P1.told) send({ t: "lost" });
+    P1.told = 1;
+  } else if (mode == "time") endRound("Crashed!");
+  else {
+    const both = P1.dead && P2.dead,
+      lead = both ? P1.n - P2.n : P2.dead ? 1 : -1;
+    if (!lead) return endRound("Draw", NOBODY);
+    wins[lead > 0 ? 0 : 1]++;
+    record.add(MAPS[map][4].seed, "bot", lead > 0);
+    endRound(lead > 0 ? "You Win!" : "You Lose", both ? NOBODY : lead > 0 ? FOE_LOST : YOU_LOST);
+  }
 }
 const fmt = (f) => {
   const s = f / 60;
@@ -2021,10 +2150,12 @@ function update() {
     tr = turn ? K.r | sr : 0,
     tt = live ? K.t | st : 0; // after the race: still turning, no thrust
   const flying = !P1.land && !P1.dead; // respawning on a pad isn't a landing
-  step(P1, tl, tr, tt);
+  for (const s of [P1, ...extra[0]]) step(s, tl, tr, tt);
   if (mode == "online") {
-    interpolateShip(P2, WRAP, TORUS);
-    if (P2.th && !P2.dead) thrustFx(P2);
+    for (const s of [P2, ...extra[1]]) {
+      interpolateShip(s, WRAP, TORUS);
+      if (P2.th && !s.dead) thrustFx(s);
+    }
     if (++tick % 3 == 0)
       send({
         t: "s",
@@ -2036,12 +2167,18 @@ function update() {
         a: P1.land ? P1.a : +P1.a.toFixed(2),
         d: P1.dead ? 1 : 0,
         th: tt && !P1.dead ? 1 : 0,
+        ...(FISSION && { i: P1.id, f: extra[0].map((s) => [s.id, s.x | 0, s.y | 0, +s.vx.toFixed(2), +s.vy.toFixed(2), +s.a.toFixed(2)]) }),
       });
   } else if (duel()) {
     const [l, r, t] = live ? bot(P2) : [0, 0, 0];
-    step(P2, l, r, t);
+    for (const s of [P2, ...extra[1]]) step(s, l, r, t);
   } else if (live) tm++;
+  if (FISSION) followFleet();
   if (!live) return;
+  if (FISSION) {
+    findCollisions();
+    if (P1.dead || (P2.dead && mode == "bot")) return lastShip();
+  }
   if (mode == "learn") learn(flying);
   else if (mode == "time") {
     if (P1.n >= circ.length) {
@@ -2084,7 +2221,7 @@ function shipDraw(s) {
   g.translate(sx(s.x), sy(s.y));
   g.rotate(s.a);
   g.strokeStyle = s.col;
-  g.lineWidth = 2;
+  g.lineWidth = 2 / Math.sqrt(view); // still easy to see when zoomed out
   g.beginPath();
   g.moveTo(22, 0);
   g.lineTo(-16, 13);
@@ -2819,12 +2956,16 @@ function draw() {
   }
   const sj = shake * 0.7;
   // Keep the ship (or, after a crash, its wreck) at the centre of the screen, even at the edges of the map.
-  camx = (P1.dead && P1.gx != null ? P1.gx : P1.x) - W / 2 + (Math.random() - 0.5) * sj;
-  camy = (P1.dead && P1.gy != null ? P1.gy : P1.y) - H / 2 + (Math.random() - 0.5) * sj;
+  const vw = W / view, // how much of the world is in view
+    vh = H / view;
+  camx = (P1.dead && P1.gx != null ? P1.gx : P1.x) + glide[0] - vw / 2 + (Math.random() - 0.5) * sj;
+  camy = (P1.dead && P1.gy != null ? P1.gy : P1.y) + glide[1] - vh / 2 + (Math.random() - 0.5) * sj;
+  g.save();
+  g.scale(view, view);
   g.save();
   g.translate(-camx, -camy);
   g.fillStyle = TORUS ? "#000" : FORMS ? FORMS.outside : RK;
-  g.fillRect(camx, camy, W, H);
+  g.fillRect(camx, camy, vw, vh);
   if (WRAP && !TORUS && camy < 0) {
     // Past the edge of the map is rock, except beyond the North Pole: open ocean, overlapping the map a little to hide the seam.
     g.fillStyle = "#000";
@@ -2850,6 +2991,7 @@ function draw() {
       drawPads(g, DIM ? 2 : 1.25);
       if (off) g.restore();
     }
+  if (FISSION) drawRods(g, 0.75);
   if (TILE) drawTiles();
   if (FORMS) {
     drawForms(g, RK, side);
@@ -2873,6 +3015,8 @@ function draw() {
       g.beginPath();
       g.arc(sx(p.x), sy(p.y), p.ring + (1 - a) * 26, 0, 6.283);
       g.stroke();
+    } else if (p.hull != null) {
+      shipDraw({ x: p.x, y: p.y, a: p.hull, col: p.c });
     } else if (p.flash) {
       g.fillStyle = p.c;
       g.globalAlpha = a * 0.7;
@@ -2893,8 +3037,9 @@ function draw() {
     }
   }
   g.globalAlpha = 1;
-  if (duel()) shipDraw(P2);
-  shipDraw(P1);
+  if (duel()) for (const s of [P2, ...extra[1]]) shipDraw(s);
+  for (const s of [...extra[0], P1]) shipDraw(s);
+  g.restore();
   const mx = W - MW - 8,
     my = 8,
     [vx0, vy0, size] = FORMS ? FORMS.view : [0, 0, WW], // the part of the map on the minimap
@@ -2920,7 +3065,7 @@ function draw() {
           vy = camy + oy;
         if (vx + W > 0 && vx < WD && vy + H > 0 && vy < WD) g.strokeRect(mx + vx * k, my + vy * k, W * k, H * k);
       }
-  } else g.strokeRect(left + camx * k, top + camy * k, W * k, H * k);
+  } else g.strokeRect(left + camx * k, top + camy * k, vw * k, vh * k);
   g.restore();
   g.fillStyle = "#fff";
   for (const c of circ)
@@ -2931,14 +3076,14 @@ function draw() {
     }
   if (duel()) {
     g.fillStyle = P2.col;
-    g.fillRect(left + P2.x * k - 2, top + P2.y * k - 2, 4, 4);
+    for (const s of FISSION ? fleet(1) : [P2]) g.fillRect(left + s.x * k - 2, top + s.y * k - 2, 4, 4);
   }
   if (CLIMB) {
     g.fillStyle = "#ffdc3c";
     g.fillRect(left + P1.home.x0 * k - 1, top + P1.home.py * k - 1, (P1.home.x1 - P1.home.x0) * k + 2, 2);
   }
   g.fillStyle = P1.col;
-  g.fillRect(left + P1.x * k - 2.5, top + P1.y * k - 2.5, 5, 5);
+  for (const s of FISSION ? fleet(0) : [P1]) g.fillRect(left + s.x * k - 2.5, top + s.y * k - 2.5, 5, 5);
   if (mode == "learn" && (stage != RACE || cd > 0)) drawLesson();
   else if (mode == "time") {
     const me = cname(myC);
@@ -2983,6 +3128,9 @@ let mp = null,
   pick = null, // the map for the first race in this room, by position, or null for any
   lmsg = "";
 const RESIGNED = "Your opponent resigned",
+  FOE_LOST = "Your opponent has no ships left",
+  YOU_LOST = "You have no ships left",
+  NOBODY = "Nobody has any ships left",
   CALLED_OFF = "Called Off";
 const send = (o) => mp?.send(o),
   sendMe = () => send({ t: "me", c: myC }),
@@ -3134,7 +3282,7 @@ function net(m) {
     wins = m.wins;
     const won = m.winner === mp.slot;
     record.add(MAPS[map][4].seed, "humans", won);
-    endRound(won ? "You Win!" : "You Lose", won && m.resigned ? RESIGNED : "");
+    endRound(won ? "You Win!" : "You Lose", m.lost ? (won ? FOE_LOST : YOU_LOST) : won && m.resigned ? RESIGNED : "");
   } else if (m.t == "withdrawn") {
     mapAsk.clear();
     endRound(CALLED_OFF, m.p === mp.slot ? "You withdrew" : "Your opponent withdrew");
@@ -3151,6 +3299,13 @@ function net(m) {
     cd = 180;
     hidePostActions();
     state = "play";
+  } else if (m.t == "split") {
+    if (!FISSION) return;
+    const mine = m.p === mp.slot ? 0 : 1,
+      a = fleet(mine).find((s) => s.id === m.a),
+      b = fleet(m.own ? mine : 1 - mine).find((s) => s.id === m.b);
+    if (a && b) collide(a, b, m);
+    else if (a || b) contacts.join(split(a || b, a ? m.va : m.vb, m.n)); // the other one has just crashed
   } else if (m.t == "side") {
     if (FORMS) setWorld(m.side ? 1 : 0);
   } else if (m.t == "took") {
@@ -3162,6 +3317,11 @@ function net(m) {
       w.n++;
       pop(c, w.col);
     }
+  } else if (m.t == "s" && FISSION && (state == "play" || state == "over")) {
+    if (P2.dead) return;
+    const ships = [[m.i, m.x, m.y, m.vx, m.vy, m.a], ...(m.f || [])];
+    foeShips(m.d ? [] : ships.map((s) => s.map(f)));
+    P2.th = m.th ? 1 : 0;
   } else if (m.t == "s" && (state == "play" || state == "over")) {
     P2.tx = f(m.x);
     P2.ty = f(m.y);
@@ -3214,4 +3374,4 @@ if (typeof location != "undefined") {
   }
 }
 
-export { changeMap, update, draw, state, mode, W, H, camx, camy, P1, P2, need, circ, pads, physics, WP as openPath, fameTab, fameSel, fameLayout, MAP_ORDER, map };
+export { changeMap, update, draw, state, mode, W, H, camx, camy, P1, P2, need, circ, pads, physics, WP as openPath, fameTab, fameSel, fameLayout, MAP_ORDER, map, extra, view };

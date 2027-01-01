@@ -153,7 +153,7 @@ export function createPhysics({ mask, pads, options, onThrust }) {
   const lean = (p, a) => Math.atan2(Math.sin(upright(p) - a), Math.cos(upright(p) - a));
   function spawn(p, col) {
     const s = { x: p.x, y: p.py, home: p, pad: p, vx: 0, vy: 0, a: upright(p), dead: 0, n: 0, col, land: 1, fix: 0 };
-    if (p.air) return { ...s, a: options.heading ?? s.a, land: 0 };
+    if (p.air) return { ...s, a: p.heading ?? options.heading ?? s.a, land: 0 };
     return Object.assign(s, seat(p, p.x, p.py, s.a));
   }
   // fx.climb: a way from the start to the finish, as points [x, y, x, y, ...] in mask pixels. After a crash, a ship starts again

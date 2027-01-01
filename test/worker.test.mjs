@@ -136,7 +136,7 @@ test("ship updates relay only to the other player with clamped values", async ()
   assert.deepEqual(b.sent.at(-1), { t: "s", rid: room.st.rid, x: 9999, y: -9999, vx: 5, vy: 9999, a: 0.5, d: 1, th: 1 });
 
   b.sent = [];
-  await send(room, a, { t: "s", rid: room.st.rid, pad: "x".repeat(420) });
+  await send(room, a, { t: "s", rid: room.st.rid, pad: "x".repeat(820) });
   assert.equal(b.sent.length, 0, "oversized messages are ignored");
   await room.webSocketMessage(a, "not json");
   await room.webSocketMessage(a, 123);
@@ -408,6 +408,33 @@ test("resigning gives the other player the win, once, and only while the race is
   await send(room, a, { t: "next", rid: 1 });
   assert.equal(room.st.winner, null);
   assert.deepEqual(a.sent.at(-1).wins, [0, 1]);
+});
+
+test("two ships split once, however many players report it, and losing the last one loses the race", async () => {
+  const { room, ctx } = await makeRoom();
+  const a = join(ctx, { slot: 0 });
+  const b = join(ctx, { slot: 1 });
+  room.go(2);
+  const hit = { t: "hit", rid: 1, a: 1, b: 1, own: 0, va: [-1, 0], vb: [1, 999], n: 0.5 };
+  await send(room, a, hit);
+  await send(room, b, hit);
+  const splits = () => b.sent.filter((m) => m.t === "split");
+  assert.deepEqual(splits(), [{ ...hit, t: "split", p: 0, vb: [1, 50] }]);
+  await send(room, b, { ...hit, a: 2, b: 3 });
+  assert.equal(splits().length, 2, "the pieces can collide in turn");
+  for (const bad of [{ a: 0 }, { a: 16 }, { va: [1] }, { vb: null }, { n: "x" }, { a: 6, b: 6, own: 1 }]) await send(room, a, { ...hit, a: 6, b: 7, ...bad });
+  assert.equal(splits().length, 2);
+  // The smallest ships only bounce, and can do so again later.
+  await send(room, a, { ...hit, a: 8, b: 8 });
+  await send(room, b, { ...hit, a: 8, b: 8 });
+  assert.equal(splits().length, 3);
+  const ship = { t: "s", rid: 1, x: 1, y: 2, vx: 3, vy: 4, a: 5, d: 0, th: 1, i: 2, f: [[3, 1, 2, 3, 4, 99999]] };
+  await send(room, a, ship);
+  assert.deepEqual(b.sent.at(-1), { ...ship, f: [[3, 1, 2, 3, 4, 9999]] });
+  await send(room, a, { t: "lost", rid: 1 });
+  assert.deepEqual(b.sent.at(-1), { t: "result", rid: 1, winner: 1, wins: [0, 1], lost: true });
+  room.go(2);
+  assert.deepEqual(room.st.split, {}, "everyone starts with one ship again");
 });
 
 test("a race can be withdrawn from until the first circle is taken, and then counts for nobody", async () => {

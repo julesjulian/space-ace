@@ -6,6 +6,7 @@ import { mapLine } from "../public/map-ask.js";
 import { createTimes } from "../public/times.js";
 import { createRecord } from "../public/record.js";
 import assert from "node:assert/strict";
+import { LAST, bounce, createContacts, mass, pieces } from "../public/fission.js";
 import { createPhysics, WW, HH, WD } from "../public/physics.js";
 import { connectRoom, findMap, interpolateShip, mapSlug, roomUrl, resolvePostRoundControls, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "../public/multiplayer.js";
 
@@ -304,4 +305,29 @@ test("Back stays in the game while there is something to go back from, and leave
   key.sync();
   assert.equal(i, 0, "the main menu drops the spare entries");
   assert.equal(backs, 3);
+});
+
+test("ships that collide split in two, keep their momentum, and don't collide again until they've come apart", () => {
+  const total = (ships) => [0, 1].map((k) => ships.reduce((sum, s) => sum + mass(s.id) * [s.vx, s.vy][k], 0));
+  for (const [i, j] of [[1, 1], [1, 5], [3, LAST], [LAST, LAST + 7]]) {
+    const a = { id: i, team: 0, x: 100, y: 100, vx: 2, vy: -1, a: 1 },
+      b = { id: j, team: 1, x: 120, y: 110, vx: -1, vy: 0.5, a: 2 },
+      before = total([a, b]),
+      contacts = createContacts();
+    assert.equal(contacts.find([a, b]).length, 1);
+    const { va, vb, n } = bounce(a, b),
+      made = [...pieces(a, va, n), ...pieces(b, vb, n)];
+    assert.equal(made.length, (i < LAST ? 2 : 1) + (j < LAST ? 2 : 1));
+    total(made).forEach((p, k) => assert.ok(Math.abs(p - before[k]) < 1e-9, `momentum of ${i} and ${j}`));
+    contacts.join(made);
+    assert.deepEqual(contacts.find(made), []);
+    made.forEach((s, k) => (s.x = k * 100));
+    assert.deepEqual(contacts.find(made), []);
+    made[0].x = made[1].x;
+    assert.deepEqual(contacts.find(made), [], "too soon");
+    made[0].x = 1000;
+    for (let i = 0; i < 30; i++) contacts.find(made);
+    made[0].x = made[1].x;
+    assert.equal(contacts.find(made).length, 1);
+  }
 });

@@ -79,7 +79,11 @@ try {
           }
         }
       }
-      for (let frame = 0; frame < 6 * 60 * 60 && game.state === "play"; frame++) game.update();
+      for (let frame = 0; frame < 6 * 60 * 60 && game.state === "play"; frame++) {
+        // Where nobody gets a new ship, an idle player would lose at once. Keep them in the air, so that the bot has to fly.
+        if (map[4].fission) Object.assign(game.P1, { x: 2016, y: 2500, vx: 0, vy: 0 });
+        game.update();
+      }
       return {
         name: NAMES[i],
         pads: pads.length,
@@ -90,6 +94,36 @@ try {
       };
     });
   });
+  // On Fission, ships that collide split, the camera keeps them all in view, and whoever loses the last one has lost.
+  const fission = await page.evaluate(async () => {
+    const game = await import("/game.js");
+    const meet = () => {
+      game.changeMap(NAMES.indexOf("Fission"));
+      for (let i = 0; i < 180; i++) game.update();
+      Object.assign(game.P1, { x: 2000, y: 2200, vx: 1, n: 1 });
+      Object.assign(game.P2, { x: 2020, y: 2200, vx: -1, n: 2 });
+      game.update();
+      return [1 + game.extra[0].length, 1 + game.extra[1].length, game.P1.n, game.P2.n];
+    };
+    const after = meet();
+    const [other] = game.extra[0];
+    Object.assign(game.P1, { x: 2016, y: 2000, vy: 0 });
+    Object.assign(other, { x: 2016, y: 2500, vy: 0 });
+    for (let i = 0; i < 40; i++) game.update();
+    const zoomed = game.view;
+    // The lead ship hits a wall: the other one takes over, and keeps the count.
+    Object.assign(game.P1, { x: 10, y: 10 });
+    game.update();
+    const next = [game.P1 === other, game.extra[0].length, game.P1.n, game.state];
+    Object.assign(game.P1, { x: 10, y: 10 });
+    game.update();
+    game.draw();
+    return { after, zoomed, next, end: [game.state, game.P2.n] };
+  });
+  assert.deepEqual(fission.after, [2, 2, 1, 2]);
+  assert.ok(fission.zoomed < 0.9, `view ${fission.zoomed}`);
+  assert.deepEqual(fission.next, [true, 0, 1, "play"]);
+  assert.deepEqual(fission.end, ["over", 2]);
   // On Penrose, the bot turns the world for closer circles, instead of first collecting all that are on.
   const left = await page.evaluate(async () => {
     const game = await import("/game.js");

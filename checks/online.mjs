@@ -328,6 +328,32 @@ try {
   await press(eve, "Enter");
   await waitForState(fay.page, "play");
   assert.equal(await nameOf(fay), "Seven Seas");
+  // On Fission, the same ships split on both screens, and whoever loses the last one has lost.
+  const pair = [eve, fay];
+  await askMap(eve, fay, "Fission");
+  await answer(fay, "Accept");
+  for (const { page } of pair) await page.waitForFunction(() => NAMES[game.map] === "Fission", null, { polling: 50, timeout: 5000 });
+  for (const { page } of pair) await page.evaluate(() => { for (let i = 0; i < 180; i++) game.update(); });
+  const both = async (fn) => { for (let i = 0; i < 5; i++) for (const { page } of pair) { await page.evaluate(fn); await page.waitForTimeout(20); } };
+  const hover = () => { for (let i = 0; i < 3; i++) { for (const s of [game.P1, ...game.extra[0]]) s.vy -= 0.03; game.update(); } };
+  const ids = ({ page }) => page.evaluate(() => [[game.P1, ...game.extra[0]], [game.P2, ...game.extra[1]]].map((l) => l.map((s) => s.id).sort().join()));
+  const ships = async (mine, theirs) => {
+    assert.deepEqual(await ids(eve), [mine, theirs]);
+    assert.deepEqual(await ids(fay), [theirs, mine]);
+  };
+  await ships("1", "1");
+  await eve.page.evaluate(() => Object.assign(game.P1, { x: 2000, y: 2200 }));
+  await fay.page.evaluate(() => Object.assign(game.P1, { x: 2020, y: 2200 }));
+  await both(hover);
+  await ships("2,3", "2,3");
+  await shot(fay.page, "fission");
+  const crash = () => { Object.assign(game.P1, { x: 10, y: 10 }); game.update(); };
+  await eve.page.evaluate(crash);
+  await both(hover);
+  await ships("3", "2,3");
+  await eve.page.evaluate(crash);
+  for (const { page } of pair) await waitForState(page, "over");
+  assert.deepEqual(pair.map(({ messages }) => messages.findLast((m) => m.t === "result")?.lost), [true, true]);
 
   assert.deepEqual(errors, []);
   console.log("Two-player race, scoring, rematch, changing the map, withdrawing, resigning and disconnect passed.");
