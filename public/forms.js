@@ -23,9 +23,6 @@ export function sideOf({ tiles }, ship) {
   return tiles[1].some((p) => inside(p, x, y)) ? 1 : 0;
 }
 
-// Against an opponent, the side that doesn't count is wall. After a turn, the crossings lead only to the black side for LOCK
-// frames. Otherwise, flying back and forth there could crash the opponent again and again.
-export const LOCK = 10 * 60;
 // Which tile a ship is in: { kind, i }, or undefined on the line between two.
 export function tileAt({ tiles }, { x, y }) {
   for (const kind of [0, 1, 2]) {
@@ -40,7 +37,7 @@ const shared = (p, q) =>
 // Which tiles of a side border on each crossing, as [edge, kind, i].
 export const exits = ({ tiles }) =>
   tiles[2].map((p) => [0, 1].flatMap((kind) => tiles[kind].map((q, i) => [shared(p, q), kind, i]).filter(([edge]) => edge)));
-// For the trial where a side turns to wall one tile after the other: when each tile does, in frames after the turn. It begins
+// Against an opponent, a side turns to wall one tile after the other: when each tile does, in frames after the turn. It begins
 // with the ones farthest from a crossing and ends next to them, slowly enough to fly ahead of it. way has the next point to fly to
 // from each tile on the way out.
 export function closing({ tiles }, first, last) {

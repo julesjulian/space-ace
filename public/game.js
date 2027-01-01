@@ -4,7 +4,7 @@ import { createJoinAlerts } from "./join-alerts.js";
 import { createLobby } from "./lobby.js";
 import { createMapAsk } from "./map-ask.js";
 import { createNavigation } from "./navigation.js";
-import { closing, exits, LOCK, sideOf, tileAt } from "./forms.js";
+import { closing, exits, sideOf, tileAt } from "./forms.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
 import { connectRoom, roomUrl, mapSlug, findMap, lobbyUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
 import { createTimes } from "./times.js";
@@ -1586,7 +1586,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   P1 = physics.spawn(sw ? p1 : p0, "#7dff9a");
   P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
   ({ circ, bot } = createNavigation(FORMS || fx.thin ? botPhysics(q, fx) : physics, fx, p0, r, () => ({ world, wait: unlocked() ? 0 : lockTime() - turned,
-    left: (c) => (c.off ? 0 : slow() ? FORMS.closing[c.side][tileAt(FORMS, c).i] - turned : 0) })));
+    left: (c) => (c.off ? 0 : FORMS.closing[c.side][tileAt(FORMS, c).i] - turned) })));
   need = Math.floor(circ.length / 2) + 1;
   if (FORMS) {
     for (const c of circ) c.side = sideOf(FORMS, { ...c, a: 0 });
@@ -1733,8 +1733,7 @@ function botPhysics(q, fx) {
   return { ...physics, solid: (x, y) => solid(x, y) || Math.hypot(...physics.gravAt(x, y)) > most };
 }
 // Draws such a map, also as the minimap. px is the size of a pixel there.
-// before: as it was before the turn, which a wave is just sweeping away.
-function drawForms(ctx, wallColour, side, px = 0, before = false) {
+function drawForms(ctx, wallColour, side, px = 0) {
   const { paths, edges, around, aroundThin, outside, outsideThin, miniOutside } = FORMS;
   ctx.fillStyle = px ? miniOutside : outside;
   ctx.fillRect(0, 0, WW, HH);
@@ -1749,7 +1748,7 @@ function drawForms(ctx, wallColour, side, px = 0, before = false) {
   }
   const crossings = paths[2],
     away = 1 - side,
-    half = !before && duel() && slow() && turned < lockTime(), // the trial where the tiles turn to wall one after the other
+    half = !unlocked(), // the tiles are still turning to wall, one after the other
     wall = half ? wallPath(FORMS.tiles[away].filter((_, i) => closed(away, i))) : paths[away];
   ctx.fillStyle = "#000";
   ctx.fill(paths[side]);
@@ -1766,7 +1765,7 @@ function drawForms(ctx, wallColour, side, px = 0, before = false) {
       ctx.globalAlpha = 1;
     });
   const { width, path } = px ? FORMS.miniStripes : FORMS.stripes;
-  if (before || unlocked()) {
+  if (!half) {
     ctx.save();
     ctx.clip(crossings);
     ctx.strokeStyle = wallColour;
@@ -1782,7 +1781,7 @@ function drawForms(ctx, wallColour, side, px = 0, before = false) {
   ctx.strokeStyle = ED;
   ctx.lineWidth = px || 1.5;
   ctx.stroke(edges);
-  if (!before && !unlocked()) ctx.stroke(linesPath(FORMS.exits.flat().filter(([, kind, i]) => closed(kind, i)).map(([edge]) => edge)));
+  if (half) ctx.stroke(linesPath(FORMS.exits.flat().filter(([, kind, i]) => closed(kind, i)).map(([edge]) => edge)));
 }
 // A chevron at x, y that points in the direction of dx, dy, a unit vector.
 function chevron(ctx, x, y, dx, dy, size) {
@@ -1950,18 +1949,17 @@ function boom(s) {
       flash: EXP.flashSize,
     });
 }
-// Flying out of a crossing turns the world to the side you get to. The other side is wall until someone turns it back, and
-// its circles are faint. Whoever is there crashes and starts again on the black side. In a crossing, you're safe.
-// A trial for now, only against the bot: with ?zu=1, the side turns to wall one tile after the other.
-const ZU = new URLSearchParams(location.search).get("zu") == "1",
-  slow = () => ZU && mode == "bot";
+// Flying out of a crossing turns the world to the side you get to. The other side turns to wall one tile after the other, and
+// stays wall until someone turns it back. Whoever is still there crashes and starts again on the black side. In a crossing,
+// you're safe. Until the last tile has turned, nobody can turn the world again. Otherwise, flying back and forth could crash the
+// opponent again and again.
 let turned = Infinity, // how many frames ago
   turnedBy = { x: 0, y: 0, col: "" }; // where, and the colour of who did it
-// The turn spreads from there as a wave, this far in a frame, and the wall comes with it. So you see why you crash.
+// A wave spreads from there, this far in a frame, so that both see what happened.
 const WAVE = 45;
-const lockTime = () => (slow() ? Math.max(...FORMS.closing.flat()) : LOCK),
+const lockTime = () => Math.max(...FORMS.closing.flat()),
   unlocked = () => !duel() || turned >= lockTime(),
-  closed = (kind, i) => kind !== 2 && kind !== world && !(slow() && turned < FORMS.closing[kind][i]);
+  closed = (kind, i) => kind !== 2 && kind !== world && turned >= FORMS.closing[kind][i];
 // Circles count until the wall has reached them.
 function hideCircles() {
   for (const c of circ) c.off = duel() && inClosed(c);
@@ -1970,14 +1968,11 @@ function setWorld(side, by = P1) {
   world = side;
   turned = 0;
   turnedBy = { x: by.x, y: by.y, col: by.col };
-  for (const c of circ) {
-    c.pend = 0; // the Room drops a claim that came after the turn
-  }
+  for (const c of circ) c.pend = 0; // the Room drops a claim that came after the turn
 }
-const swept = (at, ahead = 0) => turned * WAVE + ahead >= Math.hypot(at.x - turnedBy.x, at.y - turnedBy.y);
 const inClosed = (at) => {
   const tile = tileAt(FORMS, at);
-  return !!tile && closed(tile.kind, tile.i) && swept(at);
+  return !!tile && closed(tile.kind, tile.i);
 };
 // Turns the world if the ship has just flown out of a crossing. Returns whether it's in the wall.
 function crossed(s) {
@@ -1990,12 +1985,13 @@ function crossed(s) {
   if (!tile) return false;
   s.crossing = tile.kind === 2;
   if (s.crossing) {
-    // Part of it can be over the line when the crossing shuts. That's fine until it has flown clear.
+    // Part of it can be over the line when the tile there turns to wall. That's fine until it has flown clear.
     const cos = Math.cos(s.a),
       sin = Math.sin(s.a),
-      over = HULL.some(([x, y]) => inClosed({ x: s.x + x * cos - y * sin, y: s.y + x * sin + y * cos }));
-    s.over = over && (unlocked() || !swept(s, -3 * WAVE) || s.over);
-    return over && !s.over;
+      under = HULL.map(([x, y]) => tileAt(FORMS, { x: s.x + x * cos - y * sin, y: s.y + x * sin + y * cos })),
+      already = s.over;
+    s.over = under.some((tile) => tile && tile.kind === 1 - world);
+    return !already && !unlocked() && under.some((tile) => tile && closed(tile.kind, tile.i));
   }
   if (before && unlocked() && tile.kind !== world) {
     if (mp) {
@@ -2005,7 +2001,7 @@ function crossed(s) {
   }
   if (!closed(tile.kind, tile.i)) s.asked = 0;
   else if (s.asked > 0 && --s.asked) return false;
-  return closed(tile.kind, tile.i) && swept(s);
+  return closed(tile.kind, tile.i);
 }
 // Nobody can start again inside the wall, so it's the nearest pad on the black side then.
 function findHome(s) {
@@ -2955,17 +2951,8 @@ function draw() {
     }
   if (TILE) drawTiles();
   if (FORMS) {
-    const wave = duel() && turned * WAVE < 2 * WD;
-    if (wave && !slow()) drawForms(g, RK, 1 - side, 0, true);
-    g.save();
-    if (wave) {
-      g.beginPath();
-      g.arc(turnedBy.x / 2, turnedBy.y / 2, (turned * WAVE) / 2, 0, 6.283);
-      if (!slow()) g.clip();
-    }
     drawForms(g, RK, side);
-    g.restore();
-    if (wave) {
+    if (duel() && turned * WAVE < 2 * WD) {
       g.strokeStyle = turnedBy.col;
       g.lineWidth = 4;
       g.beginPath();
@@ -3014,8 +3001,8 @@ function draw() {
     }
   }
   g.globalAlpha = 1;
-  if (FORMS && slow() && !P1.dead) {
-    // In the trial where the side turns to wall bit by bit, whoever is there sees the way out.
+  if (FORMS && duel() && !P1.dead) {
+    // Whoever is on the side that is turning to wall sees the way out.
     const at = tileAt(FORMS, P1),
       to = at && at.kind !== 2 && at.kind !== world && FORMS.way[at.kind][at.i];
     if (to) {
@@ -3039,7 +3026,7 @@ function draw() {
     k = MW / (2 * size),
     left = mx - 2 * vx0 * k, // where the grid begins
     top = my - 2 * vy0 * k;
-  const shown = !FORMS ? "" : [side, unlocked(), slow() && duel() && FORMS.closing[1 - side].filter((at) => at <= turned).length].join();
+  const shown = !FORMS ? "" : [side, unlocked(), duel() && FORMS.closing[1 - side].filter((at) => at <= turned).length].join();
   if (!mini || mini.shown !== shown) mini = Object.assign(buildMini(side), { shown });
   g.globalAlpha = 0.85;
   g.drawImage(mini, mx, my, MW, MW);

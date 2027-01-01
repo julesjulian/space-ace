@@ -105,11 +105,12 @@ export class Room extends DurableObject {
     this.all({ t, rid: this.st.rid });
   }
   // On Penrose, flying through a crossing turns the world to one side for both players, and only the circles there count.
-  // Then the crossings are shut for ten seconds (LOCK in forms.js), a little less here because of the way to the players.
+  // Nobody can turn it back until the other side is all wall, after almost 13 seconds (see setWorld in game.js). It's a little less here,
+  // because of the way to the players. A circle there counts until then, which the page knows.
   turn(ws, side) {
     const st = this.st;
     if (st.winner != null || (side !== 0 && side !== 1) || side === st.side) return;
-    if (Date.now() - (st.turned || 0) < 9000) { try { ws.send(j({ t: "side", rid: st.rid, side: st.side })); } catch {} return; }
+    if (Date.now() - (st.turned || 0) < 12000) { try { ws.send(j({ t: "side", rid: st.rid, side: st.side })); } catch {} return; }
     st.side = side;
     st.turned = Date.now();
     this.save();

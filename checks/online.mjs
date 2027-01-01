@@ -191,7 +191,7 @@ try {
   await changeMap(host, "Penrose");
   const worlds = async (expected) => {
     for (const { page } of players) await page.waitForFunction((side) => {
-      for (let i = 0; i < 10; i++) game.update(); // the wall takes a moment to get everywhere
+      for (let i = 0; i < 30; i++) game.update(); // the wall takes a while to get everywhere
       return game.circ.every((c) => c.off === (c.side !== side));
     }, expected, { polling: 50, timeout: 5000 });
   };
@@ -214,7 +214,7 @@ try {
   });
   assert.deepEqual(restarted, [1, 0, 1]);
   await host.page.evaluate(() => { for (let i = 0; i < 700; i++) game.update(); });
-  await host.page.waitForTimeout(9000); // the Room counts in real time
+  await host.page.waitForTimeout(13000); // the Room counts in real time
   await fly(guest, 0);
   await worlds(0);
   // The host collects one of Genesis's three circles, and both players see it.

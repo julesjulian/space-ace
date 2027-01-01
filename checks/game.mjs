@@ -7,13 +7,12 @@ try {
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  const serve = (route) => {
+  await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== "http://localhost") return route.abort();
     const path = fileURLToPath(new URL("../public" + url.pathname, import.meta.url));
     return route.fulfill({ path });
-  };
-  await page.route("**/*", serve);
+  });
   // Run the game clock manually so a six-minute race takes only a few seconds.
   await page.addInitScript(() => {
     window.requestAnimationFrame = () => {};
@@ -106,78 +105,65 @@ try {
     return 0;
   });
   assert.ok(left > 0, "the bot leaves circles behind when others are closer");
-  // When the world turns there, whoever is on the other side crashes and starts again on the black side. In a crossing, they're safe,
-  // but for ten seconds it leads only to the black side. In the trial (zu=1), the bot gets out of every tile in time.
-  for (const zu of ["0", "1"]) {
-    const trial = await browser.newPage();
-    await trial.route("**/*", serve);
-    await trial.addInitScript(() => (window.requestAnimationFrame = () => {}));
-    await trial.goto("http://localhost/index.html?zu=" + zu);
-    const result = await trial.evaluate(async (slow) => {
-      const game = await import("/game.js");
-      const penrose = NAMES.indexOf("Penrose");
-      const { tiles } = MAPS[penrose][4].forms;
-      const put = (ship, p) => Object.assign(ship, { x: p[0] + p[4], y: p[1] + p[5], vx: 0, vy: 0, land: 0, dead: 0 });
-      // The player turns the world to the purple side, while the bot is at the given tile.
-      const turn = (p) => {
-        game.changeMap(penrose);
-        for (let i = 0; i < 200; i++) game.update();
-        put(game.P1, tiles[2][0]);
-        game.update();
-        put(game.P2, p);
-        put(game.P1, tiles[1][0]);
-        game.update();
-      };
-      if (slow) {
-        const late = [];
-        for (const p of tiles[0]) {
-          turn(p);
-          for (let i = 0; i < 1000 && !game.P2.dead && !game.P2.crossing; i++) {
-            put(game.P1, tiles[1][0]);
-            game.update();
-          }
-          if (!game.P2.crossing) late.push(p);
-        }
-        // A circle counts until its tile has turned to wall.
-        turn(tiles[2][1]);
-        game.P2.dead = 1e9;
-        const c = game.circ.find((c) => c.side === 0);
-        Object.assign(game.P1, { x: c.x, y: c.y, vx: 0, vy: 0 });
-        game.update();
-        if (!c.t || game.P1.n !== 1) late.push("circle");
-        for (let i = 0; i < 1000; i++) {
-          put(game.P1, tiles[1][0]);
-          game.update();
-        }
-        if (game.circ.some((c) => c.off !== (c.side === 0))) late.push("faint");
-        return late;
-      }
-      // The wall comes as a wave, so it takes a moment.
-      const wait = (ship) => {
-        for (let i = 0; i < 90 && !ship.dead; i++) game.update();
-        return ship.dead > 0;
-      };
-      turn(tiles[0][0]);
-      const crashed = wait(game.P2);
-      while (game.P2.dead) game.update();
-      const restarted = game.P2.home.form;
-      turn(tiles[2][1]);
-      let safe = true;
-      for (let i = 0; i < 90; i++) {
-        put(game.P2, tiles[2][1]);
-        game.update();
-        safe &&= !game.P2.dead;
-      }
+  // When the world turns there, the other side becomes wall one tile after the other, slowly enough for the bot to get out from
+  // everywhere. Whoever stays crashes and starts again on the black side. In a crossing, they're safe, but it leads only to the black
+  // side until the last tile has turned. A circle counts until its tile has.
+  const turned = await page.evaluate(async () => {
+    const game = await import("/game.js");
+    const penrose = NAMES.indexOf("Penrose");
+    const { tiles } = MAPS[penrose][4].forms;
+    const put = (ship, p) => Object.assign(ship, { x: p[0] + p[4], y: p[1] + p[5], vx: 0, vy: 0, land: 0, dead: 0 });
+    // The player turns the world to the purple side, while the bot is at the given tile.
+    const turn = (p) => {
+      game.changeMap(penrose);
+      for (let i = 0; i < 200; i++) game.update();
       put(game.P1, tiles[2][0]);
       game.update();
-      put(game.P1, tiles[0][0]);
+      put(game.P2, p);
+      put(game.P1, tiles[1][0]);
       game.update();
-      const shut = wait(game.P1);
-      return [crashed, restarted, safe, shut];
-    }, zu === "1");
-    assert.deepEqual(result, zu === "1" ? [] : [true, 1, true, true], "turning the world, zu=" + zu);
-    await trial.close();
-  }
+    };
+    const wait = (frames, until, ship, p) => {
+      for (let i = 0; i < frames && !until(); i++) {
+        if (ship) put(ship, p);
+        game.update();
+      }
+      return !!until();
+    };
+    const late = tiles[0].filter((p) => {
+      turn(p);
+      wait(1000, () => game.P2.dead || game.P2.crossing, game.P1, tiles[1][0]);
+      return !game.P2.crossing;
+    });
+    // The bot's ship is held in the purple.
+    turn(tiles[0][0]);
+    let held = 0;
+    while (held < 1000) {
+      put(game.P2, tiles[0][0]);
+      game.update();
+      if (game.P2.dead) break;
+      held++;
+    }
+    while (game.P2.dead) game.update();
+    const again = game.P2.home.form;
+    turn(tiles[2][1]);
+    const safe = !wait(1000, () => game.P2.dead, game.P2, tiles[2][1]);
+    turn(tiles[2][1]);
+    game.P2.dead = 1e9;
+    const c = game.circ.find((c) => c.side === 0);
+    Object.assign(game.P1, { x: c.x, y: c.y, vx: 0, vy: 0 });
+    game.update();
+    const counted = !!c.t && game.P1.n === 1;
+    put(game.P1, tiles[2][0]);
+    game.update();
+    put(game.P1, tiles[0][0]);
+    game.update();
+    const back = game.P1.dead; // flying back doesn't turn it yet
+    const shut = wait(1000, () => game.P1.dead, game.P1, tiles[0][0]);
+    const faint = game.circ.filter((c) => c.off).every((c) => c.side === 0);
+    return { late, held: held > 120 && held < 1000, again, safe, counted, back, shut, faint };
+  });
+  assert.deepEqual(turned, { late: [], held: true, again: 1, safe: true, counted: true, back: 0, shut: true, faint: true });
   // The ship stays at the centre of the screen in every corner of every map, and beyond the North Pole there is only ocean.
   const camera = await page.evaluate(async () => {
     const game = await import("/game.js");
