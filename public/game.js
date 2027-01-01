@@ -1597,7 +1597,16 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
   P1.id = 1;
   P2.id = 2;
-  fission = FISSION && createFission({ physics, onLost: (s) => inView(s) && boom(s, 50), onSplit: (s) => inView(s) && splitFx(s) });
+  // They also fly at each other, so that they'll probably touch.
+  if (FISSION && duel()) for (const s of [P1, P2]) s.vx = Math.cos(s.a) * FISSION.rush;
+  fission =
+    FISSION &&
+    createFission({
+      physics,
+      onLost: (s) => inView(s) && boom(s, 50),
+      onSplit: (s) => inView(s) && splitFx(s),
+      seen: (s) => inView(s) || (mp && Math.hypot(s.x - P2.x, s.y - P2.y) < 1100), // we don't know how big the other screen is
+    });
   ({ circ, bot, moved } = createNavigation(FORMS || fx.thin ? botPhysics(q, fx) : physics, fx, p0, r));
   need = Math.floor(circ.length / 2) + 1;
   if (FORMS) {
@@ -1985,6 +1994,7 @@ function step(s, l, r, t) {
   const event = physics.step(s, l, r, t, state === "play");
   if (event === "crash") {
     boom(s);
+    if (FISSION && state == "play" && keeper()) fission.burst(s);
     if (s === P1) shake = 16;
     if (s === P1 && mode == "learn" && state == "play") noteCrash();
   }
@@ -3258,8 +3268,10 @@ function net(m) {
     P2.vy = f(m.vy);
     P2.a = f(m.a);
     P2.th = m.th ? 1 : 0;
-    if (m.d && !P2.dead) boom(P2);
-    else if (!m.d && P2.dead) parts = parts.filter((p) => p.owner !== P2);
+    if (m.d && !P2.dead) {
+      boom(P2);
+      if (FISSION && state == "play" && keeper()) fission.burst({ x: P2.tx, y: P2.ty });
+    } else if (!m.d && P2.dead) parts = parts.filter((p) => p.owner !== P2);
     P2.dead = m.d ? 1 : 0;
     if (FISSION && m.g && !keeper()) fission.show(m.g);
   }

@@ -10,8 +10,9 @@ import { WD } from "./physics.js";
 const SIZE = 30, // ships touch when their centres are this close
   YOUNG = 60, // in its first second, a new ship can touch others without splitting. It starts in the middle of one
   KICK = 0.8, // how fast the two parts fly off, to each side
+  BOUNCE = 2, // how fast the grey ships from a crash fly off
   DECAY = 1 / 600, // the chance that a ship splits by itself, per frame: after 10 seconds on average
-  MOST = 1024, // there are never more grey ships than this
+  MOST = 1024, // there are never more grey ships than this. Then only players still make new ones, each in place of another
   HUNTERS = 8, // about how many of them go for a circle at a time. With more, players would hardly get one
   THINK = 4, // they only look around and steer once in this many frames
   BATCH = 90, // how many go into a message
@@ -31,32 +32,57 @@ const DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_
   speed = (v) => Math.max(0, Math.min(63, v * 5 + 32)); // up to 6 either way, in steps of 0.2
 const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
+// Is there a wall at this distance from (x,y)?
+const ring = ({ solid }, x, y, r) => [...Array(12)].some((_, i) => solid(x + r * Math.cos(i * 0.5236), y + r * Math.sin(i * 0.5236)));
+
 // A random place for a circle: with room around it, and away from the other circles and the players.
-export function findSpot({ solid }, circ, players) {
-  const ring = (x, y, r) => [...Array(12)].some((_, i) => solid(x + r * Math.cos(i * 0.5236), y + r * Math.sin(i * 0.5236)));
+export function findSpot(physics, circ, players) {
   for (let apart = 400; ; ) {
     const p = { x: Math.round(Math.random() * WD), y: Math.round(Math.random() * WD) };
-    if (solid(p.x, p.y) || ring(p.x, p.y, 35) || ring(p.x, p.y, 70)) continue;
+    if (physics.solid(p.x, p.y) || ring(physics, p.x, p.y, 35) || ring(physics, p.x, p.y, 70)) continue;
     if (circ.every((c) => c.t || near(c, p) > apart) && players.every((s) => near(s, p) > apart)) return p;
     apart *= 0.98; // only for spots in the open, or a map with a lot of wall would put circles too close
   }
 }
 
-// onLost(ship) is called when a grey ship hits a wall, onSplit(ship) when any ship splits.
-export function createFission({ physics, onLost, onSplit }) {
+// onLost(ship) is called when a grey ship hits a wall, onSplit(ship) when any ship splits. seen(ship) says whether
+// it's on somebody's screen.
+export function createFission({ physics, onLost, onSplit, seen = () => false }) {
   const greys = [];
   let count = 2, // the players' ships are 1 and 2
     touching = new Set(), // pairs of ships, so that each pair splits only when it meets
     frame = 0,
     turn = 0, // where the next message goes on
     lost = []; // the ids of those that crashed since the last message
+  function add(x, y, vx, vy, a) {
+    if (greys.length >= MOST) {
+      // Another one has to go: any that nobody sees, or else the one that's farthest away.
+      const unseen = greys.filter((s) => !seen(s)),
+        gone = unseen.length ? unseen[Math.floor(Math.random() * unseen.length)] : greys.reduce((a, b) => (Math.hypot(a.x - x, a.y - y) > Math.hypot(b.x - x, b.y - y) ? a : b));
+      lost.push(gone.id);
+      greys.splice(greys.indexOf(gone), 1);
+    }
+    greys.push({ x, y, vx, vy, a, n: 0, col: COLOUR, grey: 1, id: ++count, born: frame, th: 0, land: 0, dead: 0, fix: 0 });
+  }
+  // A player has crashed at (x,y), and two grey ships bounce off the wall there. They start where there's just enough room.
+  function burst({ x, y }) {
+    for (let d = 4; d < 200; d += 4)
+      for (let i = 0; i < 16; i++) {
+        const a = i * 0.3927,
+          X = x + d * Math.cos(a),
+          Y = y + d * Math.sin(a);
+        if (physics.solid(X, Y) || ring(physics, X, Y, 16) || ring(physics, X, Y, 32)) continue;
+        for (const side of [-0.6, 0.6]) add(X, Y, Math.cos(a + side) * BOUNCE, Math.sin(a + side) * BOUNCE, a + side);
+        return;
+      }
+  }
   // One part flies off at right angles to n. A grey ship goes the other way just as fast, and a player's ship flies on.
   function split(s, n = Math.random() * 2 * Math.PI) {
-    if (greys.length >= MOST) return;
+    if (greys.length >= MOST && s.grey) return;
     const u = -Math.sin(n) * KICK,
       v = Math.cos(n) * KICK,
       k = s.grey ? 1 : 2; // as fast relative to the ship it comes from
-    greys.push({ x: s.x, y: s.y, vx: s.vx + u * k, vy: s.vy + v * k, a: s.a, n: 0, col: COLOUR, grey: 1, id: ++count, born: frame, th: 0, land: 0, dead: 0, fix: 0 });
+    add(s.x, s.y, s.vx + u * k, s.vy + v * k, s.a);
     if (s.grey) {
       s.vx -= u;
       s.vy -= v;
@@ -98,6 +124,7 @@ export function createFission({ physics, onLost, onSplit }) {
   return {
     greys,
     split,
+    burst,
     fly(circ) {
       frame++;
       for (const s of [...greys]) {

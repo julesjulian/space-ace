@@ -321,6 +321,11 @@ test("what splits off is grey, keeps the momentum, and all of it reaches the oth
   [grey.vx + greys[1].vx, grey.vy + greys[1].vy].forEach((v, k) => assert.ok(Math.abs(v - total[k]) < 1e-9));
   for (let i = 0; i < 1100; i++) fission.split(greys[i % greys.length]);
   assert.equal(greys.length, 1024, "there are only so many");
+  const last = greys.at(-1).id;
+  fission.split(ship);
+  fission.burst(ship);
+  assert.deepEqual([greys.length, greys.at(-1).id], [1024, last + 3], "a player always makes new ones, in place of others");
+  lost.length = 0;
   // A message has only some of them, so it takes a few to show them all.
   const other = make(),
     ids = ({ greys }) => greys.map((s) => s.id).sort((a, b) => a - b),
@@ -393,4 +398,28 @@ test("with hundreds of ships, skipping the walls that are far away changes nothi
     if (events[0] === "crash") crashes++;
   }
   assert.ok(crashes > 500 && crashes < 5500);
+});
+
+test("when a player crashes, two grey ships bounce off the wall", () => {
+  const mask = new Uint8Array(WW * HH);
+  mask.fill(1, 1000 * WW); // ground below y = 2000
+  const physics = createPhysics({ mask, pads: [], options: { fission: {} } }),
+    lost = [],
+    fission = createFission({ physics, onLost: (s) => lost.push(s), onSplit() {} });
+  fission.burst({ x: 1500, y: 2005 });
+  assert.equal(fission.greys.length, 2);
+  for (const s of fission.greys) assert.ok(s.y < 1970 && s.vy < 0 && Math.abs(s.x - 1500) < 40);
+  for (let i = 0; i < 20; i++) fission.fly([]);
+  assert.equal(lost.length, 0, "they get away from it");
+});
+
+test("at the limit, a ship that nobody sees makes room for a player's new one", () => {
+  const fission = createFission({ physics: world(), onLost() {}, onSplit() {}, seen: (s) => s.x < 2000 }),
+    { greys } = fission,
+    ship = { x: 1000, y: 1000, vx: 0, vy: 0, a: 0 };
+  for (let i = 0; i < 1024; i++) fission.split(ship);
+  for (const s of greys.slice(0, 10)) s.x = 3000;
+  for (let i = 0; i < 10; i++) fission.split(ship);
+  assert.equal(greys.length, 1024);
+  assert.ok(greys.every((s) => s.x < 2000));
 });

@@ -111,7 +111,7 @@ try {
     game.update();
     counts.push(greys());
     const c = circ[1], { x, y } = c;
-    Math.random = random;
+    Math.random = () => 0.1 + 0.9 * random(); // a random place for the circle, but still no ship splits by itself
     Object.assign(fission.greys[0], { x, y, vx: 0, vy: 0 });
     game.update();
     counts.push(greys());
@@ -119,12 +119,28 @@ try {
     for (const s of [...fission.greys]) Object.assign(s, { x: 10, y: 10 });
     game.update();
     game.draw();
-    return { counts, through, moved, left: greys() };
+    const left = greys();
+    Math.random = () => 0.5;
+    Object.assign(P1, { x: 1195, y: 1600 }); // a player crashes, and two grey ships come out of it
+    Object.assign(P2, { x: 2000, y: 2200, vx: 0, vy: 0 });
+    game.update();
+    const burst = [P1.dead > 0, greys()];
+    game.changeMap(NAMES.indexOf("Fission"));
+    for (let i = 0; i < 180; i++) game.update();
+    let met = false; // they start flying at each other
+    for (let i = 0; i < 60; i++) {
+      game.update();
+      if (Math.hypot(game.P1.x - game.P2.x, game.P1.y - game.P2.y) < 30) met = true;
+    }
+    Math.random = random;
+    return { counts, through, moved, left, burst, met };
   });
   assert.deepEqual(fission.counts, [2, 3, 4]);
   assert.ok(fission.through);
   assert.deepEqual(fission.moved, [true, false, 1, 0]);
   assert.equal(fission.left, 0, "a grey ship that crashes is gone");
+  assert.deepEqual(fission.burst, [true, 2]);
+  assert.ok(fission.met);
   // On Penrose, the bot turns the world for closer circles, instead of first collecting all that are on.
   const left = await page.evaluate(async () => {
     const game = await import("/game.js");
