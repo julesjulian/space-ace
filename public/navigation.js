@@ -1,5 +1,5 @@
 import { WD } from "./physics.js";
-import { AWAY, inCrossing, sideOf } from "./forms.js";
+import { inCrossing, sideOf } from "./forms.js";
 import { createRingPilot } from "./ring-pilot.js";
 
 // Use the same reachability grid for circle placement and the bot's paths.
@@ -185,18 +185,22 @@ export function createNavigation(physics, fx, p0, r) {
     goals.push(c);
     fields.push(bfs(c.cell));
   }
-  const PACE = 12; // frames the bot takes for one cell, on the safe side
+  const PACE = 9; // about how many frames the bot takes for one cell
   // For each goal, how much further it is from there to a circle, or -1 if there's no point in flying there. So the bot can weigh
   // a circle that's on against the detour that turns on a closer one.
   function choice(b) {
     if (!fx.forms) return (c) => (c.t ? -1 : 0);
     const behind = !inCrossing(fx.forms, b) && circ.some((c) => c.off && c.side === sideOf(fx.forms, b));
     // In the purple, only go for a circle if there's time to get from there to a crossing. Otherwise leave, and stick to that.
+    // If it can't get out in time anyway, it takes what it can before it crashes.
     const exits = goals.filter((c) => c.crossing),
       c0 = Math.floor(b.y / T) * GW + Math.floor(b.x / T),
       side = b.away ? sideOf(fx.forms, b) : -1,
-      time = (i) => fields[i][c0] + Math.min(...exits.map((c) => fields[i][c.cell]).filter((d) => d >= 0));
-    const inTime = (c) => c.side !== side || b.away + 120 + time(circ.indexOf(c)) * PACE < AWAY;
+      nearest = (steps) => Math.min(...steps.filter((d) => d >= 0)),
+      time = (i) => fields[i][c0] + nearest(exits.map((c) => fields[i][c.cell])),
+      left = b.limit - b.away,
+      lost = nearest(exits.map((c) => fields[goals.indexOf(c)][c0])) * PACE > left;
+    const inTime = (c) => c.side !== side || lost || time(circ.indexOf(c)) * PACE < left;
     if (!b.away) b.leaving = 0;
     else {
       const near = circ.filter((c) => !c.t && !c.off && c.side === side);

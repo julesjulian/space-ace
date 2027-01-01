@@ -4,7 +4,7 @@ import { createJoinAlerts } from "./join-alerts.js";
 import { createLobby } from "./lobby.js";
 import { createMapAsk } from "./map-ask.js";
 import { createNavigation } from "./navigation.js";
-import { AWAY, inCrossing, sideOf } from "./forms.js";
+import { AGAIN, AWAY, inCrossing, sideOf } from "./forms.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
 import { connectRoom, roomUrl, mapSlug, findMap, lobbyUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
 import { createTimes } from "./times.js";
@@ -1908,10 +1908,14 @@ function setWorld(side) {
     c.pend = 0; // the Room drops a claim that came after the turn
   }
 }
-function tooLongAway(s) {
+function tooLongAway(s, respawned) {
   const away = !s.dead && !s.crossing && duel() && state == "play" && sideOf(FORMS, s) !== world;
   s.away = away ? (s.away || 0) + 1 : 0;
-  return s.away > AWAY;
+  // After a crash, it keeps the longer time until it gets to a crossing. Otherwise, turning the world back and forth could
+  // crash it again and again.
+  if (respawned) s.limit = AGAIN;
+  else if (!s.limit || s.crossing) s.limit = AWAY;
+  return s.away > s.limit;
 }
 function crossed(s) {
   const before = s.crossing;
@@ -1926,7 +1930,7 @@ function step(s, l, r, t) {
   let event = physics.step(s, l, r, t, state === "play");
   if (FORMS) {
     crossed(s);
-    if (tooLongAway(s)) event = physics.crash(s);
+    if (tooLongAway(s, event === "respawn")) event = physics.crash(s);
   }
   if (event === "crash") {
     boom(s);
@@ -2916,7 +2920,7 @@ function draw() {
     };
     g.strokeStyle = "#ffdc3c";
     ring(0.25, 2, 1);
-    ring(1, 3, 1 - P1.away / AWAY);
+    ring(1, 3, 1 - P1.away / P1.limit);
     g.globalAlpha = 1;
   }
   if (duel()) shipDraw(P2);

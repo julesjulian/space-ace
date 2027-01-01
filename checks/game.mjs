@@ -106,7 +106,7 @@ try {
     return 0;
   });
   assert.ok(left > 0, "the bot leaves circles behind when others are closer");
-  // Whoever stays in the purple there crashes after 15 seconds, and gets as long again after that. In the black, nothing happens.
+  // Whoever stays in the purple there crashes after 5 seconds, and has 15 seconds after that. In the black, nothing happens.
   const away = await page.evaluate(async () => {
     const game = await import("/game.js");
     const { tiles } = MAPS[NAMES.indexOf("Penrose")][4].forms;
@@ -131,34 +131,39 @@ try {
     while (game.P1.dead) game.update();
     return [black, first, wait()];
   });
-  assert.deepEqual(away.map((frames) => Math.round(frames / 60)), [33, 15, 15], "15 seconds in the purple, and no limit in the black");
-  // The bot gets out of the purple in time, also in the trial where the circles there count.
+  assert.deepEqual(away.map((frames) => Math.round(frames / 60)), [33, 5, 15], "5 seconds in the purple, 15 after a crash, and no limit in the black");
+  // The bot can't always get out of the purple in time, but never crashes again and again. Also in the trial where the circles there
+  // count, and if the world keeps turning.
   for (const lila of ["0", "1"]) {
     const trial = await browser.newPage();
     await trial.route("**/*", serve);
     await trial.addInitScript(() => (window.requestAnimationFrame = () => {}));
     await trial.goto("http://localhost/index.html?lila=" + lila);
-    const late = await trial.evaluate(async () => {
+    const stuck = await trial.evaluate(async () => {
       const game = await import("/game.js");
       const { tiles } = MAPS[NAMES.indexOf("Penrose")][4].forms;
-      const late = [];
-      for (let turn = 200; turn < 2400; turn += 200) {
+      const stuck = [];
+      for (let turn = 300; turn < 2400; turn += 300) {
+        let crashes = 0;
+        let side = 1;
         game.changeMap(NAMES.indexOf("Penrose"));
         for (let frame = 0; frame < 9000 && game.state === "play"; frame++) {
-          if (frame === turn)
-            for (const p of [tiles[2][0], tiles[1][0]]) {
+          if (frame && frame % turn === 0) {
+            for (const p of [tiles[2][0], tiles[side][0]]) {
               Object.assign(game.P1, { x: p[0] + p[4], y: p[1] + p[5], vx: 0, vy: 0, land: 0, dead: 0 });
               game.update();
             }
-          const { away } = game.P2;
+            side = 1 - side;
+          }
+          const { dead } = game.P2;
           game.update();
-          if (away >= 15 * 60 && game.P2.dead) late.push(turn);
+          if (game.P2.dead && !dead) crashes++;
         }
-        if (game.P2.n < 8) late.push("no win after " + turn);
+        if (game.P2.n < 8 || crashes > 4) stuck.push([turn, game.P2.n, crashes]);
       }
-      return late;
+      return stuck;
     });
-    assert.deepEqual(late, [], "the bot leaves the purple in time, lila=" + lila);
+    assert.deepEqual(stuck, [], "the bot wins although the world turns, lila=" + lila);
     await trial.close();
   }
   // The ship stays at the centre of the screen in every corner of every map, and beyond the North Pole there is only ocean.
