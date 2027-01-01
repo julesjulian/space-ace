@@ -255,16 +255,23 @@ export function createNavigation(physics, fx, p0, r, turning) {
   // a circle that's on against the detour that turns on a closer one.
   function choice(b) {
     if (!fx.forms) return (c) => (c.t ? -1 : 0);
-    const { world, wait } = turning(),
+    const { world, wait, left } = turning(),
       tile = tileAt(fx.forms, b),
       kind = tile?.kind ?? kindAt(b.x, b.y),
       // Right at a wall, a cell counts as blocked, so look around it.
       cells = kind === 2 && tile ? [gates[tile.i]] : [0, -1, 1, -GW, GW, -GW - 1, -GW + 1, GW - 1, GW + 1].map((o) => cellOf(b) + o),
       away = (i) => Math.max(...cells.map((n) => fields[i][n]));
-    // On the side that is turning to wall: out, to the closest crossing.
-    if (kind === 1 - world) return (c) => (c.gate && c.by === kind ? 0 : -1);
+    // On the side that is turning to wall, a circle has to be worth it: it should get there well before the wall, and out again
+    // before the last tile turns.
+    const out = (i) => Math.min(...gates.map((cell) => fields[i][cell]).filter((d) => d >= 0));
+    const inTime = (c, i) => !c.t && away(i) >= 0 && away(i) * PACE + 150 < left(c) && (away(i) + out(i)) * PACE + 150 < wait;
+    // Otherwise out, to the closest crossing.
+    if (kind === 1 - world) {
+      const last = circ.some((c, i) => c.by === kind && inTime(c, i));
+      return (c, i) => (c.by === kind && (last ? !c.gate && inTime(c, i) : c.gate) ? 0 : -1);
+    }
     const inGate = kind === 2;
-    const near = (c, i) => !c.t && (!c.off || (inGate && !wait)) && away(i) >= 0;
+    const near = (c, i) => !c.t && away(i) >= 0 && (c.by === world || (inGate && (!wait || inTime(c, i))));
     const ahead = circ.some(near);
     if (!inGate) b.pick = -1;
     // In a crossing, circles on both sides can be equally close. Changing its mind there would lead it into the corner between.

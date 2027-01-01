@@ -138,6 +138,18 @@ try {
           }
           if (!game.P2.crossing) late.push(p);
         }
+        // A circle counts until its tile has turned to wall.
+        turn(tiles[2][1]);
+        game.P2.dead = 1e9;
+        const c = game.circ.find((c) => c.side === 0);
+        Object.assign(game.P1, { x: c.x, y: c.y, vx: 0, vy: 0 });
+        game.update();
+        if (!c.t || game.P1.n !== 1) late.push("circle");
+        for (let i = 0; i < 1000; i++) {
+          put(game.P1, tiles[1][0]);
+          game.update();
+        }
+        if (game.circ.some((c) => c.off !== (c.side === 0))) late.push("faint");
         return late;
       }
       // The wall comes as a wave, so it takes a moment.

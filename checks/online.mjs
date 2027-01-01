@@ -190,7 +190,10 @@ try {
   // On Penrose, flying out of a crossing turns the world for both players, and the other side becomes wall.
   await changeMap(host, "Penrose");
   const worlds = async (expected) => {
-    for (const { page } of players) await page.waitForFunction((side) => game.circ.every((c) => c.off === (c.side !== side)), expected, { polling: 50, timeout: 5000 });
+    for (const { page } of players) await page.waitForFunction((side) => {
+      for (let i = 0; i < 10; i++) game.update(); // the wall takes a moment to get everywhere
+      return game.circ.every((c) => c.off === (c.side !== side));
+    }, expected, { polling: 50, timeout: 5000 });
   };
   await worlds(0);
   const fly = ({ page }, side) => page.evaluate((side) => {

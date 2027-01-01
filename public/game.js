@@ -1585,13 +1585,15 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
     sw = mp && mp.slot == 1;
   P1 = physics.spawn(sw ? p1 : p0, "#7dff9a");
   P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
-  ({ circ, bot } = createNavigation(FORMS || fx.thin ? botPhysics(q, fx) : physics, fx, p0, r, () => ({ world, wait: unlocked() ? 0 : lockTime() - turned })));
+  ({ circ, bot } = createNavigation(FORMS || fx.thin ? botPhysics(q, fx) : physics, fx, p0, r, () => ({ world, wait: unlocked() ? 0 : lockTime() - turned,
+    left: (c) => (c.off ? 0 : slow() ? FORMS.closing[c.side][tileAt(FORMS, c).i] - turned : 0) })));
   need = Math.floor(circ.length / 2) + 1;
   if (FORMS) {
     for (const c of circ) c.side = sideOf(FORMS, { ...c, a: 0 });
     for (const p of pads) p.form = sideOf(FORMS, { x: p.x, y: p.py - 20, a: 0 });
     setWorld(sideOf(FORMS, P1));
     turned = Infinity;
+    hideCircles();
   }
   if (mode == "learn") {
     stage = 0;
@@ -1960,12 +1962,15 @@ const WAVE = 45;
 const lockTime = () => (slow() ? Math.max(...FORMS.closing.flat()) : LOCK),
   unlocked = () => !duel() || turned >= lockTime(),
   closed = (kind, i) => kind !== 2 && kind !== world && !(slow() && turned < FORMS.closing[kind][i]);
+// Circles count until the wall has reached them.
+function hideCircles() {
+  for (const c of circ) c.off = duel() && inClosed(c);
+}
 function setWorld(side, by = P1) {
   world = side;
   turned = 0;
   turnedBy = { x: by.x, y: by.y, col: by.col };
   for (const c of circ) {
-    c.off = duel() && c.side !== side;
     c.pend = 0; // the Room drops a claim that came after the turn
   }
 }
@@ -2115,7 +2120,10 @@ function update() {
     tr = turn ? K.r | sr : 0,
     tt = live ? K.t | st : 0; // after the race: still turning, no thrust
   const flying = !P1.land && !P1.dead; // respawning on a pad isn't a landing
-  if (live) turned++;
+  if (live) {
+    turned++;
+    if (FORMS) hideCircles();
+  }
   step(P1, tl, tr, tt);
   if (mode == "online") {
     interpolateShip(P2, WRAP, TORUS);
