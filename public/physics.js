@@ -123,8 +123,20 @@ export function createPhysics({ mask, pads, options, onThrust }) {
       py = y >> 1;
     return x < 0 || y < 0 || px >= WW || py >= HH || mask[py * WW + px];
   }
+  // With hundreds of ships (fx.fission), looking along every outline takes too long. This marks the squares of 64 pixels where
+  // no part of a ship with its centre there can touch a wall.
+  const open = options.fission && new Uint8Array(64 * 64);
+  if (open)
+    for (let i = 0; i < 63 * 63; i++) {
+      const X = (i % 63) * 64,
+        Y = Math.floor(i / 63) * 64;
+      let free = 1;
+      for (let y = Y - 32; free && y <= Y + 96; y += 4) for (let x = X - 32; free && x <= X + 96; x += 4) if (solid(x, y)) free = 0;
+      open[(Y >> 6) * 64 + (X >> 6)] = free;
+    }
   // Does the ship at (x,y), pointing at angle a, touch rock anywhere along its outline?
   const hit = (x, y, a) => {
+    if (open && open[(y >> 6) * 64 + (x >> 6)]) return false;
     const c = Math.cos(a),
       s = Math.sin(a);
     return OUT.some((p) => solid(x + p[0] * c - p[1] * s, y + p[0] * s + p[1] * c));

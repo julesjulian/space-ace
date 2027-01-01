@@ -111,11 +111,11 @@ The colours depend on where the player is, in flight and on the minimap: the kin
 
 With `fission`, ships split when they touch each other, when they collect a circle, and now and then by themselves. A player keeps one ship and respawns as usual: what splits off is a grey ship, which belongs to nobody, flies about more or less at random and splits in the same way. A circle that a grey ship collects counts for nobody and turns up somewhere else. Grey ships that crash are gone. Touching knocks nobody off course: ships fly through each other, as on every map.
 
-`fission` is `{ gap, rods }`. With `air`, the players start `gap` apart, with the start point in the middle, facing each other. `rods` are control rods, as `[x, y, width, height]`: draw them as solid too. They look different from the walls, and a ship that touches one fades away instead of exploding.
+`fission` is `{ gap, rods }`. With `air`, the players start `gap` apart, with the start point in the middle, facing each other. `rods` are control rods, as `[x, y, width, height]`: draw them as solid too. They have their own colour, but they're walls like any other.
 
 - `fission.js` has the numbers: how often ships split, how many grey ones there can be, and how they fly. Without a goal they hardly ever hit a circle, so some of them head for one nearby, always about as many.
-- There can be 256 of them, so the work and the messages are kept small: each one steers only every few frames, those off the screen aren't drawn and make no sparks, and each message has only some of them.
-- They aren't on the minimap, where they'd hide the circles.
+- There can be 1024 of them, so the work and the messages are kept small. Each one steers only every few frames, looks along its outline only near a wall (`open` in `physics.js`), and isn't drawn off the screen. Each message has only some of them, packed into a few characters.
+- On the minimap, each one blinks every two seconds on average, under the circles. If they all showed at once, they'd hide the circles.
 - Chance plays a part, in high scores too.
 
 ### A map that's different every round

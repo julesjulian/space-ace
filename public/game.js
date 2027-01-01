@@ -1,7 +1,7 @@
 import { createBack } from "./back.js";
 import { createCountryPicker } from "./country.js";
 import { createJoinAlerts } from "./join-alerts.js";
-import { atRod, createFission, findSpot } from "./fission.js";
+import { GLOW, createFission, findSpot } from "./fission.js";
 import { createLobby } from "./lobby.js";
 import { createMapAsk } from "./map-ask.js";
 import { createNavigation } from "./navigation.js";
@@ -1867,11 +1867,6 @@ function thrustFx(s, l, r) {
 // The debris does not fade; it stays until the ship respawns.
 // fade: how long the debris lasts, if the ship doesn't respawn.
 function boom(s, fade = 0) {
-  if (FISSION && atRod(FISSION.rods, s, 45)) {
-    // A control rod absorbs it, so there's no debris. It just fades away.
-    parts.push({ x: s.x, y: s.y, vx: 0, vy: 0, l: 40, L: 40, c: s.col, hull: s.a });
-    return;
-  }
   const c = Math.cos(s.a),
     n = Math.sin(s.a);
   const edges = HULL.map((p, i) => {
@@ -1881,7 +1876,7 @@ function boom(s, fade = 0) {
     return { p, dx, dy, len: Math.hypot(dx, dy) };
   });
   const perim = edges.reduce((sum, e) => sum + e.len, 0),
-    count = Math.max(0, Math.round(fade ? EXP.count / 5 : EXP.count)),
+    count = Math.max(0, Math.round(fade ? (EXP.count / 5) * Math.min(1, 200 / fission.greys.length) : EXP.count)),
     minV = EXP.minSpeed,
     maxV = Math.max(minV, EXP.maxSpeed);
   for (let i = 0; i < count; i++) {
@@ -1951,6 +1946,7 @@ function crossed(s) {
 const keeper = () => !mp || mp.slot === 0,
   racers = () => (duel() ? [P1, P2] : [P1]);
 function splitFx(s) {
+  if (s.grey && Math.random() * fission.greys.length > 40) return; // with a big swarm it would be a strobe light
   parts.push({ x: s.x, y: s.y, vx: 0, vy: 0, l: 12, L: 12, c: "#fff", flash: EXP.flashSize * 0.6 });
 }
 function react(live) {
@@ -1962,6 +1958,7 @@ function react(live) {
       interpolateShip(s, WRAP, TORUS);
       if (s.th) thrustFx(s);
     }
+  fission.blink();
   if (!live || !keep) return;
   for (const pair of fission.meetings([...racers().filter((s) => !s.dead), ...greys])) for (const s of pair) fission.split(s);
   for (const s of [...racers().filter((s) => !s.dead), ...greys]) if (fission.decays()) fission.split(s);
@@ -2931,6 +2928,7 @@ function draw() {
     drawPads(g, 1.25);
   }
   g.restore();
+  if (FISSION) fission.greys.filter(inView).forEach(shipDraw); // under the circles, which mustn't get lost
   g.strokeStyle = "#fff";
   g.lineWidth = 1.5;
   for (const c of circ)
@@ -2948,8 +2946,6 @@ function draw() {
       g.beginPath();
       g.arc(sx(p.x), sy(p.y), p.ring + (1 - a) * 26, 0, 6.283);
       g.stroke();
-    } else if (p.hull != null) {
-      shipDraw({ x: p.x, y: p.y, a: p.hull, col: p.c });
     } else if (p.flash) {
       g.fillStyle = p.c;
       g.globalAlpha = a * 0.7;
@@ -2970,7 +2966,6 @@ function draw() {
     }
   }
   g.globalAlpha = 1;
-  if (FISSION) fission.greys.filter(inView).forEach(shipDraw);
   if (duel()) shipDraw(P2);
   shipDraw(P1);
   const mx = W - MW - 8,
@@ -3000,6 +2995,15 @@ function draw() {
       }
   } else g.strokeRect(left + camx * k, top + camy * k, W * k, H * k);
   g.restore();
+  if (FISSION) {
+    g.fillStyle = "#a4a8b4";
+    for (const s of fission.greys)
+      if (s.glow > 0) {
+        g.globalAlpha = s.glow / GLOW;
+        g.fillRect(left + s.x * k - 1, top + s.y * k - 1, 2, 2);
+      }
+    g.globalAlpha = 1;
+  }
   g.fillStyle = "#fff";
   for (const c of circ)
     if (!c.t && !c.off) {

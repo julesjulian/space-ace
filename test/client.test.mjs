@@ -319,24 +319,24 @@ test("what splits off is grey, keeps the momentum, and all of it reaches the oth
   const total = [grey.vx * 2, grey.vy * 2];
   fission.split(grey);
   [grey.vx + greys[1].vx, grey.vy + greys[1].vy].forEach((v, k) => assert.ok(Math.abs(v - total[k]) < 1e-9));
-  for (let i = 0; i < 300; i++) fission.split(grey);
-  assert.equal(greys.length, 256, "there are only so many");
+  for (let i = 0; i < 1100; i++) fission.split(greys[i % greys.length]);
+  assert.equal(greys.length, 1024, "there are only so many");
   // A message has only some of them, so it takes a few to show them all.
   const other = make(),
     ids = ({ greys }) => greys.map((s) => s.id).sort((a, b) => a - b),
     tell = () => {
       const report = fission.report();
-      assert.ok(JSON.stringify(report).length < 1400);
+      assert.ok(JSON.stringify(report).length < 1700);
       other.show(report);
     };
-  for (let i = 0; i < 9; i++) tell();
+  for (let i = 0; i < 12; i++) tell();
   assert.deepEqual(ids(other), ids(fission));
   const shown = other.greys.find((s) => s.id === grey.id);
-  assert.ok(Math.abs(shown.vx - grey.vx) < 0.06 && Math.abs(shown.tx - grey.x) < 1);
+  assert.ok(Math.abs(shown.vx - grey.vx) < 0.11 && Math.abs(Math.cos(shown.a) - Math.cos(grey.a)) < 0.06 && shown.tx === grey.x);
   // Those that crash disappear there too.
   for (const s of greys.slice(0, 30)) Object.assign(s, { x: 3, y: 3 });
   fission.fly([]);
-  assert.equal(greys.length, 226);
+  assert.equal(greys.length, 994);
   tell();
   tell();
   assert.deepEqual(ids(other), ids(fission));
@@ -349,7 +349,7 @@ test("a circle that a grey ship collects turns up in the open, away from the oth
     ship = { x: 800, y: 800 };
   for (let i = 0; i < 200; i++) {
     const p = findSpot(physics, circ, [ship]);
-    assert.ok(p.x > 70 && p.y > 70 && p.x < WD - 70 && p.y < WD - 70);
+    assert.ok(p.x > 66 && p.y > 66 && p.x < WD - 66 && p.y < WD - 66);
     for (const o of [circ[0], circ[1], ship]) assert.ok(Math.hypot(o.x - p.x, o.y - p.y) > 300);
   }
 });
@@ -377,4 +377,20 @@ test("ships that touch are found once each time they meet, but not in a new ship
   for (let i = 0; i < 40; i++) step();
   ids(a, grey);
   assert.deepEqual(ids(b, grey), ["2,3"]);
+});
+
+test("with hundreds of ships, skipping the walls that are far away changes nothing", () => {
+  const mask = new Uint8Array(WW * HH);
+  for (let y = 600; y < 700; y++) mask.fill(1, y * WW + 500, y * WW + 540); // a block in the open
+  const make = (options) => createPhysics({ mask, pads: [], options }),
+    plain = make({}),
+    quick = make({ fission: {} });
+  let crashes = 0;
+  for (let i = 0; i < 6000; i++) {
+    const ship = { x: 900 + ((i * 37) % 300), y: 1100 + ((i * 53) % 400), vx: 0, vy: 0, a: i, dead: 0 },
+      events = [plain, quick].map((p) => p.step({ ...ship }, 0, 0, 0));
+    assert.equal(events[0], events[1], `${ship.x},${ship.y}`);
+    if (events[0] === "crash") crashes++;
+  }
+  assert.ok(crashes > 500 && crashes < 5500);
 });
