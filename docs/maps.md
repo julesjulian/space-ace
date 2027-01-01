@@ -109,12 +109,12 @@ The colours depend on where the player is, in flight and on the minimap: the kin
 
 ### Grey ships
 
-With `fission`, ships split when they collide, when they collect a circle, and now and then by themselves. A player keeps one ship and respawns as usual: what splits off is a grey ship, which belongs to nobody, flies about more or less at random and splits in the same way. A circle that a grey ship collects counts for nobody and turns up somewhere else. Grey ships that crash are gone.
+With `fission`, ships split when they collect a circle, and now and then by themselves. A player keeps one ship and respawns as usual: what splits off is a grey ship, which belongs to nobody, flies about more or less at random and splits in the same way. A circle that a grey ship collects counts for nobody and turns up somewhere else. Grey ships that crash are gone. Ships fly through each other, as on every map.
 
 `fission` is `{ gap, rods }`. With `air`, the players start `gap` apart, with the start point in the middle, facing each other. `rods` are control rods, as `[x, y, width, height]`: draw them as solid too. They look different from the walls, and a ship that touches one fades away instead of exploding.
 
-- `fission.js` has the numbers: how often ships split, how many grey ones there can be, and how they fly. Without a goal they hardly ever hit a circle, so they often head for one nearby.
-- Ships that collide also bounce off each other.
+- `fission.js` has the numbers: how often ships split, how many grey ones there can be, and how they fly. Without a goal they hardly ever hit a circle, so some of them head for one nearby, always about as many.
+- There can be 144 of them, so `fission.js` also keeps the work and the messages small: fewer sparks, and only some of the ships in each message.
 - Chance plays a part, in high scores too.
 
 ### A map that's different every round

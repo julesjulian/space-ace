@@ -6,7 +6,7 @@ import { mapLine } from "../public/map-ask.js";
 import { createTimes } from "../public/times.js";
 import { createRecord } from "../public/record.js";
 import assert from "node:assert/strict";
-import { bounce, createFission, findSpot } from "../public/fission.js";
+import { createFission, findSpot } from "../public/fission.js";
 import { createPhysics, WW, HH, WD } from "../public/physics.js";
 import { connectRoom, findMap, interpolateShip, mapSlug, roomUrl, resolvePostRoundControls, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "../public/multiplayer.js";
 
@@ -307,30 +307,40 @@ test("Back stays in the game while there is something to go back from, and leave
   assert.equal(backs, 3);
 });
 
-test("ships that collide keep their momentum, and what splits off is grey and doesn't collide at once", () => {
-  const a = { id: "P1", x: 1000, y: 1000, vx: 2, vy: -1, a: 1, dead: 0 },
-    b = { id: "P2", x: 1020, y: 1010, vx: -1, vy: 0.5, a: 2, dead: 0 },
-    { va, vb, n } = bounce(a, b);
-  for (const k of [0, 1]) assert.ok(Math.abs(va[k] + vb[k] - [1, -0.5][k]) < 1e-9);
+test("what splits off is grey, keeps the momentum, and all of it reaches the other phone", () => {
   const lost = [],
-    fission = createFission({ physics: world(), onLost: (s) => lost.push(s), onSplit() {} });
-  assert.equal(fission.collisions([a, b]).length, 1);
-  assert.equal(fission.collisions([a, b]).length, 0, "only once");
-  fission.split(a, [a, b], n);
-  const [grey] = fission.greys;
-  assert.deepEqual([a.vx, a.vy, grey.grey], [2, -1, 1], "a player's ship flies on");
+    make = () => createFission({ physics: world(), onLost: (s) => lost.push(s), onSplit() {} }),
+    fission = make(),
+    { greys } = fission,
+    ship = { x: 1000, y: 1000, vx: 2, vy: -1, a: 1 };
+  fission.split(ship);
+  const [grey] = greys;
+  assert.deepEqual([ship.vx, ship.vy, grey.grey], [2, -1, 1], "a player's ship flies on");
   const total = [grey.vx * 2, grey.vy * 2];
-  fission.split(grey, [a, b], n);
-  [grey.vx + fission.greys[1].vx, grey.vy + fission.greys[1].vy].forEach((v, k) => assert.ok(Math.abs(v - total[k]) < 1e-9));
-  assert.equal(fission.collisions([a, b, ...fission.greys]).length, 0);
-  for (let i = 0; i < 50; i++) fission.split(grey, [a, b]);
-  assert.equal(fission.greys.length, 12, "there are only so many");
-  // The other phone shows the same ones, and sees when one is gone.
-  const other = createFission({ physics: world(), onLost: (s) => lost.push(s), onSplit() {} });
-  other.show(fission.list(), []);
-  assert.deepEqual(other.greys.map((s) => s.id), fission.greys.map((s) => s.id));
-  other.show(fission.list().slice(1), []);
-  assert.deepEqual([lost.length, other.greys.length], [1, 11]);
+  fission.split(grey);
+  [grey.vx + greys[1].vx, grey.vy + greys[1].vy].forEach((v, k) => assert.ok(Math.abs(v - total[k]) < 1e-9));
+  for (let i = 0; i < 200; i++) fission.split(grey);
+  assert.equal(greys.length, 144, "there are only so many");
+  // A message has only some of them, so it takes a few to show them all.
+  const other = make(),
+    ids = ({ greys }) => greys.map((s) => s.id).sort((a, b) => a - b),
+    tell = () => {
+      const report = fission.report();
+      assert.ok(JSON.stringify(report).length < 1000);
+      other.show(report);
+    };
+  for (let i = 0; i < 8; i++) tell();
+  assert.deepEqual(ids(other), ids(fission));
+  const shown = other.greys.find((s) => s.id === grey.id);
+  assert.ok(Math.abs(shown.vx - grey.vx) < 0.06 && Math.abs(shown.tx - grey.x) < 1);
+  // Those that crash disappear there too.
+  for (const s of greys.slice(0, 30)) Object.assign(s, { x: 3, y: 3 });
+  fission.fly([]);
+  assert.equal(greys.length, 114);
+  tell();
+  tell();
+  assert.deepEqual(ids(other), ids(fission));
+  assert.equal(lost.length, 60);
 });
 
 test("a circle that a grey ship collects turns up in the open, away from the others", () => {

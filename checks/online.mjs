@@ -344,19 +344,17 @@ try {
   const put = ({ page }, x, y) => page.evaluate(([x, y]) => Object.assign(game.P1, { x, y, vx: 0, vy: 0 }), [x, y]);
   const greys = ({ page }) => page.evaluate(() => game.fission.greys.map((s) => s.id).join());
   const same = async (ids) => assert.deepEqual([await greys(eve), await greys(fay)], [ids, ids]);
+  // They fly through each other.
   await put(eve, 2000, 2200);
   await put(fay, 2020, 2200);
   await both();
+  await same("");
+  // Each one's circle makes a grey ship.
+  for (const [{ page }, i] of [[eve, 1], [fay, 2]]) {
+    await page.evaluate((i) => { const { x, y } = game.circ[i]; Object.assign(game.P1, { x, y, vx: 0, vy: 0 }); game.update(); }, i);
+    await both();
+  }
   await same("1,2");
-  await put(eve, 2400, 2000);
-  await put(fay, 2400, 2200);
-  for (let i = 0; i < 5; i++) await both(); // until they can collide again
-  // Fay hits a grey ship, and both of them split.
-  await fay.page.evaluate(() => { const [s] = game.fission.greys; Object.assign(game.P1, { x: s.x + 5, y: s.y, vx: 0, vy: 0 }); game.update(); });
-  await both();
-  const after = await greys(eve); // the one it hits may hit the other one in turn
-  assert.ok(after.startsWith("1,2,3,4"), after);
-  await same(after);
   await shot(fay.page, "fission");
   // A grey ship collects a circle, which moves on both pages.
   const circle = ({ page }) => page.evaluate(() => [game.circ[0].x, game.circ[0].y, game.P1.n + game.P2.n].join());

@@ -1,7 +1,7 @@
 import { createBack } from "./back.js";
 import { createCountryPicker } from "./country.js";
 import { createJoinAlerts } from "./join-alerts.js";
-import { atRod, bounce, createFission, findSpot } from "./fission.js";
+import { atRod, createFission, findSpot } from "./fission.js";
 import { createLobby } from "./lobby.js";
 import { createMapAsk } from "./map-ask.js";
 import { createNavigation } from "./navigation.js";
@@ -1596,10 +1596,6 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   P1 = physics.spawn(sw ? p1 : p0, "#7dff9a");
   P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
   fission = FISSION && createFission({ physics, onLost: (s) => boom(s, 50), onSplit: splitFx });
-  if (FISSION) {
-    P1.id = "P1";
-    P2.id = "P2";
-  }
   ({ circ, bot, moved } = createNavigation(FORMS || fx.thin ? botPhysics(q, fx) : physics, fx, p0, r));
   need = Math.floor(circ.length / 2) + 1;
   if (FORMS) {
@@ -1852,6 +1848,7 @@ function thrustFx(s, l, r) {
     H = HULL[1],
     sides = l && !r ? [1] : r && !l ? [-1] : [1, -1],
     k = sides.length > 1 ? 2 : 3;
+  if (s.grey && Math.random() * fission.greys.length > 12) return; // a hundred of these would slow a phone down
   for (const sd of sides) {
     const ox = H[0] * c - sd * H[1] * n,
       oy = H[0] * n + sd * H[1] * c;
@@ -1882,7 +1879,7 @@ function boom(s, fade = 0) {
     return { p, dx, dy, len: Math.hypot(dx, dy) };
   });
   const perim = edges.reduce((sum, e) => sum + e.len, 0),
-    count = Math.max(0, Math.round(EXP.count)),
+    count = Math.max(0, Math.round(fade ? EXP.count / 5 : EXP.count)),
     minV = EXP.minSpeed,
     maxV = Math.max(minV, EXP.maxSpeed);
   for (let i = 0; i < count; i++) {
@@ -1948,7 +1945,7 @@ function crossed(s) {
   if (mp) send({ t: "side", side });
   else if (side !== world) setWorld(side);
 }
-// fx.fission: collisions, and everything the grey ships do. Online, slot 0's phone is the keeper, which flies them.
+// fx.fission: everything the grey ships do. Online, slot 0's phone is the keeper, which flies them.
 const keeper = () => !mp || mp.slot === 0,
   racers = () => (duel() ? [P1, P2] : [P1]);
 function splitFx(s) {
@@ -1963,48 +1960,20 @@ function react(live) {
       interpolateShip(s, WRAP, TORUS);
       if (s.th) thrustFx(s);
     }
-  const hits = fission.collisions([...racers().filter((s) => !s.dead), ...greys]);
-  if (!live) return;
-  for (const [a, b] of hits) collide(a, b);
-  if (!keep) return;
-  for (const s of [...racers().filter((s) => !s.dead), ...greys]) if (fission.decays()) fission.split(s, racers());
+  if (!live || !keep) return;
+  for (const s of [...racers().filter((s) => !s.dead), ...greys]) if (fission.decays()) fission.split(s);
   for (const s of [...greys])
     for (const c of circ)
       if (!c.t && !c.eaten && Math.hypot(c.x - s.x, c.y - s.y) < 26) {
         const spot = findSpot(physics, circ, racers());
         if (!mp) {
           moveCircle(c, spot);
-          fission.split(s, racers(), s.a);
+          fission.split(s, s.a);
         } else {
           c.eaten = s; // until the Room says so
           send({ t: "eat", i: circ.indexOf(c), k: c.k || 0, ...spot });
         }
       }
-}
-// Online, each phone looks out for its own ship hitting a grey one, and the keeper for the two players. They tell each other
-// with a "bump": the new velocity of grey ship g, or with g 0, of the other player.
-function collide(a, b) {
-  const { va, vb, n } = bounce(a, b),
-    keep = keeper();
-  if (!keep && a !== P1) return;
-  if (mp && a === P2) return; // the other phone sees it
-  if (mp && b === P2 && !keep) return;
-  Object.assign(a, { vx: va[0], vy: va[1], land: 0 });
-  Object.assign(b, { vx: vb[0], vy: vb[1], land: 0 });
-  if (mp && (b === P2 || !keep)) send({ t: "bump", g: b === P2 ? 0 : b.id, x: vb[0], y: vb[1], n });
-  if (keep) for (const s of [a, b]) fission.split(s, racers(), n);
-}
-function bumped({ g, x, y, n }) {
-  if (!g) {
-    if (!P1.dead) Object.assign(P1, { vx: x, vy: y, land: 0 });
-  } else {
-    const s = fission.greys.find((s) => s.id === g);
-    if (s) {
-      Object.assign(s, { vx: x, vy: y });
-      fission.split(s, racers(), n);
-    }
-    fission.split(P2, racers(), n);
-  }
 }
 // A grey ship has collected this circle, and it turns up at (x,y).
 function moveCircle(c, { x, y }) {
@@ -2029,7 +1998,7 @@ function step(s, l, r, t) {
           c.t = 1;
           s.n++;
           pop(c, s.col);
-          if (FISSION) fission.split(s, racers(), s.a);
+          if (FISSION) fission.split(s, s.a);
         } else if (s === P1 && !c.pend) {
           c.pend = 1;
           send({ t: "take", i: circ.indexOf(c), ...(FORMS && { side: world }), ...(FISSION && { k: c.k || 0 }) });
@@ -2134,7 +2103,7 @@ function update() {
         a: P1.land ? P1.a : +P1.a.toFixed(2),
         d: P1.dead ? 1 : 0,
         th: tt && !P1.dead ? 1 : 0,
-        ...(FISSION && keeper() && { g: fission.list() }),
+        ...(FISSION && keeper() && { g: fission.report() }),
       });
   } else if (duel()) {
     const [l, r, t] = live ? bot(P2) : [0, 0, 0];
@@ -3259,14 +3228,12 @@ function net(m) {
     cd = 180;
     hidePostActions();
     state = "play";
-  } else if (m.t == "bump") {
-    if (FISSION && state == "play") bumped(m);
   } else if (m.t == "moved") {
     const c = circ[m.i],
       by = c.eaten;
     c.k = m.k;
     moveCircle(c, m);
-    if (by && fission.greys.includes(by)) fission.split(by, racers(), by.a);
+    if (by && fission.greys.includes(by)) fission.split(by, by.a);
   } else if (m.t == "side") {
     if (FORMS) setWorld(m.side ? 1 : 0);
   } else if (m.t == "took") {
@@ -3277,7 +3244,7 @@ function net(m) {
       const w = m.p == mp.slot ? P1 : P2;
       w.n++;
       pop(c, w.col);
-      if (FISSION && keeper() && !w.dead) fission.split(w, racers(), w.a);
+      if (FISSION && keeper() && !w.dead) fission.split(w, w.a);
     }
   } else if (m.t == "s" && (state == "play" || state == "over")) {
     P2.tx = f(m.x);
@@ -3289,7 +3256,7 @@ function net(m) {
     if (m.d && !P2.dead) boom(P2);
     else if (!m.d && P2.dead) parts = parts.filter((p) => p.owner !== P2);
     P2.dead = m.d ? 1 : 0;
-    if (FISSION && m.g && !keeper()) fission.show(m.g, [P1]);
+    if (FISSION && m.g && !keeper()) fission.show(m.g);
   }
 }
 let last = 0,

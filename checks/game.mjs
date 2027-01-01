@@ -93,7 +93,7 @@ try {
       };
     });
   });
-  // On Fission, a collision and a circle both make a grey ship, and a circle that a grey ship collects moves and counts for nobody.
+  // On Fission, ships fly through each other, a circle makes a grey ship, and a circle that a grey ship collects moves and counts for nobody.
   const fission = await page.evaluate(async () => {
     const game = await import("/game.js");
     const { random } = Math;
@@ -106,7 +106,7 @@ try {
     Object.assign(P2, { x: 2020, y: 2200, vx: -1 });
     game.update();
     const counts = [greys()];
-    const bounced = P1.vx < 0 && P2.vx > 0;
+    const through = P1.vx > 0 && P2.vx < 0;
     Object.assign(P1, { x: circ[0].x, y: circ[0].y, vx: 0, vy: 0 });
     game.update();
     counts.push(greys());
@@ -119,10 +119,10 @@ try {
     for (const s of [...fission.greys]) Object.assign(s, { x: 10, y: 10 });
     game.update();
     game.draw();
-    return { counts, bounced, moved, left: greys() };
+    return { counts, through, moved, left: greys() };
   });
-  assert.deepEqual(fission.counts, [2, 3, 4]);
-  assert.ok(fission.bounced);
+  assert.deepEqual(fission.counts, [0, 1, 2]);
+  assert.ok(fission.through);
   assert.deepEqual(fission.moved, [true, false, 1, 0]);
   assert.equal(fission.left, 0, "a grey ship that crashes is gone");
   // On Penrose, the bot turns the world for closer circles, instead of first collecting all that are on.
