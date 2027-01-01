@@ -1,13 +1,16 @@
-// fx.fission: a ship splits when it collects a circle, and now and then by itself. What splits off a player's ship is a grey one.
-// Grey ships belong to nobody, fly about more or less at random, and split in turn. They fly through the other ships. A circle
-// that one of them collects counts for nobody, and turns up somewhere else.
+// fx.fission: a ship splits when it touches another one, when it collects a circle, and now and then by itself. What splits off a
+// player's ship is a grey one. Grey ships belong to nobody, fly about more or less at random, and split in turn. Nobody is
+// knocked off course: ships fly through each other. A circle that a grey ship collects counts for nobody, and turns up
+// somewhere else.
 //
 // Online, one phone (the keeper) flies all the grey ships, and the other one only shows them. There can be a lot of them, so each
 // message has just a few. The next one goes on with the others.
 import { WD } from "./physics.js";
 
-const KICK = 0.8, // how fast the two parts fly off, to each side
-  DECAY = 1 / 420, // the chance that a ship splits by itself, per frame: after 7 seconds on average
+const SIZE = 30, // ships touch when their centres are this close
+  YOUNG = 60, // in its first second, a new ship can touch others without splitting. It starts in the middle of one
+  KICK = 0.8, // how fast the two parts fly off, to each side
+  DECAY = 1 / 600, // the chance that a ship splits by itself, per frame: after 10 seconds on average
   MOST = 256, // there are never more grey ships than this
   HUNTERS = 8, // about how many of them go for a circle at a time. With more, players would hardly get one
   THINK = 4, // they only look around and steer once in this many frames
@@ -32,7 +35,8 @@ export function findSpot({ solid }, circ, players) {
 // onLost(ship) is called when a grey ship hits a wall, onSplit(ship) when any ship splits.
 export function createFission({ physics, onLost, onSplit }) {
   const greys = [];
-  let count = 0,
+  let count = 2, // the players' ships are 1 and 2
+    touching = new Set(), // pairs of ships, so that each pair splits only when it meets
     frame = 0,
     turn = 0, // where the next message goes on
     lost = []; // the ids of those that crashed since the last message
@@ -42,7 +46,7 @@ export function createFission({ physics, onLost, onSplit }) {
     const u = -Math.sin(n) * KICK,
       v = Math.cos(n) * KICK,
       k = s.grey ? 1 : 2; // as fast relative to the ship it comes from
-    greys.push({ x: s.x, y: s.y, vx: s.vx + u * k, vy: s.vy + v * k, a: s.a, n: 0, col: COLOUR, grey: 1, id: ++count, land: 0, dead: 0, fix: 0 });
+    greys.push({ x: s.x, y: s.y, vx: s.vx + u * k, vy: s.vy + v * k, a: s.a, n: 0, col: COLOUR, grey: 1, id: ++count, born: frame, land: 0, dead: 0, fix: 0 });
     if (s.grey) {
       s.vx -= u;
       s.vy -= v;
@@ -98,6 +102,24 @@ export function createFission({ physics, onLost, onSplit }) {
       }
     },
     decays: () => Math.random() < DECAY,
+    // Every two ships that have just met.
+    meetings(ships) {
+      const before = touching,
+        found = [],
+        old = (s) => !(frame - s.born < YOUNG), // the players' ships weren't born
+        row = [...ships].sort((a, b) => a.x - b.x); // from left to right, so each one only has to look at its neighbours
+      touching = new Set();
+      row.forEach((a, i) => {
+        for (let k = i + 1; k < row.length && row[k].x - a.x < SIZE; k++) {
+          const b = row[k];
+          if (near(a, b) >= SIZE) continue;
+          const pair = Math.min(a.id, b.id) * 2 ** 24 + Math.max(a.id, b.id);
+          touching.add(pair);
+          if (!before.has(pair) && old(a) && old(b)) found.push([a, b]);
+        }
+      });
+      return found;
+    },
     // For the keeper to send: some of the ships, as [id, x, y, vx, vy, a, thrust] with tenths for the last numbers, and the ids
     // of those that are gone.
     report() {

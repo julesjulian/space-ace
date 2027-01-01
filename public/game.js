@@ -1595,6 +1595,8 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   const sw = mp && mp.slot == 1;
   P1 = physics.spawn(sw ? p1 : p0, "#7dff9a");
   P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
+  P1.id = 1;
+  P2.id = 2;
   fission = FISSION && createFission({ physics, onLost: (s) => inView(s) && boom(s, 50), onSplit: (s) => inView(s) && splitFx(s) });
   ({ circ, bot, moved } = createNavigation(FORMS || fx.thin ? botPhysics(q, fx) : physics, fx, p0, r));
   need = Math.floor(circ.length / 2) + 1;
@@ -1961,6 +1963,7 @@ function react(live) {
       if (s.th) thrustFx(s);
     }
   if (!live || !keep) return;
+  for (const pair of fission.meetings([...racers().filter((s) => !s.dead), ...greys])) for (const s of pair) fission.split(s);
   for (const s of [...racers().filter((s) => !s.dead), ...greys]) if (fission.decays()) fission.split(s);
   for (const s of [...greys])
     for (const c of circ)

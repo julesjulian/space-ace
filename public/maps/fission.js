@@ -1,6 +1,6 @@
 // Fission: a nuclear reactor. The core is in the middle, with a steam generator on each side and pipes between them. Carbon rods
-// are pushed in from above, some further than others, and absorb ships. Ships split when they collect a circle, and by
-// themselves. What splits off is grey and belongs to nobody.
+// are pushed in from above, some further than others, and absorb ships. Ships split when they touch, when they collect a
+// circle and by themselves. What splits off is grey and belongs to nobody.
 addMap('Fission',(()=>{
  const X=1008;
  const rods=[[724,70,32,890],[858,130,32,500],[992,40,32,740],[1126,150,32,400],[1260,90,32,770],[264,160,32,580],[1720,90,32,500]];

@@ -353,3 +353,28 @@ test("a circle that a grey ship collects turns up in the open, away from the oth
     for (const o of [circ[0], circ[1], ship]) assert.ok(Math.hypot(o.x - p.x, o.y - p.y) > 300);
   }
 });
+
+test("ships that touch are found once each time they meet, but not in a new ship's first second", () => {
+  const fission = createFission({ physics: world(), onLost() {}, onSplit() {} }),
+    a = { id: 1, x: 1000, y: 1000, vx: 0, vy: 0, a: 0 },
+    b = { id: 2, x: 1020, y: 1010, vx: 0, vy: 0, a: 0 },
+    ids = (...ships) => fission.meetings(ships).map((pair) => pair.map((s) => s.id).sort().join());
+  assert.deepEqual(ids(a, b), ["1,2"]);
+  assert.deepEqual(ids(a, b), [], "still touching");
+  b.x = 1100;
+  assert.deepEqual(ids(b, a), []);
+  b.x = 980;
+  assert.deepEqual(ids(b, a), ["1,2"], "they meet again, from the other side");
+  fission.split(a);
+  const [grey] = fission.greys;
+  assert.deepEqual(ids(a, grey), []);
+  Object.assign(grey, { x: 2000, y: 2000, vx: 0, vy: 0 });
+  ids(a, grey);
+  const step = () => (fission.fly([]), Object.assign(grey, { x: 2000, y: 2000, vx: 0, vy: 0 }));
+  Object.assign(b, { x: 2010, y: 2000 });
+  for (let i = 0; i < 30; i++) step();
+  assert.deepEqual(ids(b, grey), [], "too young");
+  for (let i = 0; i < 40; i++) step();
+  ids(a, grey);
+  assert.deepEqual(ids(b, grey), ["2,3"]);
+});

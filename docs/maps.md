@@ -109,7 +109,7 @@ The colours depend on where the player is, in flight and on the minimap: the kin
 
 ### Grey ships
 
-With `fission`, ships split when they collect a circle, and now and then by themselves. A player keeps one ship and respawns as usual: what splits off is a grey ship, which belongs to nobody, flies about more or less at random and splits in the same way. A circle that a grey ship collects counts for nobody and turns up somewhere else. Grey ships that crash are gone. Ships fly through each other, as on every map.
+With `fission`, ships split when they touch each other, when they collect a circle, and now and then by themselves. A player keeps one ship and respawns as usual: what splits off is a grey ship, which belongs to nobody, flies about more or less at random and splits in the same way. A circle that a grey ship collects counts for nobody and turns up somewhere else. Grey ships that crash are gone. Touching knocks nobody off course: ships fly through each other, as on every map.
 
 `fission` is `{ gap, rods }`. With `air`, the players start `gap` apart, with the start point in the middle, facing each other. `rods` are control rods, as `[x, y, width, height]`: draw them as solid too. They look different from the walls, and a ship that touches one fades away instead of exploding.
 

@@ -93,7 +93,7 @@ try {
       };
     });
   });
-  // On Fission, ships fly through each other, a circle makes a grey ship, and a circle that a grey ship collects moves and counts for nobody.
+  // On Fission, ships that touch fly on and each makes a grey ship, a circle makes one too, and a circle that a grey ship collects moves and counts for nobody.
   const fission = await page.evaluate(async () => {
     const game = await import("/game.js");
     const { random } = Math;
@@ -106,7 +106,7 @@ try {
     Object.assign(P2, { x: 2020, y: 2200, vx: -1 });
     game.update();
     const counts = [greys()];
-    const through = P1.vx > 0 && P2.vx < 0;
+    const through = P1.vx > 0.9 && P2.vx < -0.9;
     Object.assign(P1, { x: circ[0].x, y: circ[0].y, vx: 0, vy: 0 });
     game.update();
     counts.push(greys());
@@ -121,7 +121,7 @@ try {
     game.draw();
     return { counts, through, moved, left: greys() };
   });
-  assert.deepEqual(fission.counts, [0, 1, 2]);
+  assert.deepEqual(fission.counts, [2, 3, 4]);
   assert.ok(fission.through);
   assert.deepEqual(fission.moved, [true, false, 1, 0]);
   assert.equal(fission.left, 0, "a grey ship that crashes is gone");
