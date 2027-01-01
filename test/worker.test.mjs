@@ -600,23 +600,22 @@ test("the Hall of Fame has each map's record, and marks only your own", async ()
   assert.equal((await ask("")).status, 400, "an empty map is still a mistake");
 });
 
-test("a country gets one medal per map, for its best run, and gold counts first", async () => {
+test("each map's three fastest runs win medals, even for one country, and gold counts first", async () => {
   const { ranking, ask } = makeRanking();
   const send = (map, c, f, i = 1) => ask(map, { pid: player(i), c, f }, c + map + f);
   for (const f of [1000, 1010, 1020]) await send(13, "KY", f);
-  await send(13, "NR", 1500, 2);
-  await send(13, "DE", 1500, 3); // as quick as Nauru, but later
   await send(13, "FR", 1600, 4); // fourth
   await send(7932, "NR", 900, 2);
   await send(15851, "DE", 900, 5);
-  await send(15851, "NR", 950, 6); // another device for the same country
+  await send(15851, "NR", 950, 2);
+  await send(15851, "DE", 950, 6); // as quick as Nauru but later, and on another device than the gold
   await send(23770, "DE", 1200);
   await send(23770, "KY", 1100);
   const { medals } = await (await ranking.fetch(new Request("https://x/times?pid=" + player(1)))).json();
   assert.deepEqual(medals, [
-    { c: "KY", g: 2, s: 0, b: 0 },
-    { c: "NR", g: 1, s: 2, b: 0 },
+    { c: "KY", g: 2, s: 1, b: 1 },
     { c: "DE", g: 1, s: 1, b: 1 },
+    { c: "NR", g: 1, s: 1, b: 0 },
   ]);
 });
 
