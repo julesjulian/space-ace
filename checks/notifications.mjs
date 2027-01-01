@@ -101,10 +101,6 @@ try {
   assert.ok(await blocked.isDisabled());
   await next.close();
 
-  const telegram = await join("#tgWebAppPlatform=ios");
-  await telegram.waitForFunction(async () => (await import("/game.js")).state === "lobby");
-  assert.ok(await telegram.locator("#join-alerts").isHidden());
-  assert.equal(await telegram.evaluate(() => prompts), 0);
   assert.deepEqual(errors, []);
   console.log("Browser join alerts passed with mocked permission and notification display.");
 } finally {

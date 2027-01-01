@@ -63,7 +63,7 @@ These are the owner's decisions so far. Follow them unless asked to change one.
 - Don't explain what players can find out by flying. No new hints or markings for a map's physics unless the owner agrees.
 - The tutorial teaches the controls, braking, landing and how to win, and nothing about particular maps. It comes first in the menu until a new player has finished it, then above Settings. The main menu has no instructions, and the settings explain only the controls you've chosen.
 - Show something only when it's useful. With nobody else online there's no lobby, and a run outside the top five gets no line.
-- No accounts, names or sign-ups. Others see your country and, in Telegram, your first name in a race or the online line. High scores show only country and time.
+- No accounts, names or sign-ups. Others see only your country. High scores show only country and time.
 - The time trial has one time to beat, the map's high score. There's no personal best next to it.
 - The Hall of Fame opens on the records, where picking a map starts a time trial on it. The medal table is its second tab, by country only, since the same people play on several devices but pick the same country on each.
 - Words match the mode: a time trial has Restart, since a rematch takes an opponent.

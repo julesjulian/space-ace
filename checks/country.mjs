@@ -101,7 +101,7 @@ try {
   assert.deepEqual(await eve.evaluate(() => [game.state, game.mode]), ["play", "time"]);
   assert.equal(await eve.evaluate(() => localStorage.getItem("sa_tutorial")), "new", "it's still first in the menu");
 
-  // Coming back into a room from the bot's message isn't held up. The question waits until you're in the menu.
+  // Coming back into a room from a notification isn't held up. The question waits until you're in the menu.
   const dan = await open({ path: "/?r=" + randomUUID().slice(0, 8) + "_back" });
   await dan.waitForTimeout(500);
   assert.equal(await state(dan), "lobby");
