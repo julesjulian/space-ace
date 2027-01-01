@@ -30,12 +30,14 @@ try {
         const label = NAMES[i] + " pad " + pad.mx + "," + pad.my;
         // Sample both sides of the visible edge and the rebuilt collision mask,
         // including the first and last columns and the upside-down pads.
-        for (let x = pad.mx - pad.hw + 0.5; x < pad.mx + pad.hw; x++) {
+        for (let along = 0.5 - pad.hw; along < pad.hw; along++) {
           for (const side of [-1, 1]) {
-            const y = pad.my + side * physics.GD * 0.05;
+            // A pad on a wall (pad.side) runs down instead of across.
+            const x = pad.side ? pad.mx - side * pad.side * 0.05 : pad.mx + along;
+            const y = pad.side ? pad.my + along : pad.my + side * physics.GD * 0.05;
             const open = probe.isPointInPath(openPath, x, y, "evenodd");
             if (open !== (side < 0) || Boolean(physics.solid(x * 2, y * 2)) !== (side > 0)) {
-              throw new Error(label + " is uneven at x=" + x);
+              throw new Error(label + " is uneven at " + x + "," + y);
             }
           }
         }
@@ -72,7 +74,7 @@ try {
         }
         for (let frame = 0; frame < 15; frame++) {
           physics.step(ship, 0, 0, 1);
-          if (ship.dead || ship.land || ship.vy * physics.GD >= 0) {
+          if (ship.dead || ship.land || (pad.side ? -ship.vx * pad.side : ship.vy * physics.GD) >= 0) {
             throw new Error(label + " failed to lift off at frame " + frame);
           }
         }

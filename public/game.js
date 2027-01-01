@@ -1111,6 +1111,7 @@ const rgb = (a) => "rgb(" + a.map(Math.round) + ")";
 function levelLedges({ extendPads = true, wide }) {
   const corners = new Set();
   for (const pad of pads) {
+    if (pad.side) continue; // drawn straight already
     const { mx, my, hw } = pad;
     const rock = (GD > 0 ? my : my - 1) * WW;
     const air = rock - GD * WW;
@@ -1549,7 +1550,9 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
       const s = sd[Math.floor(r() * sd.length)];
       addM(s[0], s[1], 1);
     }
-  }
+  } else for (const [x, y] of fx.stops || []) addM(x, y); // you start in the air, but can land there
+  // fx.sides: pads on straight, vertical walls, [x of the wall, y of the middle, half the length, 1 if the ship stands to its right or -1]
+  for (const [x, y, hw, side] of fx.sides || []) pads.push({ mx: x, my: y, hw, side, x: x * 2, py: y * 2, y0: (y - hw) * 2, y1: (y + hw) * 2 });
   // Vectorize the walls, then rebuild the collision mask from those same polygons: what you see is what you hit.
   FORMS = fx.forms ? buildForms(fx.forms, h) : null;
   const LP = trace(levelLedges(fx));
@@ -1582,7 +1585,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
     sw = mp && mp.slot == 1;
   P1 = physics.spawn(sw ? p1 : p0, "#7dff9a");
   P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
-  ({ circ, bot } = createNavigation(FORMS ? botPhysics(q, fx) : physics, fx, p0, r));
+  ({ circ, bot } = createNavigation(FORMS || fx.thin ? botPhysics(q, fx) : physics, fx, p0, r));
   need = Math.floor(circ.length / 2) + 1;
   if (FORMS) {
     for (const c of circ) c.side = sideOf(FORMS, { ...c, a: 0 });
@@ -1712,11 +1715,15 @@ function buildForms({ tiles, walls, rim, around }, h) {
 function botPhysics(q, fx) {
   q.strokeStyle = "#000";
   q.lineWidth = 8;
-  q.stroke(FORMS.edges);
+  q.stroke(FORMS ? FORMS.edges : WP);
   const d = q.getImageData(0, 0, WW, HH).data,
     thick = new Uint8Array(WW * HH);
   for (let i = 0; i < thick.length; i++) thick[i] = d[i * 4] < 128 ? 1 : 0;
-  return { ...physics, solid: createPhysics({ mask: thick, pads, options: fx }).solid };
+  const { solid } = createPhysics({ mask: thick, pads, options: fx });
+  if (!fx.field) return { ...physics, solid };
+  // It also keeps away from where the pull is nearly as strong as its engine, as if there were a wall.
+  const most = (fx.thrust ?? 0.13) * 0.94;
+  return { ...physics, solid: (x, y) => solid(x, y) || Math.hypot(...physics.gravAt(x, y)) > most };
 }
 // Draws such a map, also as the minimap. px is the size of a pixel there.
 function drawForms(ctx, wallColour, side, px = 0) {
@@ -1761,8 +1768,9 @@ function drawPads(ctx, width) {
   ctx.beginPath();
   // fx.climb: only the pad you'd start again from after a crash shows
   for (const p of CLIMB ? [P1.home] : pads) {
-    ctx.moveTo(p.mx - p.hw, p.my);
-    ctx.lineTo(p.mx + p.hw, p.my);
+    const [dx, dy] = p.side ? [0, p.hw] : [p.hw, 0];
+    ctx.moveTo(p.mx - dx, p.my - dy);
+    ctx.lineTo(p.mx + dx, p.my + dy);
   }
   ctx.stroke();
 }

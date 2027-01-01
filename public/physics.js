@@ -31,6 +31,8 @@ export function createPhysics({ mask, pads, options, onThrust }) {
   // fx.spin [x, y, w2]: the centrifugal pull inside a spinning wheel, away from (x,y) in mask pixels. It's w2 (the spin rate
   // squared) times the distance from there, so nothing at the hub and strongest at the rim.
   const SPIN = options.spin;
+  // fx.field: any other force field, as a function of mask pixels that returns the pull [x, y].
+  const FIELD = options.field;
   // fx.rings: a particle accelerator. list holds [x, y, radius, half width, cavity angles] in mask pixels, first ring on top
   // where they overlap. Each ring pushes ships clockwise, and its cavities give an extra boost. That's more than a ship's own
   // thrust, so they're one-way. The boost fades out as the momentum nears full, the push at half of that; beyond, only thrust
@@ -42,7 +44,12 @@ export function createPhysics({ mask, pads, options, onThrust }) {
   const RINGS = options.rings,
     C2 = RINGS ? RINGS.c * RINGS.c : 0,
     THRUST = options.thrust ?? 0.13,
-    DRAG = RINGS ? 1 : 0.9995;
+    DRAG = RINGS ? 1 : 0.9995,
+    // fx.grip: pads that catch a ship at any speed, as long as it leans no more than this (in radians). Elsewhere, both matter.
+    GRIP = options.grip,
+    SOFT = GRIP ? Infinity : 1.5, // how fast a ship may touch down
+    LEAN = GRIP || 0.35,
+    EDGE = GRIP ? 16 : 0; // how far past the end of a pad they still catch it
   // Which ring is (x,y) in, and where: angle clockwise from its leftmost point, distance outwards from its centre line.
   function ringAt(x, y, ring) {
     ring ??= RINGS.list.find(([rx, ry, r, w]) => Math.abs(Math.hypot(x / 2 - rx, y / 2 - ry) - r) < w) || RINGS.list[0];
@@ -68,6 +75,7 @@ export function createPhysics({ mask, pads, options, onThrust }) {
   function gravAt(x, y, vx = 0, vy = 0) {
     if (RINGS) return ringPush(x, y, vx, vy);
     if (SPIN) return [(x - SPIN[0] * 2) * SPIN[2], (y - SPIN[1] * 2) * SPIN[2]];
+    if (FIELD) return FIELD(x / 2, y / 2);
     if (!GM) return [0, GD * G];
     let dx = GCX - x,
       dy = GCY - y;
@@ -121,35 +129,32 @@ export function createPhysics({ mask, pads, options, onThrust }) {
       s = Math.sin(a);
     return OUT.some((p) => solid(x + p[0] * c - p[1] * s, y + p[0] * s + p[1] * c));
   };
-  // How far the ship reaches below its centre at angle a (where it touches a pad).
-  const low = (a) => {
-    const c = Math.cos(a),
+  // The way off a pad, as a unit vector: up, down on an fx.inv map, or sideways from a pad on a wall (pad.side, 1 or -1).
+  const off = (p) => (p.side ? [p.side, 0] : [0, -GD]);
+  // The angle of a ship that stands on it.
+  const upright = (p) => (p.side ? (p.side > 0 ? 0 : Math.PI) : GD > 0 ? -Math.PI / 2 : Math.PI / 2);
+  // How far the ship reaches from its centre towards the pad at angle a.
+  const reach = (p, a) => {
+    const [nx, ny] = off(p),
+      c = Math.cos(a),
       s = Math.sin(a);
-    return Math.max(...HULL.map((p) => p[0] * s + p[1] * c));
+    return Math.max(...HULL.map(([x, y]) => -(x * c - y * s) * nx - (x * s + y * c) * ny));
   };
-  const hi = (a) => {
-    const c = Math.cos(a),
-      s = Math.sin(a);
-    return Math.max(...HULL.map((p) => -p[0] * s - p[1] * c));
+  // Where the ship's centre is when it stands on the pad at angle a. (x, y) says where along the pad.
+  const seat = (p, x, y, a) => {
+    const d = reach(p, a) + 1;
+    return p.side ? { x: p.x + p.side * d, y } : { x, y: p.py - GD * d };
   };
+  // Is (x, y) in front of the pad, with the hull no more than deep from its surface?
+  const above = (p, x, y, a, deep) =>
+    p.side
+      ? y > p.y0 - EDGE && y < p.y1 + EDGE && Math.abs((x - p.x) * p.side - reach(p, a)) < deep
+      : x > p.x0 - EDGE && x < p.x1 + EDGE && Math.abs((p.py - y) * GD - reach(p, a)) < deep;
+  const lean = (p, a) => Math.atan2(Math.sin(upright(p) - a), Math.cos(upright(p) - a));
   function spawn(p, col) {
-    const u = GD > 0 ? -Math.PI / 2 : Math.PI / 2;
-    if (p.air)
-      return { x: p.x, y: p.py, home: p, pad: p, vx: 0, vy: 0, a: options.heading ?? u, dead: 0, n: 0, col, land: 0, fix: 0 };
-    return {
-      x: p.x,
-      y: GD > 0 ? p.py - low(u) - 1 : p.py + hi(u) + 1,
-      home: p,
-      pad: p,
-      vx: 0,
-      vy: 0,
-      a: u,
-      dead: 0,
-      n: 0,
-      col,
-      land: 1,
-      fix: 0,
-    };
+    const s = { x: p.x, y: p.py, home: p, pad: p, vx: 0, vy: 0, a: upright(p), dead: 0, n: 0, col, land: 1, fix: 0 };
+    if (p.air) return { ...s, a: options.heading ?? s.a, land: 0 };
+    return Object.assign(s, seat(p, p.x, p.py, s.a));
   }
   // fx.climb: a way from the start to the finish, as points [x, y, x, y, ...] in mask pixels. After a crash, a ship starts again
   // from the last pad it has come past on the way, without having to land there.
@@ -224,17 +229,14 @@ export function createPhysics({ mask, pads, options, onThrust }) {
     if (s.fix > 0) {
       if (l || r || t) s.fix = 0;
       else {
-        const e = Math.atan2(
-          Math.sin((GD > 0 ? -Math.PI / 2 : Math.PI / 2) - s.a),
-          Math.cos((GD > 0 ? -Math.PI / 2 : Math.PI / 2) - s.a),
-        );
+        const e = lean(s.pad, s.a);
         s.a += --s.fix ? e * 0.3 : e;
       }
     }
     // A landed ship is supported by its pad. Keep the hull seated as it
     // straightens and start every takeoff from rest, regardless of idle time.
     if (s.land) {
-      s.y = GD > 0 ? s.pad.py - low(s.a) - 1 : s.pad.py + hi(s.a) + 1;
+      Object.assign(s, seat(s.pad, s.x, s.y, s.a));
       s.vx = s.vy = 0;
       if (!t) return "landed";
     }
@@ -274,21 +276,13 @@ export function createPhysics({ mask, pads, options, onThrust }) {
       s.x = ((s.x % WD) + WD) % WD;
     }
     if (hit(s.x, s.y, s.a)) {
-      const lo = GD > 0 ? low(s.a) : -hi(s.a),
-        p = pads.find((p) => s.x > p.x0 && s.x < p.x1 && Math.abs(s.y + lo - p.py) < 16),
-        d = Math.atan2(
-          Math.sin((GD > 0 ? -Math.PI / 2 : Math.PI / 2) - s.a),
-          Math.cos((GD > 0 ? -Math.PI / 2 : Math.PI / 2) - s.a),
-        );
-      if (
-        p &&
-        Math.abs(s.vy) < 1.5 &&
-        Math.abs(s.vx) < 1.5 &&
-        (s.vy * GD < 0 || Math.abs(d) < 0.35) &&
-        !hit(s.x, p.py - lo - GD, s.a)
-      ) {
-        s.y = p.py - lo - GD;
-        if (GD > 0 ? s.vy >= 0 : s.vy <= 0) {
+      const deep = GRIP ? 16 + Math.hypot(s.vx, s.vy) : 16, // a fast ship gets further into the rock before it's noticed
+        leaving = (p) => s.vx * off(p)[0] + s.vy * off(p)[1] > 0,
+        p = pads.find((p) => above(p, s.x, s.y, s.a, deep) && (leaving(p) || Math.abs(lean(p, s.a)) < LEAN)),
+        to = p && seat(p, s.x, s.y, s.a);
+      if (p && Math.abs(s.vy) < SOFT && Math.abs(s.vx) < SOFT && !hit(to.x, to.y, s.a)) {
+        Object.assign(s, to);
+        if (!leaving(p)) {
           s.fix = 12;
           s.home = s.pad = p;
           s.vx = s.vy = 0;
@@ -300,5 +294,5 @@ export function createPhysics({ mask, pads, options, onThrust }) {
     return "flying";
   }
 
-  return { GD, WRAP, TORUS, spawn, step, solid, gravAt, ringAt, ghostHorizon };
+  return { GD, WRAP, TORUS, spawn, upright, step, solid, gravAt, ringAt, ghostHorizon };
 }
