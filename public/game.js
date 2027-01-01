@@ -4,7 +4,7 @@ import { createJoinAlerts } from "./join-alerts.js";
 import { createLobby } from "./lobby.js";
 import { createMapAsk } from "./map-ask.js";
 import { createNavigation } from "./navigation.js";
-import { inCrossing, sideOf } from "./forms.js";
+import { closing, exits, sideOf, tileAt } from "./forms.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
 import { connectRoom, roomUrl, mapSlug, findMap, lobbyUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
 import { createTimes } from "./times.js";
@@ -1585,11 +1585,15 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
     sw = mp && mp.slot == 1;
   P1 = physics.spawn(sw ? p1 : p0, "#7dff9a");
   P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
-  ({ circ, bot } = createNavigation(FORMS || fx.thin ? botPhysics(q, fx) : physics, fx, p0, r));
+  ({ circ, bot } = createNavigation(FORMS || fx.thin ? botPhysics(q, fx) : physics, fx, p0, r, () => ({ world, wait: unlocked() ? 0 : lockTime() - turned,
+    left: (c) => (c.off ? 0 : FORMS.closing[c.side][tileAt(FORMS, c).i] - turned) })));
   need = Math.floor(circ.length / 2) + 1;
   if (FORMS) {
     for (const c of circ) c.side = sideOf(FORMS, { ...c, a: 0 });
+    for (const p of pads) p.form = sideOf(FORMS, { x: p.x, y: p.py - 20, a: 0 });
     setWorld(sideOf(FORMS, P1));
+    turned = Infinity;
+    hideCircles();
   }
   if (mode == "learn") {
     stage = 0;
@@ -1668,10 +1672,11 @@ function tapTab(e) {
   }
   return true;
 }
-// fx.forms: a map made of tiles, some open and some of wall, where ships ride through the walls too. What stops them is the
+// fx.forms: a map made of tiles, some open and some of wall, which trade places. What stops them is the
 // edge between the two, which is in the map's mask as a very thin wall. The kind of tile you're in is
-// black and the other one has the wall colour (see forms.js). Against an opponent, whoever last flew through a crossing decides. The tiles outside are much darker. The crossings are tiles that are
-// striped in both colours and open on all sides. Faint grey lines show the edges between tiles in the wall colour, and don't stop
+// black and the other one has the wall colour (see forms.js). Against an opponent, whoever last flew through a crossing decides,
+// and the other side is wall until someone turns it back. The tiles outside are much darker. The crossings are tiles that are
+// striped in both colours and open on all sides, or black for a while after a turn, when they don't lead to the wall. Faint grey lines show the edges between tiles in the wall colour, and don't stop
 // anyone.
 const linesPath = (list) => {
   const p = new Path2D();
@@ -1699,6 +1704,8 @@ function buildForms({ tiles, walls, rim, around }, h) {
   return {
     view: [x + (w - size) / 2, y + (t - size) / 2, size],
     tiles,
+    exits: exits({ tiles }),
+    ...(({ at, way }) => ({ closing: at, way }))(closing({ tiles }, 3 * 60, 14 * 60)),
     paths: tiles.map(wallPath), // open, wall and crossings
     edges: linesPath([...walls, ...rim]),
     stripes: stripes(8),
@@ -1739,20 +1746,33 @@ function drawForms(ctx, wallColour, side, px = 0) {
     ctx.stroke(around);
     ctx.globalAlpha = 1;
   }
-  const wall = paths[1 - side],
-    crossings = paths[2];
+  const crossings = paths[2],
+    away = 1 - side,
+    half = !unlocked(), // the tiles are still turning to wall, one after the other
+    wall = half ? wallPath(FORMS.tiles[away].filter((_, i) => closed(away, i))) : paths[away];
   ctx.fillStyle = "#000";
   ctx.fill(paths[side]);
   ctx.fill(crossings);
+  if (half) ctx.fill(paths[away]);
   ctx.fillStyle = wallColour;
   ctx.fill(wall);
+  // The next tiles to turn fade in, in flight.
+  if (half && !px)
+    FORMS.closing[away].forEach((at, i) => {
+      if (at <= turned || at > turned + 90) return;
+      ctx.globalAlpha = 0.7 * (1 - (at - turned) / 90);
+      ctx.fill(wallPath([FORMS.tiles[away][i]]));
+      ctx.globalAlpha = 1;
+    });
   const { width, path } = px ? FORMS.miniStripes : FORMS.stripes;
-  ctx.save();
-  ctx.clip(crossings);
-  ctx.strokeStyle = wallColour;
-  ctx.lineWidth = width;
-  ctx.stroke(path);
-  ctx.restore();
+  if (!half) {
+    ctx.save();
+    ctx.clip(crossings);
+    ctx.strokeStyle = wallColour;
+    ctx.lineWidth = width;
+    ctx.stroke(path);
+    ctx.restore();
+  }
   ctx.strokeStyle = "#fff"; // a faint grey, so that nobody takes these lines for walls
   ctx.lineWidth = px || 1;
   ctx.globalAlpha = px ? 0.15 : 0.25;
@@ -1761,6 +1781,38 @@ function drawForms(ctx, wallColour, side, px = 0) {
   ctx.strokeStyle = ED;
   ctx.lineWidth = px || 1.5;
   ctx.stroke(edges);
+  if (half) ctx.stroke(linesPath(FORMS.exits.flat().filter(([, kind, i]) => closed(kind, i)).map(([edge]) => edge)));
+}
+// A chevron at x, y that points in the direction of dx, dy, a unit vector.
+function chevron(ctx, x, y, dx, dy, size) {
+  ctx.beginPath();
+  ctx.moveTo(x - dx * size - dy * size, y - dy * size + dx * size);
+  ctx.lineTo(x, y);
+  ctx.lineTo(x - dx * size + dy * size, y - dy * size - dx * size);
+  ctx.stroke();
+}
+// The purple is wall, except from a crossing. So while it's open, arrows lead from there into the purple.
+function drawWays(side) {
+  if (!duel() || !unlocked()) return;
+  g.strokeStyle = "#ffdc3c";
+  g.lineWidth = 2;
+  FORMS.exits.forEach((list, k) => {
+    const p = FORMS.tiles[2][k];
+    for (const [[x, y, X, Y], kind] of list) {
+      if (kind === side) continue;
+      const mx = (x + X) / 2,
+        my = (y + Y) / 2,
+        long = Math.hypot(X - x, Y - y),
+        out = Math.sign((mx - (p[0] + p[4]) / 2) * (Y - y) - (my - (p[1] + p[5]) / 2) * (X - x)),
+        dx = ((Y - y) / long) * out,
+        dy = (-(X - x) / long) * out;
+      for (let i = 0; i < 3; i++) {
+        g.globalAlpha = 0.35 + 0.65 * Math.max(0, Math.sin(performance.now() / 17 / 10 - i * 1.1));
+        chevron(g, mx + dx * (i * 11 - 8), my + dy * (i * 11 - 8), dx, dy, 9);
+      }
+    }
+  });
+  g.globalAlpha = 1;
 }
 function drawPads(ctx, width) {
   ctx.strokeStyle = "#ffdc3c";
@@ -1897,33 +1949,76 @@ function boom(s) {
       flash: EXP.flashSize,
     });
 }
-// Flying out of a crossing turns the world to the side you get to. The circles on the other side are gone until someone
-// turns it back.
-function setWorld(side) {
-  world = side;
-  for (const c of circ) {
-    c.off = duel() && c.side !== side;
-    c.pend = 0; // the Room drops a claim that came after the turn
-  }
+// Flying out of a crossing turns the world to the side you get to. The other side turns to wall one tile after the other, and
+// stays wall until someone turns it back. Whoever is still there crashes and starts again on the black side. In a crossing,
+// you're safe. Until the last tile has turned, nobody can turn the world again. Otherwise, flying back and forth could crash the
+// opponent again and again.
+let turned = Infinity, // how many frames ago
+  turnedBy = { x: 0, y: 0, col: "" }; // where, and the colour of who did it
+// A wave spreads from there, this far in a frame, so that both see what happened.
+const WAVE = 45;
+const lockTime = () => Math.max(...FORMS.closing.flat()),
+  unlocked = () => !duel() || turned >= lockTime(),
+  closed = (kind, i) => kind !== 2 && kind !== world && turned >= FORMS.closing[kind][i];
+// Circles count until the wall has reached them.
+function hideCircles() {
+  for (const c of circ) c.off = duel() && inClosed(c);
 }
+function setWorld(side, by = P1) {
+  world = side;
+  turned = 0;
+  turnedBy = { x: by.x, y: by.y, col: by.col };
+  for (const c of circ) c.pend = 0; // the Room drops a claim that came after the turn
+}
+const inClosed = (at) => {
+  const tile = tileAt(FORMS, at);
+  return !!tile && closed(tile.kind, tile.i);
+};
+// Turns the world if the ship has just flown out of a crossing. Returns whether it's in the wall.
 function crossed(s) {
-  const before = s.crossing;
-  s.crossing = !s.dead && inCrossing(FORMS, s);
-  if (!before || s.crossing || s.dead || !duel() || state != "play") return;
-  const side = sideOf(FORMS, s);
-  // Always tell the Room, even if it looks right here: the opponent may have just turned it.
-  if (mp) send({ t: "side", side });
-  else if (side !== world) setWorld(side);
+  if (s.dead || !duel() || state != "play") {
+    s.crossing = s.asked = 0;
+    return false;
+  }
+  const before = s.crossing,
+    tile = tileAt(FORMS, s);
+  if (!tile) return false;
+  s.crossing = tile.kind === 2;
+  if (s.crossing) {
+    // Part of it can be over the line when the tile there turns to wall. That's fine until it has flown clear.
+    const cos = Math.cos(s.a),
+      sin = Math.sin(s.a),
+      under = HULL.map(([x, y]) => tileAt(FORMS, { x: s.x + x * cos - y * sin, y: s.y + x * sin + y * cos })),
+      already = s.over;
+    s.over = under.some((tile) => tile && tile.kind === 1 - world);
+    return !already && !unlocked() && under.some((tile) => tile && closed(tile.kind, tile.i));
+  }
+  if (before && unlocked() && tile.kind !== world) {
+    if (mp) {
+      send({ t: "side", side: tile.kind });
+      s.asked = 90; // the Room's answer takes a moment
+    } else setWorld(tile.kind, s);
+  }
+  if (!closed(tile.kind, tile.i)) s.asked = 0;
+  else if (s.asked > 0 && --s.asked) return false;
+  return closed(tile.kind, tile.i);
+}
+// Nobody can start again inside the wall, so it's the nearest pad on the black side then.
+function findHome(s) {
+  if (!duel() || s.home.form === world) return;
+  const far = (p) => Math.hypot(p.x - s.x, p.py - s.y);
+  s.home = pads.filter((p) => p.form === world).sort((p, q) => far(p) - far(q))[0];
 }
 function step(s, l, r, t) {
-  const event = physics.step(s, l, r, t, state === "play");
+  if (FORMS && s.dead === 1) findHome(s);
+  let event = physics.step(s, l, r, t, state === "play");
+  if (FORMS && crossed(s)) event = physics.crash(s);
   if (event === "crash") {
     boom(s);
     if (s === P1) shake = 16;
     if (s === P1 && mode == "learn" && state == "play") noteCrash();
   }
   if (event === "respawn") parts = parts.filter((p) => p.owner !== s);
-  if (FORMS) crossed(s);
   if (event !== "flying" && event !== "landed") return;
   if (state == "play")
     for (const c of circ)
@@ -2021,6 +2116,10 @@ function update() {
     tr = turn ? K.r | sr : 0,
     tt = live ? K.t | st : 0; // after the race: still turning, no thrust
   const flying = !P1.land && !P1.dead; // respawning on a pad isn't a landing
+  if (live) {
+    turned++;
+    if (FORMS) hideCircles();
+  }
   step(P1, tl, tr, tt);
   if (mode == "online") {
     interpolateShip(P2, WRAP, TORUS);
@@ -2853,13 +2952,22 @@ function draw() {
   if (TILE) drawTiles();
   if (FORMS) {
     drawForms(g, RK, side);
+    if (duel() && turned * WAVE < 2 * WD) {
+      g.strokeStyle = turnedBy.col;
+      g.lineWidth = 4;
+      g.beginPath();
+      g.arc(turnedBy.x / 2, turnedBy.y / 2, (turned * WAVE) / 2, 0, 6.283);
+      g.stroke();
+    }
+    drawWays(side);
     drawPads(g, 1.25);
   }
   g.restore();
   g.strokeStyle = "#fff";
   g.lineWidth = 1.5;
   for (const c of circ)
-    if (!c.t && !c.off) {
+    if (!c.t) {
+      g.globalAlpha = c.off ? 0.3 : 1; // still there, but out of reach until someone turns the world
       g.beginPath();
       g.arc(sx(c.x), sy(c.y), 7, 0, 6.283);
       g.stroke();
@@ -2893,6 +3001,23 @@ function draw() {
     }
   }
   g.globalAlpha = 1;
+  if (FORMS && duel() && !P1.dead) {
+    // Whoever is on the side that is turning to wall sees the way out.
+    const at = tileAt(FORMS, P1),
+      to = at && at.kind !== 2 && at.kind !== world && FORMS.way[at.kind][at.i];
+    if (to) {
+      const far = Math.hypot(to.x - P1.x, to.y - P1.y),
+        dx = (to.x - P1.x) / far,
+        dy = (to.y - P1.y) / far;
+      g.strokeStyle = "#ffdc3c";
+      g.lineWidth = 4;
+      for (let i = 0; i < 2; i++) {
+        g.globalAlpha = 0.35 + 0.65 * Math.max(0, Math.sin(performance.now() / 17 / 5 - i * 1.1));
+        chevron(g, sx(P1.x) + dx * (58 + i * 15), sy(P1.y) + dy * (58 + i * 15), dx, dy, 14);
+      }
+      g.globalAlpha = 1;
+    }
+  }
   if (duel()) shipDraw(P2);
   shipDraw(P1);
   const mx = W - MW - 8,
@@ -2901,7 +3026,8 @@ function draw() {
     k = MW / (2 * size),
     left = mx - 2 * vx0 * k, // where the grid begins
     top = my - 2 * vy0 * k;
-  if (!mini || mini.side !== side) mini = Object.assign(buildMini(side), { side });
+  const shown = !FORMS ? "" : [side, unlocked(), duel() && FORMS.closing[1 - side].filter((at) => at <= turned).length].join();
+  if (!mini || mini.shown !== shown) mini = Object.assign(buildMini(side), { shown });
   g.globalAlpha = 0.85;
   g.drawImage(mini, mx, my, MW, MW);
   g.globalAlpha = 1;
@@ -3152,7 +3278,9 @@ function net(m) {
     hidePostActions();
     state = "play";
   } else if (m.t == "side") {
-    if (FORMS) setWorld(m.side ? 1 : 0);
+    // It also comes if the Room didn't turn the world, to say which side still counts.
+    if (FORMS && m.side !== world) setWorld(m.side ? 1 : 0, P1.asked ? P1 : P2);
+    P1.asked = 0;
   } else if (m.t == "took") {
     const c = circ && circ[m.i];
     if (c && !c.t) {

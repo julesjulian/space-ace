@@ -181,6 +181,14 @@ test("turning the world tells both players, and rules out circles on the other s
   assert.deepEqual(room.st.taken, {});
   await send(room, b, { t: "take", rid, i: 3, side: 1 });
   assert.deepEqual(room.st.taken, { 3: 1 });
+  // For a while nobody can turn it back. Whoever tries is told which side still counts.
+  await send(room, b, { t: "side", rid, side: 0 });
+  assert.equal(room.st.side, 1);
+  assert.deepEqual(b.sent.at(-1), { t: "side", rid, side: 1 });
+  assert.notDeepEqual(a.sent.at(-1), b.sent.at(-1));
+  room.st.turned -= 13000;
+  await send(room, b, { t: "side", rid, side: 0 });
+  for (const ws of [a, b]) assert.deepEqual(ws.sent.at(-1), { t: "side", rid, side: 0 });
   room.go(0);
   assert.equal(room.st.side, 0);
 });

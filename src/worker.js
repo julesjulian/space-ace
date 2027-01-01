@@ -77,7 +77,7 @@ export class Room extends DurableObject {
     }
     // Keep the score across reconnects, but start fresh for a different pairing.
     if (players.some((pid, i) => pid !== this.st.players[i])) this.st.wins = [0, 0];
-    this.st = { ...this.st, players, winner: null, map, pick: null, ask: null, bag: this.st.bag.filter((i) => i !== map), rid: this.st.rid + 1, taken: {}, side: 0, live: true };
+    this.st = { ...this.st, players, winner: null, map, pick: null, ask: null, bag: this.st.bag.filter((i) => i !== map), rid: this.st.rid + 1, taken: {}, side: 0, turned: 0, live: true };
     this.save();
     // Some maps are different every round. The layout number makes both players build the same one.
     const layout = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -105,10 +105,14 @@ export class Room extends DurableObject {
     this.all({ t, rid: this.st.rid });
   }
   // On Penrose, flying through a crossing turns the world to one side for both players, and only the circles there count.
-  turn(side) {
+  // Nobody can turn it back until the other side is all wall, after almost 13 seconds (see setWorld in game.js). It's a little less here,
+  // because of the way to the players. A circle there counts until then, which the page knows.
+  turn(ws, side) {
     const st = this.st;
     if (st.winner != null || (side !== 0 && side !== 1) || side === st.side) return;
+    if (Date.now() - (st.turned || 0) < 12000) { try { ws.send(j({ t: "side", rid: st.rid, side: st.side })); } catch {} return; }
     st.side = side;
+    st.turned = Date.now();
     this.save();
     this.all({ t: "side", rid: st.rid, side });
   }
@@ -203,7 +207,7 @@ export class Room extends DurableObject {
       // Too late if the other player has just turned the world away from that circle.
       if (m.side === undefined || m.side === st.side) this.take(a.slot, m.i);
     } else if (m.t === "side") {
-      this.turn(m.side);
+      this.turn(ws, m.side);
     } else if (m.t === "resign") {
       this.resign(a.slot);
     } else if (m.t === "withdraw") {

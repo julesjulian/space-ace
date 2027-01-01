@@ -1,9 +1,9 @@
 import { WD } from "./physics.js";
-import { inCrossing, sideOf } from "./forms.js";
+import { exits, tileAt } from "./forms.js";
 import { createRingPilot } from "./ring-pilot.js";
 
 // Use the same reachability grid for circle placement and the bot's paths.
-export function createNavigation(physics, fx, p0, r) {
+export function createNavigation(physics, fx, p0, r, turning) {
   if (fx.rings) {
     const circ = fx.circ.map(([x, y]) => ({ x: x * 2, y: y * 2, t: 0 }));
     return { circ, bot: createRingPilot(physics, fx.rings, circ) };
@@ -161,7 +161,7 @@ export function createNavigation(physics, fx, p0, r) {
     });
   }
   // Can a ship fly from (x0,y0) to (x1,y1) in a straight line with r px to spare on both sides?
-  function clearLine(x0, y0, x1, y1, r) {
+  function clearLine(x0, y0, x1, y1, r, not) {
     const dx = x1 - x0,
       dy = y1 - y0,
       L = Math.hypot(dx, dy) || 1,
@@ -173,28 +173,118 @@ export function createNavigation(physics, fx, p0, r) {
         y = y0 + (dy * i) / N;
       if (physics.solid(x, y) || physics.solid(x + nx * r, y + ny * r) || physics.solid(x - nx * r, y - ny * r))
         return false;
+      if (not !== undefined && [0, r, -r].some((e) => kindAt(x + nx * e, y + ny * e) === not)) return false;
     }
     return true;
   }
-  // On a map with fx.forms, the circles on one side can be off (see setWorld in game.js). Flying out of a crossing to that side
-  // turns them on. If the bot is there already, it has to go to a crossing and back.
+  // On a map with fx.forms, one side is wall (see setWorld in game.js), and flying out of a crossing to it turns that around. So
+  // there's a path to each circle through its own side only, and to each crossing through either side.
   const goals = [...circ];
-  for (const p of fx.forms?.tiles[2] || []) {
-    const c = { x: p[0] + p[4], y: p[1] + p[5], crossing: 1 };
-    c.cell = Math.floor(c.y / T) * GW + Math.floor(c.x / T);
-    goals.push(c);
-    fields.push(bfs(c.cell));
+  const SIDES = fx.forms ? [0, 1] : [];
+  const kinds = new Int8Array(fx.forms ? (WD / 8) ** 2 : 0).fill(-1); // the side at every eighth pixel, or 2 in a crossing
+  const kindAt = (x, y) => kinds[Math.floor(y / 8) * (WD / 8) + Math.floor(x / 8)];
+  for (const kind of [...SIDES, 2].slice(0, fx.forms ? 3 : 0))
+    for (const p of fx.forms.tiles[kind]) {
+      const range = (list) => [Math.floor(Math.min(...list) / 4), Math.ceil(Math.max(...list) / 4)];
+      const [x0, x1] = range(p.filter((_, i) => i % 2 === 0)),
+        [y0, y1] = range(p.filter((_, i) => i % 2));
+      for (let y = y0; y <= y1; y++)
+        for (let x = x0; x <= x1; x++)
+          if (tileAt({ tiles: [[], [], [p]] }, { x: x * 8 + 4, y: y * 8 + 4 })) kinds[y * (WD / 8) + x] = kind;
+    }
+  const open = blocked;
+  const shut = SIDES.map((side) =>
+    open.map((wall, i) => {
+      const x = ((i % GW) + 0.5) * T,
+        y = (Math.floor(i / GW) + 0.5) * T;
+      return wall || GS.some(([dx, dy]) => kindAt(x + dx, y + dy) === 1 - side) ? 1 : 0;
+    }),
+  );
+  const within = (side, cell) => {
+    blocked = shut[side];
+    const field = bfs(cell);
+    blocked = open;
+    return field;
+  };
+  const cellOf = (c) => Math.floor(c.y / T) * GW + Math.floor(c.x / T);
+  if (fx.forms)
+    circ.forEach((c, i) => {
+      c.by = kindAt(c.x, c.y);
+      fields[i] = within(c.by, cellOf(c));
+    });
+  const gates = (fx.forms?.tiles[2] || []).map((p) => {
+    const c = { x: p[0] + p[4], y: p[1] + p[5] };
+    for (const side of SIDES) {
+      goals.push({ ...c, by: side, gate: 1 });
+      fields.push(within(side, cellOf(c)));
+    }
+    return cellOf(c);
+  });
+  // How far it is from each crossing to each circle, if need be through others.
+  const between = (i, k) => fields[circ.length + i * 2 + k];
+  const onward = gates.map((cell) => circ.map((_, i) => (fields[i][cell] < 0 ? Infinity : fields[i][cell])));
+  for (let round = 0; round < gates.length; round++)
+    gates.forEach((cell, a) =>
+      gates.forEach((_, b) => {
+        for (const side of SIDES) {
+          const d = between(b, side)[cell];
+          if (d >= 0) circ.forEach((_, i) => (onward[a][i] = Math.min(onward[a][i], d + onward[b][i])));
+        }
+      }),
+    );
+  // In a crossing, leave through the middle of an edge, since walls start at the corners. These are points just beyond.
+  const doors = (fx.forms ? exits(fx.forms) : []).map((list, k) =>
+    list.map(([[x, y, X, Y], side]) => {
+      const c = goals[circ.length + k * 2],
+        dx = x + X - c.x,
+        dy = y + Y - c.y,
+        far = Math.hypot(dx, dy);
+      return { side, x: c.x + dx * (1 + 45 / far), y: c.y + dy * (1 + 45 / far) };
+    }),
+  );
+  function door(b, goal, field) {
+    const at = fx.forms && !goal.gate && tileAt(fx.forms, b);
+    if (!at || at.kind !== 2) return null;
+    const ways = doors[at.i].filter((d) => d.side === goal.by && field[cellOf(d)] >= 0);
+    const way = ways.sort((p, q) => field[cellOf(p)] - field[cellOf(q)])[0];
+    // Past the corners it goes through the middle.
+    return way && [26, 13].every((r) => clearLine(b.x, b.y, way.x, way.y, r)) ? way : goals[circ.length + at.i * 2];
   }
+  const PACE = 9; // about how many frames the bot takes for one cell
   // For each goal, how much further it is from there to a circle, or -1 if there's no point in flying there. So the bot can weigh
   // a circle that's on against the detour that turns on a closer one.
   function choice(b) {
     if (!fx.forms) return (c) => (c.t ? -1 : 0);
-    const behind = !inCrossing(fx.forms, b) && circ.some((c) => c.off && c.side === sideOf(fx.forms, b));
-    return (c) => {
-      if (!c.crossing) return c.t || (c.off && behind) ? -1 : 0;
-      if (!behind) return -1;
-      const ways = circ.map((o, i) => (o.off && !o.t ? fields[i][c.cell] : -1)).filter((d) => d >= 0);
-      return ways.length ? Math.min(...ways) : -1;
+    const { world, wait, left } = turning(),
+      tile = tileAt(fx.forms, b),
+      kind = tile?.kind ?? kindAt(b.x, b.y),
+      // Right at a wall, a cell counts as blocked, so look around it.
+      cells = kind === 2 && tile ? [gates[tile.i]] : [0, -1, 1, -GW, GW, -GW - 1, -GW + 1, GW - 1, GW + 1].map((o) => cellOf(b) + o),
+      away = (i) => Math.max(...cells.map((n) => fields[i][n]));
+    // On the side that is turning to wall, a circle has to be worth it: it should get there well before the wall, and out again
+    // before the last tile turns.
+    const out = (i) => Math.min(...gates.map((cell) => fields[i][cell]).filter((d) => d >= 0));
+    const inTime = (c, i) => !c.t && away(i) >= 0 && away(i) * PACE + 150 < left(c) && (away(i) + out(i)) * PACE + 150 < wait;
+    // Otherwise out, to the closest crossing.
+    if (kind === 1 - world) {
+      const last = circ.some((c, i) => c.by === kind && inTime(c, i));
+      return (c, i) => (c.by === kind && (last ? !c.gate && inTime(c, i) : c.gate) ? 0 : -1);
+    }
+    const inGate = kind === 2;
+    const near = (c, i) => !c.t && away(i) >= 0 && (c.by === world || (inGate && (!wait || inTime(c, i))));
+    const ahead = circ.some(near);
+    if (!inGate) b.pick = -1;
+    // In a crossing, circles on both sides can be equally close. Changing its mind there would lead it into the corner between.
+    if (inGate && b.pick >= 0 && circ[b.pick] && near(circ[b.pick], b.pick)) return (c, i) => (i === b.pick ? 0 : -1);
+    return (c, i) => {
+      if (!c.gate) return near(c, i) ? 0 : -1;
+      if (c.by !== world && !(inGate && !wait)) return -1;
+      if (inGate && ahead) return -1;
+      const far = away(i);
+      if (inGate && far === 0 && !wait) return -1;
+      const on = onward[(i - circ.length) >> 1],
+        most = Math.min(...circ.map((o, k) => (o.t || near(o, k) ? Infinity : on[k])));
+      return most === Infinity ? -1 : Math.round(most + Math.max(0, wait / PACE - far));
     };
   }
   function bot(b) {
@@ -223,6 +313,7 @@ export function createNavigation(physics, fx, p0, r) {
               cell = o;
             }
           });
+    b.pick = target;
     // In a tight spot (say, a pad tucked between rocks) with no path found yet: just rise straight up.
     if (target < 0) {
       if (b.land && !b.lifted) {
@@ -274,13 +365,15 @@ export function createNavigation(physics, fx, p0, r) {
         ? pt
         : { x: pt.x - Math.sign(d) * WD, y: pt.y, dot: pt === goals[target] };
     };
+    // While a crossing is shut, the other side is a wall there too.
+    const other = fx.forms && turning().wait ? 1 - goals[target].by : undefined;
     let p = cell,
       w = null;
     for (let k = 0; k < 8; k++) {
       const pt = nearestCopy(
         f[p] == 0 && !approaching ? goals[target] : { x: ((p % GW) + 0.5) * T, y: (Math.floor(p / GW) + 0.5) * T },
       );
-      if (clearLine(b.x, b.y, pt.x, pt.y, inTightPassage ? 12 : 30)) w = pt;
+      if (clearLine(b.x, b.y, pt.x, pt.y, inTightPassage ? 12 : 30, other)) w = pt;
       else if (w) break;
       if (f[p] == 0) break;
       p = nx(p);
@@ -295,11 +388,13 @@ export function createNavigation(physics, fx, p0, r) {
         f[q] == 0 && !approaching ? goals[target] : { x: ((q % GW) + 0.5) * T, y: (Math.floor(q / GW) + 0.5) * T },
       );
     } // never stall on a waypoint it's already at: keep moving along the path
+    const exit = door(b, goals[target], f);
+    w = exit || w;
     // Each crash since its last circle makes the bot slower and more careful, so it can't repeat the same crash forever.
     const dx = w.x - b.x,
       dy = w.y - b.y,
       L = Math.hypot(dx, dy) || 1,
-      sp = Math.min(2.4 * Math.max(0.4, 1 - 0.2 * (b.care || 0)) * (inTightPassage ? 0.45 : 1), L * 0.03);
+      sp = Math.min(2.4 * Math.max(0.4, 1 - 0.2 * (b.care || 0)) * (inTightPassage ? 0.45 : exit ? 0.7 : 1), exit ? 9 : L * 0.03);
     let ax = ((dx / L) * sp - b.vx) * 0.09,
       ay = ((dy / L) * sp - b.vy) * 0.09;
     // Hovering in place for a second (its wall-shyness cancelling its pull towards the target)? Ignore the walls a moment.
@@ -312,7 +407,7 @@ export function createNavigation(physics, fx, p0, r) {
       const a = (k * Math.PI) / 4,
         u = Math.cos(a),
         v = Math.sin(a);
-      if (physics.solid(b.x + u * rp, b.y + v * rp)) {
+      if (physics.solid(b.x + u * rp, b.y + v * rp) || (other !== undefined && kindAt(b.x + u * rp, b.y + v * rp) === other)) {
         ax -= u * rs;
         ay -= v * rs;
       }
