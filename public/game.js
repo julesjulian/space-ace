@@ -1595,7 +1595,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   const sw = mp && mp.slot == 1;
   P1 = physics.spawn(sw ? p1 : p0, "#7dff9a");
   P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
-  fission = FISSION && createFission({ physics, onLost: (s) => boom(s, 50), onSplit: splitFx });
+  fission = FISSION && createFission({ physics, onLost: (s) => inView(s) && boom(s, 50), onSplit: (s) => inView(s) && splitFx(s) });
   ({ circ, bot, moved } = createNavigation(FORMS || fx.thin ? botPhysics(q, fx) : physics, fx, p0, r));
   need = Math.floor(circ.length / 2) + 1;
   if (FORMS) {
@@ -1848,7 +1848,7 @@ function thrustFx(s, l, r) {
     H = HULL[1],
     sides = l && !r ? [1] : r && !l ? [-1] : [1, -1],
     k = sides.length > 1 ? 2 : 3;
-  if (s.grey && Math.random() * fission.greys.length > 12) return; // a hundred of these would slow a phone down
+  if (s.grey && (!inView(s) || Math.random() * fission.greys.length > 20)) return; // hundreds of these would slow a phone down
   for (const sd of sides) {
     const ox = H[0] * c - sd * H[1] * n,
       oy = H[0] * n + sd * H[1] * c;
@@ -2147,6 +2147,8 @@ const sy = (y) => {
   }
   return d;
 };
+// Is it on the screen, or nearly? Nobody sees the others, and on Fission there can be hundreds.
+const inView = ({ x, y }) => x > camx - 60 && x < camx + W + 60 && y > camy - 60 && y < camy + H + 60;
 function shipDraw(s) {
   if (s.dead) return;
   g.save();
@@ -2965,7 +2967,7 @@ function draw() {
     }
   }
   g.globalAlpha = 1;
-  if (FISSION) fission.greys.forEach(shipDraw);
+  if (FISSION) fission.greys.filter(inView).forEach(shipDraw);
   if (duel()) shipDraw(P2);
   shipDraw(P1);
   const mx = W - MW - 8,
@@ -3002,10 +3004,6 @@ function draw() {
       g.arc(left + c.x * k, top + c.y * k, DIM ? 2.8 : 1.8, 0, 6.283);
       g.fill();
     }
-  if (FISSION) {
-    g.fillStyle = "#a4a8b4";
-    for (const s of fission.greys) g.fillRect(left + s.x * k - 1.5, top + s.y * k - 1.5, 3, 3);
-  }
   if (duel()) {
     g.fillStyle = P2.col;
     g.fillRect(left + P2.x * k - 2, top + P2.y * k - 2, 4, 4);

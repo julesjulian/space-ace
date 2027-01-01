@@ -199,7 +199,7 @@ export class Room extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
   webSocketMessage(ws, msg) {
-    if (typeof msg !== "string" || msg.length > 1200) return;
+    if (typeof msg !== "string" || msg.length > 1600) return;
     let m; try { m = JSON.parse(msg); } catch { return; }
     if (!m || typeof m !== "object") return;
     const a = this.att(ws), st = this.st;
@@ -208,7 +208,7 @@ export class Room extends DurableObject {
     if (["s", "take", "side", "resign", "withdraw", "next", "map", "mapyes", "mapno", "mapoff", "eat"].includes(m.t) && (!st.live || m.rid !== st.rid)) return;
     if (m.t === "s") {
       // Some of the grey ships on Fission, and the ids of those that are gone. See report() in fission.js.
-      const list = (v) => (Array.isArray(v) ? v.slice(0, 20) : []);
+      const list = (v) => (Array.isArray(v) ? v.slice(0, 30) : []);
       const greys = a.slot === 0 && Array.isArray(m.g) && { g: [list(m.g[0]).filter(Array.isArray).map((s) => [0, 1, 2, 3, 4, 5, 6].map((k) => n(s[k]))), list(m.g[1]).map(n)] };
       this.all({ t: "s", rid: st.rid, x: n(m.x), y: n(m.y), vx: n(m.vx), vy: n(m.vy), a: n(m.a), d: m.d ? 1 : 0, th: m.th ? 1 : 0, ...greys }, ws);
     } else if (m.t === "take") {

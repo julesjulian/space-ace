@@ -7,10 +7,11 @@
 import { WD } from "./physics.js";
 
 const KICK = 0.8, // how fast the two parts fly off, to each side
-  DECAY = 1 / 600, // the chance that a ship splits by itself, per frame: after 10 seconds on average
-  MOST = 144, // there are never more grey ships than this
+  DECAY = 1 / 420, // the chance that a ship splits by itself, per frame: after 7 seconds on average
+  MOST = 256, // there are never more grey ships than this
   HUNTERS = 8, // about how many of them go for a circle at a time. With more, players would hardly get one
-  BATCH = 20; // how many go into a message
+  THINK = 4, // they only look around and steer once in this many frames
+  BATCH = 30; // how many go into a message
 const COLOUR = "#a4a8b4";
 const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -32,6 +33,7 @@ export function findSpot({ solid }, circ, players) {
 export function createFission({ physics, onLost, onSplit }) {
   const greys = [];
   let count = 0,
+    frame = 0,
     turn = 0, // where the next message goes on
     lost = []; // the ids of those that crashed since the last message
   // One part flies off at right angles to n. A grey ship goes the other way just as fast, and a player's ship flies on.
@@ -54,7 +56,7 @@ export function createFission({ physics, onLost, onSplit }) {
   // It keeps to some speed and direction for a while, then picks another, and turns away from walls if it sees them in time.
   // Some go for a circle nearby, or they would hardly ever hit one.
   function pilot(s, circ) {
-    if (!(--s.wait > 0)) {
+    if (!(s.wait > 0)) {
       const a = Math.random() * 2 * Math.PI,
         v = 1 + Math.random() * 2;
       s.goal = circ.find((c) => !c.t && near(c, s) < 700 && Math.random() * greys.length < HUNTERS * 0.6);
@@ -77,14 +79,18 @@ export function createFission({ physics, onLost, onSplit }) {
       y = (s.to[1] - s.vy) * 0.05 - gy,
       off = Math.atan2(y, x) - s.a,
       e = Math.atan2(Math.sin(off), Math.cos(off));
-    return [e < -0.1 ? 1 : 0, e > 0.1 ? 1 : 0, Math.abs(e) < 0.5 && Math.hypot(x, y) > 0.05 ? 1 : 0];
+    return [e < -0.2 ? 1 : 0, e > 0.2 ? 1 : 0, Math.abs(e) < 0.5 && Math.hypot(x, y) > 0.05 ? 1 : 0];
   }
   return {
     greys,
     split,
     fly(circ) {
+      frame++;
       for (const s of [...greys]) {
-        const [l, r, t] = pilot(s, circ);
+        // They take turns, so that it's about the same work in every frame.
+        if (!s.keys || (frame + s.id) % THINK == 0) s.keys = pilot(s, circ);
+        s.wait--;
+        const [l, r, t] = s.keys;
         s.th = t;
         if (physics.step(s, l, r, t) !== "crash") continue;
         lost.push(s.id);

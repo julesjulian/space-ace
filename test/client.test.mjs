@@ -319,24 +319,24 @@ test("what splits off is grey, keeps the momentum, and all of it reaches the oth
   const total = [grey.vx * 2, grey.vy * 2];
   fission.split(grey);
   [grey.vx + greys[1].vx, grey.vy + greys[1].vy].forEach((v, k) => assert.ok(Math.abs(v - total[k]) < 1e-9));
-  for (let i = 0; i < 200; i++) fission.split(grey);
-  assert.equal(greys.length, 144, "there are only so many");
+  for (let i = 0; i < 300; i++) fission.split(grey);
+  assert.equal(greys.length, 256, "there are only so many");
   // A message has only some of them, so it takes a few to show them all.
   const other = make(),
     ids = ({ greys }) => greys.map((s) => s.id).sort((a, b) => a - b),
     tell = () => {
       const report = fission.report();
-      assert.ok(JSON.stringify(report).length < 1000);
+      assert.ok(JSON.stringify(report).length < 1400);
       other.show(report);
     };
-  for (let i = 0; i < 8; i++) tell();
+  for (let i = 0; i < 9; i++) tell();
   assert.deepEqual(ids(other), ids(fission));
   const shown = other.greys.find((s) => s.id === grey.id);
   assert.ok(Math.abs(shown.vx - grey.vx) < 0.06 && Math.abs(shown.tx - grey.x) < 1);
   // Those that crash disappear there too.
   for (const s of greys.slice(0, 30)) Object.assign(s, { x: 3, y: 3 });
   fission.fly([]);
-  assert.equal(greys.length, 114);
+  assert.equal(greys.length, 226);
   tell();
   tell();
   assert.deepEqual(ids(other), ids(fission));

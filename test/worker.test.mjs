@@ -136,7 +136,7 @@ test("ship updates relay only to the other player with clamped values", async ()
   assert.deepEqual(b.sent.at(-1), { t: "s", rid: room.st.rid, x: 9999, y: -9999, vx: 5, vy: 9999, a: 0.5, d: 1, th: 1 });
 
   b.sent = [];
-  await send(room, a, { t: "s", rid: room.st.rid, pad: "x".repeat(1220) });
+  await send(room, a, { t: "s", rid: room.st.rid, pad: "x".repeat(1620) });
   assert.equal(b.sent.length, 0, "oversized messages are ignored");
   await room.webSocketMessage(a, "not json");
   await room.webSocketMessage(a, 123);

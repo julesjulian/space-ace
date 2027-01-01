@@ -114,7 +114,8 @@ With `fission`, ships split when they collect a circle, and now and then by them
 `fission` is `{ gap, rods }`. With `air`, the players start `gap` apart, with the start point in the middle, facing each other. `rods` are control rods, as `[x, y, width, height]`: draw them as solid too. They look different from the walls, and a ship that touches one fades away instead of exploding.
 
 - `fission.js` has the numbers: how often ships split, how many grey ones there can be, and how they fly. Without a goal they hardly ever hit a circle, so some of them head for one nearby, always about as many.
-- There can be 144 of them, so `fission.js` also keeps the work and the messages small: fewer sparks, and only some of the ships in each message.
+- There can be 256 of them, so the work and the messages are kept small: each one steers only every few frames, those off the screen aren't drawn and make no sparks, and each message has only some of them.
+- They aren't on the minimap, where they'd hide the circles.
 - Chance plays a part, in high scores too.
 
 ### A map that's different every round
