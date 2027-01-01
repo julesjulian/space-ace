@@ -140,17 +140,27 @@ try {
         }
         return late;
       }
+      // The wall comes as a wave, so it takes a moment.
+      const wait = (ship) => {
+        for (let i = 0; i < 90 && !ship.dead; i++) game.update();
+        return ship.dead > 0;
+      };
       turn(tiles[0][0]);
-      const crashed = game.P2.dead > 0;
+      const crashed = wait(game.P2);
       while (game.P2.dead) game.update();
       const restarted = game.P2.home.form;
       turn(tiles[2][1]);
-      const safe = !game.P2.dead;
+      let safe = true;
+      for (let i = 0; i < 90; i++) {
+        put(game.P2, tiles[2][1]);
+        game.update();
+        safe &&= !game.P2.dead;
+      }
       put(game.P1, tiles[2][0]);
       game.update();
       put(game.P1, tiles[0][0]);
       game.update();
-      const shut = game.P1.dead > 0;
+      const shut = wait(game.P1);
       return [crashed, restarted, safe, shut];
     }, zu === "1");
     assert.deepEqual(result, zu === "1" ? [] : [true, 1, true, true], "turning the world, zu=" + zu);

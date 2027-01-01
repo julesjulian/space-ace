@@ -41,8 +41,10 @@ const shared = (p, q) =>
 export const exits = ({ tiles }) =>
   tiles[2].map((p) => [0, 1].flatMap((kind) => tiles[kind].map((q, i) => [shared(p, q), kind, i]).filter(([edge]) => edge)));
 // For the trial where a side turns to wall one tile after the other: when each tile does, in frames after the turn. It begins
-// with the ones farthest from a crossing and ends next to them, slowly enough to fly ahead of it.
+// with the ones farthest from a crossing and ends next to them, slowly enough to fly ahead of it. way has the next point to fly to
+// from each tile on the way out.
 export function closing({ tiles }, first, last) {
+  const way = [[], []];
   const far = [0, 1].map((kind) => {
     const far = tiles[kind].map(() => Infinity);
     const queue = tiles[2].map((p) => [p, 0]);
@@ -57,6 +59,8 @@ export function closing({ tiles }, first, last) {
           there = d + Math.hypot(mx - x, my - y) + Math.hypot(X - mx, Y - my);
         if (there < far[i] - 1e-6) {
           far[i] = there;
+          // Just beyond the edge, so that it still points ahead when the ship gets there.
+          way[kind][i] = { x: 2 * (mx + (mx - X) * 0.3), y: 2 * (my + (my - Y) * 0.3) };
           queue.push([q, there]);
         }
       });
@@ -64,5 +68,5 @@ export function closing({ tiles }, first, last) {
     return far;
   });
   const most = Math.max(...far.flat());
-  return far.map((list) => list.map((d) => Math.round(last - ((last - first) * d) / most)));
+  return { at: far.map((list) => list.map((d) => Math.round(last - ((last - first) * d) / most))), way };
 }
