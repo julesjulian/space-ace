@@ -16,6 +16,9 @@ try {
   // Run the game clock manually so a six-minute race takes only a few seconds.
   await page.addInitScript(() => {
     window.requestAnimationFrame = () => {};
+    // The same luck every time. On Fission, ships split by themselves.
+    let n = 1;
+    Math.random = () => (n = (n * 16807) % 2147483647) / 2147483647;
   });
   await page.goto("http://localhost/index.html");
   assert.deepEqual(errors, []);
@@ -97,6 +100,8 @@ try {
   // On Fission, ships that collide split, the camera keeps them all in view, and whoever loses the last one has lost.
   const fission = await page.evaluate(async () => {
     const game = await import("/game.js");
+    const { random } = Math;
+    Math.random = () => 0.5; // no ship splits by itself
     const meet = () => {
       game.changeMap(NAMES.indexOf("Fission"));
       for (let i = 0; i < 180; i++) game.update();
@@ -118,12 +123,26 @@ try {
     Object.assign(game.P1, { x: 10, y: 10 });
     game.update();
     game.draw();
-    return { after, zoomed, next, end: [game.state, game.P2.n] };
+    const end = [game.state, game.P2.n];
+    // A circle splits the ship that collects it, in a time trial too. Then ships split by themselves, up to eight.
+    const ships = () => 1 + game.extra[0].length;
+    meet();
+    const before = ships();
+    Object.assign(game.circ[0], { x: game.P1.x, y: game.P1.y });
+    game.update();
+    const split = [before, ships(), game.P1.n];
+    Math.random = () => 0;
+    for (let i = 0; i < 5; i++) game.update();
+    const most = ships();
+    Math.random = random;
+    return { after, zoomed, next, end, split, most };
   });
   assert.deepEqual(fission.after, [2, 2, 1, 2]);
   assert.ok(fission.zoomed < 0.9, `view ${fission.zoomed}`);
   assert.deepEqual(fission.next, [true, 0, 1, "play"]);
   assert.deepEqual(fission.end, ["over", 2]);
+  assert.deepEqual(fission.split, [2, 3, 2]);
+  assert.equal(fission.most, 8);
   // On Penrose, the bot turns the world for closer circles, instead of first collecting all that are on.
   const left = await page.evaluate(async () => {
     const game = await import("/game.js");

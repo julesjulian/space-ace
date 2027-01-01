@@ -17,6 +17,7 @@ const MAPS = [
 ];
 const catalog = "1." + MAPS.map(([seed]) => seed).join(".");
 
+const shipId = (i) => Number.isInteger(i) && i > 0 && i < 2 ** 30;
 const ASK_MS = 30000; // how long a question to another player stands; the page hides it after the same time
 
 // One Room per invite code. It relays ship positions, decides who touched each circle first, and picks the maps.
@@ -125,19 +126,28 @@ export class Room extends DurableObject {
     this.all({ t: "took", rid: st.rid, i, p: slot });
     if (st.winner != null) this.all({ t: "result", rid: st.rid, winner: slot, wins: st.wins });
   }
-  // On Fission, a player saw two ships collide: their ship a with b, which is the opponent's or (own) also theirs. Both phones
-  // tend to see it, a moment apart. Only the first report counts, and both then do the same. Ships are known by the ids in
-  // fission.js: those below 8 split and are gone, the others only bounce.
-  hit(slot, { a, b, own, va, vb, n }) {
-    const st = this.st, id = (i) => Number.isInteger(i) && i > 0 && i < 16, pair = (v) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
-    if (st.winner != null || !id(a) || !id(b) || !pair(va) || !pair(vb) || !Number.isFinite(n)) return;
+  // On Fission, a player saw two ships collide: their ship a with b, which is the opponent's or (own) also theirs. sa and sb say
+  // whether they split or only bounce. Both phones tend to see it, a moment apart. Only the first report counts, and both then
+  // do the same. Ships are known by the ids in fission.js, and one that has split is gone.
+  hit(slot, { a, b, own, sa, sb, va, vb, n }) {
+    const st = this.st, pair = (v) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
+    if (st.winner != null || !shipId(a) || !shipId(b) || !pair(va) || !pair(vb) || !Number.isFinite(n)) return;
     const ships = [slot + "." + a, (own ? slot : 1 - slot) + "." + b], key = [...ships].sort().join();
     if (ships[0] === ships[1] || ships.some((s) => st.split[s]) || Date.now() - (st.hits[key] || 0) < 400) return;
     st.hits[key] = Date.now();
-    [a, b].forEach((i, k) => { if (i < 8) st.split[ships[k]] = 1; });
+    if (sa) st.split[ships[0]] = 1;
+    if (sb) st.split[ships[1]] = 1;
     this.save();
     const v = (p) => p.map((c) => Math.max(-50, Math.min(50, c)));
-    this.all({ t: "split", rid: st.rid, p: slot, a, b, own: own ? 1 : 0, va: v(va), vb: v(vb), n });
+    this.all({ t: "split", rid: st.rid, p: slot, a, b, own: own ? 1 : 0, sa: sa ? 1 : 0, sb: sb ? 1 : 0, va: v(va), vb: v(vb), n });
+  }
+  // One of a player's ships splits without a collision.
+  decay(slot, { a, n }) {
+    const st = this.st, ship = slot + "." + a;
+    if (st.winner != null || !shipId(a) || !Number.isFinite(n) || st.split[ship]) return;
+    st.split[ship] = 1;
+    this.save();
+    this.all({ t: "split", rid: st.rid, p: slot, a, n });
   }
   // Giving up hands the race to the other player, unless it's already decided.
   // So does losing your last ship on a map without new ones (why: "lost").
@@ -211,10 +221,10 @@ export class Room extends DurableObject {
     const a = this.att(ws), st = this.st;
     if (a.gone) return;
     const n = (v) => Math.max(-9999, Math.min(9999, +v || 0));
-    if (["s", "take", "side", "resign", "withdraw", "next", "map", "mapyes", "mapno", "mapoff", "hit", "lost"].includes(m.t) && (!st.live || m.rid !== st.rid)) return;
+    if (["s", "take", "side", "resign", "withdraw", "next", "map", "mapyes", "mapno", "mapoff", "hit", "decay", "lost"].includes(m.t) && (!st.live || m.rid !== st.rid)) return;
     if (m.t === "s") {
       // On Fission, a player can have several ships: the id of the first, and [id, x, y, vx, vy, a] of the others.
-      const fleet = Number.isInteger(m.i) && { i: n(m.i), f: (Array.isArray(m.f) ? m.f : []).slice(0, 7).map((s) => [0, 1, 2, 3, 4, 5].map((k) => n(s?.[k]))) };
+      const fleet = shipId(m.i) && { i: m.i, f: (Array.isArray(m.f) ? m.f : []).filter((s) => shipId(s?.[0])).slice(0, 9).map((s) => [s[0], ...[1, 2, 3, 4, 5].map((k) => n(s[k]))]) };
       this.all({ t: "s", rid: st.rid, x: n(m.x), y: n(m.y), vx: n(m.vx), vy: n(m.vy), a: n(m.a), d: m.d ? 1 : 0, th: m.th ? 1 : 0, ...fleet }, ws);
     } else if (m.t === "take") {
       // Too late if the other player has just turned the world away from that circle.
@@ -225,6 +235,8 @@ export class Room extends DurableObject {
       this.resign(a.slot);
     } else if (m.t === "hit") {
       this.hit(a.slot, m);
+    } else if (m.t === "decay") {
+      this.decay(a.slot, m);
     } else if (m.t === "lost") {
       this.resign(a.slot, "lost");
     } else if (m.t === "withdraw") {

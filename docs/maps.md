@@ -87,7 +87,7 @@ The drawing has to come out the same on every device, or online players would fl
 | `dim` | Quieter walls, and a minimap with bigger dots and no outlines. For a busy map. Avoid hues near 50 all the same: pads get lost, and dark yellow looks green | `nordstadt.js` |
 | `vary` | A function that builds the map from a layout number, for a map that's different every round. See below | `knossos.js` |
 | `forms` | Open tiles and wall tiles that ships can both ride through, with thin walls between them and striped crossings. See below | `penrose.js` |
-| `fission` | Ships that collide split in two, and nobody gets a new ship after a crash. See below | `fission.js` |
+| `fission` | Ships split in two, and nobody gets a new ship after a crash. See below | `fission.js` |
 | `thin` | For walls only a few pixels thick. The bot sees them thicker, since it looks for walls only every few pixels | `monopoles.js` |
 | `fineGrid` | With `circ`, a finer grid for the bot in narrow bends | `virtual-photon.js` |
 
@@ -109,7 +109,7 @@ The colours depend on where the player is, in flight and on the minimap: the kin
 
 ### Ships that split
 
-With `fission`, two ships that collide bounce off each other, and each splits in two. All of a player's ships follow the same controls and collect circles for the same score. A player has at most eight, and the smallest ones only bounce. Nobody gets a new ship: whoever loses the last one has lost, and a time trial ends with the crash.
+With `fission`, a ship splits in two when it collides with another one, when it collects a circle, and now and then by itself, after six seconds on average. Ships that collide also bounce off each other. All of a player's ships follow the same controls and collect circles for the same score. A player has at most eight. With that many, they only bounce. Nobody gets a new ship after a crash: whoever loses the last one has lost, and a time trial ends there.
 
 `fission` is `{ gap, rods }`. With `air`, the players start `gap` apart, with the start point in the middle, facing each other. `rods` are control rods, as `[x, y, width, height]`: draw them as solid too. They look different from the walls, and a ship that touches one fades away instead of exploding.
 
@@ -117,7 +117,7 @@ With `fission`, two ships that collide bounce off each other, and each splits in
 - The pieces all point the same way. Ships that point in different directions couldn't hover with the same controls.
 - The camera follows one ship and zooms out to show the others, down to `FURTHEST` in `game.js`. When that ship is lost, the nearest one takes over.
 - The bot steers its leading ship, and the others do the same.
-- In a time trial there's nothing to collide with, so nothing splits.
+- Chance plays a part, in high scores too.
 
 ### A map that's different every round
 

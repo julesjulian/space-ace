@@ -1,7 +1,7 @@
 import { createBack } from "./back.js";
 import { createCountryPicker } from "./country.js";
 import { createJoinAlerts } from "./join-alerts.js";
-import { LAST, atRod, bounce, createContacts, pieces, splits } from "./fission.js";
+import { atRod, bounce, createContacts, decays, pieces, splits } from "./fission.js";
 import { createLobby } from "./lobby.js";
 import { createMapAsk } from "./map-ask.js";
 import { createNavigation } from "./navigation.js";
@@ -1972,34 +1972,43 @@ function setLead(s, before) {
   }
 }
 const fleet = (team) => [team ? P2 : P1, ...extra[team]].filter((s) => !s.dead);
-// A ship has collided with another: it splits in two, or only bounces if it's too small.
+const join = (made) => contacts.join(made, [...fleet(0), ...(duel() ? fleet(1) : [])]);
+const canSplit = (s, more = 0) => splits(s.id, fleet(s.team).length + more);
 function split(s, v, n) {
   const made = pieces(s, v, n);
-  if (made.length < 2) return made;
   for (const m of made) Object.assign(m, { tx: m.x, ty: m.y });
   if (s === P1 || s === P2) {
     setLead(made[0], s);
     extra[s.team].push(made[1]);
   } else extra[s.team].splice(extra[s.team].indexOf(s), 1, ...made);
   if (s.team) foeSplit.add(s.id);
+  s.gone = 1;
+  parts.push({ x: s.x, y: s.y, vx: 0, vy: 0, l: 14, L: 14, c: "#fff", flash: EXP.flashSize * 0.8 });
   return made;
 }
-function collide(a, b, { va, vb, n }) {
-  contacts.join([...split(a, va, n), ...split(b, vb, n)]);
-  parts.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, vx: 0, vy: 0, l: 14, L: 14, c: "#fff", flash: EXP.flashSize });
+// Two ships have collided, with these velocities afterwards. sa and sb say if they split. If not, they only bounce.
+function collide(a, b, { va, vb, n, sa, sb }) {
+  const after = (s, v, splitting) => (!s ? [] : splitting ? split(s, v, n) : [Object.assign(s, { vx: v[0], vy: v[1], land: 0 })]);
+  join([...after(a, va, sa), ...after(b, vb, sb)]);
 }
-function findCollisions() {
+// A ship splits without a collision. Online, the Room hears about it first, so that it can't also split in a collision.
+function decay(s, n) {
+  if (s.gone || !canSplit(s)) return;
+  if (mp) send({ t: "decay", a: s.id, n });
+  else join(split(s, [s.vx, s.vy], n));
+}
+function react() {
   for (const [a, b] of contacts.find([...fleet(0), ...(duel() ? fleet(1) : [])])) {
     if (a.gone || b.gone) continue; // it has just split in another collision
-    const after = bounce(a, b);
+    const after = { ...bounce(a, b), sa: canSplit(a) ? 1 : 0, sb: canSplit(b, a.team == b.team ? 1 : 0) ? 1 : 0 };
     if (mp) {
       // The Room tells both players, so that the same ships split on both screens. Each player reports what hits their own.
       if (a.team === 0) send({ t: "hit", a: a.id, b: b.id, own: b.team === 0 ? 1 : 0, ...after });
       continue;
     }
     collide(a, b, after);
-    for (const s of [a, b]) if (splits(s.id)) s.gone = 1;
   }
+  for (const s of [...fleet(0), ...(mode == "bot" ? fleet(1) : [])]) if (decays()) decay(s, Math.random() * 2 * Math.PI);
 }
 // Zoom out to keep all your ships on the screen, as far as that makes sense, with the one in the lead at the centre.
 const FURTHEST = 0.45;
@@ -2013,7 +2022,7 @@ function followFleet() {
 function foeShips(list) {
   const before = fleet(1);
   for (const [id, x, y, vx, vy, a] of list) {
-    if (foeSplit.has(id) || id < 1 || id >= 2 * LAST) continue; // sent before they knew
+    if (foeSplit.has(id) || id < 1) continue; // sent before they knew
     let s = before.find((s) => s.id === id);
     if (!s) extra[1].push((s = { ...P2, id, x, y }));
     Object.assign(s, { tx: x, ty: y, vx, vy, a });
@@ -2046,8 +2055,10 @@ function step(s, l, r, t) {
           c.t = 1;
           lead.n++;
           pop(c, s.col);
+          if (FISSION) return decay(s, s.a); // the pieces part to its left and right
         } else if (lead === P1 && !c.pend) {
           c.pend = 1;
+          c.by = s;
           send({ t: "take", i: circ.indexOf(c), ...(FORMS && { side: world }) });
         }
       }
@@ -2176,7 +2187,7 @@ function update() {
   if (FISSION) followFleet();
   if (!live) return;
   if (FISSION) {
-    findCollisions();
+    react();
     if (P1.dead || (P2.dead && mode == "bot")) return lastShip();
   }
   if (mode == "learn") learn(flying);
@@ -3304,8 +3315,8 @@ function net(m) {
     const mine = m.p === mp.slot ? 0 : 1,
       a = fleet(mine).find((s) => s.id === m.a),
       b = fleet(m.own ? mine : 1 - mine).find((s) => s.id === m.b);
-    if (a && b) collide(a, b, m);
-    else if (a || b) contacts.join(split(a || b, a ? m.va : m.vb, m.n)); // the other one has just crashed
+    if (m.b) collide(a, b, m); // one of them may have just crashed
+    else if (a) join(split(a, [a.vx, a.vy], m.n));
   } else if (m.t == "side") {
     if (FORMS) setWorld(m.side ? 1 : 0);
   } else if (m.t == "took") {
@@ -3316,11 +3327,12 @@ function net(m) {
       const w = m.p == mp.slot ? P1 : P2;
       w.n++;
       pop(c, w.col);
+      if (FISSION && w === P1 && c.by && !c.by.dead && fleet(0).includes(c.by)) decay(c.by, c.by.a);
     }
   } else if (m.t == "s" && FISSION && (state == "play" || state == "over")) {
     if (P2.dead) return;
     const ships = [[m.i, m.x, m.y, m.vx, m.vy, m.a], ...(m.f || [])];
-    foeShips(m.d ? [] : ships.map((s) => s.map(f)));
+    foeShips(m.d ? [] : ships.map(([id, ...s]) => [id, ...s.map(f)]));
     P2.th = m.th ? 1 : 0;
   } else if (m.t == "s" && (state == "play" || state == "over")) {
     P2.tx = f(m.x);

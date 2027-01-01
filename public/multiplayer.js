@@ -24,7 +24,7 @@ export function resolvePostRoundControls(mode, { keyboard = {}, slider = {}, mul
 
 
 const refresh = "Map list changed. Refresh this page to play.";
-const roundCommands = new Set(["s", "map", "next", "take", "side", "resign", "withdraw", "mapyes", "mapno", "mapoff", "hit", "lost"]);
+const roundCommands = new Set(["s", "map", "next", "take", "side", "resign", "withdraw", "mapyes", "mapno", "mapoff", "hit", "decay", "lost"]);
 const roundEvents = new Set(["s", "took", "side", "result", "withdrawn", "mapask", "mapno", "mapoff", "split"]);
 
 function socketUrl(path, origin, params, maps) {

@@ -333,7 +333,7 @@ try {
   await askMap(eve, fay, "Fission");
   await answer(fay, "Accept");
   for (const { page } of pair) await page.waitForFunction(() => NAMES[game.map] === "Fission", null, { polling: 50, timeout: 5000 });
-  for (const { page } of pair) await page.evaluate(() => { for (let i = 0; i < 180; i++) game.update(); });
+  for (const { page } of pair) await page.evaluate(() => { Math.random = () => 0.5; for (let i = 0; i < 180; i++) game.update(); }); // no ship splits by itself
   const both = async (fn) => { for (let i = 0; i < 5; i++) for (const { page } of pair) { await page.evaluate(fn); await page.waitForTimeout(20); } };
   const hover = () => { for (let i = 0; i < 3; i++) { for (const s of [game.P1, ...game.extra[0]]) s.vy -= 0.03; game.update(); } };
   const ids = ({ page }) => page.evaluate(() => [[game.P1, ...game.extra[0]], [game.P2, ...game.extra[1]]].map((l) => l.map((s) => s.id).sort().join()));
@@ -351,6 +351,15 @@ try {
   await eve.page.evaluate(crash);
   await both(hover);
   await ships("3", "2,3");
+  // A circle splits the ship that collects it, and so does chance.
+  await eve.page.evaluate(() => { Object.assign(game.circ[0], { x: game.P1.x, y: game.P1.y }); });
+  await both(hover);
+  await ships("6,7", "2,3");
+  await fay.page.evaluate(() => { const { random } = Math; Math.random = () => 0; game.update(); Math.random = random; });
+  await both(hover);
+  await ships("6,7", "4,5,6,7");
+  await eve.page.evaluate(crash);
+  await both(hover);
   await eve.page.evaluate(crash);
   for (const { page } of pair) await waitForState(page, "over");
   assert.deepEqual(pair.map(({ messages }) => messages.findLast((m) => m.t === "result")?.lost), [true, true]);
