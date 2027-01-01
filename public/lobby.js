@@ -9,15 +9,15 @@ const GLANCE_MS = 10000; // how long "someone is here" stays up while you're fly
 export function lobbyLine({ asker, asking, notice, here }, cname) {
   const line = (kind, p, text, go, x) => ({
     kind,
-    who: p.n || cname(p.c),
-    text: p.n ? `from ${cname(p.c)} ${text}` : text,
+    who: cname(p.c),
+    text,
     go,
     x,
   });
   if (asker) return line("ask", asker, "wants to race", "Accept", "Decline");
   if (asking) return line("wait", asking, "has been asked…", "", "Cancel");
   if (notice) return line("note", notice.who, notice.text, "", "");
-  if (here) return line("here", here, here.n ? "is here" : "Someone is here", "Race", "Dismiss");
+  if (here) return line("here", here, "Someone is here", "Race", "Dismiss");
   return null;
 }
 
@@ -154,7 +154,7 @@ export function createLobby(el, { store, cname, url, me, free, busy, place, onMa
         }
       } else if (m.t === "go") {
         disconnect();
-        onMatch(m.room, { c: m.c, n: m.n });
+        onMatch(m.room, { c: m.c });
       }
       render();
     };

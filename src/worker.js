@@ -1,42 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
 const j = (o) => JSON.stringify(o);
-// Names are plain text, at most 20 characters.
-const clean = (s) => typeof s === "string"
-  ? [...s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, "").trim()].slice(0, 20).join("")
-  : "";
-
-// Telegram. With the bot's token set as the secret TG_BOT_TOKEN, a player in Telegram who is waiting for a friend
-// gets a message from the bot when the friend joins. Without it, nothing here runs.
-// Launch data is only trusted after checking Telegram's signature with the token
-// (core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app), so nobody can make the bot message
-// someone else.
 const enc = new TextEncoder();
 async function hmac(key, data) {
   const k = await crypto.subtle.importKey("raw", typeof key === "string" ? enc.encode(key) : key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(data)));
 }
 const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
-async function tgUser(initData, token) {
-  const p = new URLSearchParams(initData), hash = p.get("hash") || "";
-  if (!/^[0-9a-f]{64}$/.test(hash) || !(Date.now() / 1000 - Number(p.get("auth_date")) < 86400)) return null;
-  const secret = await hmac("WebAppData", token);
-  // Every field but the hash, sorted by name. Telegram later added a "signature" field; accept it either way.
-  for (const skip of [["hash"], ["hash", "signature"]]) {
-    const check = [...p].filter(([k]) => !skip.includes(k)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => `${k}=${v}`).join("\n");
-    if (hex(await hmac(secret, check)) === hash) {
-      try { const u = JSON.parse(p.get("user")); return Number.isInteger(u?.id) ? u : null; } catch { return null; }
-    }
-  }
-  return null;
-}
-let botName = null;
-async function tgApi(env, method, body) {
-  const r = await fetch(`${env.TG_API || "https://api.telegram.org"}/bot${env.TG_BOT_TOKEN}/${method}`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: j(body || {}), signal: AbortSignal.timeout(4000),
-  });
-  return r.json();
-}
-
 // Ordered [map seed, circle count] pairs. The map tests check these against the game.
 const MAPS = [
   [13,13], [7932,13], [15851,13], [23770,9], [31689,13], [39608,7],
@@ -173,39 +142,6 @@ export class Room extends DurableObject {
     this.save();
     this.all({ t: "withdrawn", rid: st.rid, p: slot });
   }
-  // Internal RPC on a dedicated object per verified Telegram user. Invite codes
-  // cannot contain a colon, so these objects never host a race.
-  async reserveNotification() {
-    return this.ctx.storage.transaction(async tx => {
-      const last = await tx.get("lastNotification");
-      const now = Date.now();
-      if (last != null && now - last < 60000) return false;
-      await tx.put("lastNotification", now);
-      return true;
-    });
-  }
-  // Either the guest's profile or the host's verified identity can arrive first.
-  async notifyWaiting() {
-    const env = this.env;
-    if (!env.TG_BOT_TOKEN) return;
-    const sockets = this.socks();
-    const host = sockets.find(w => !this.att(w).ready);
-    const guest = sockets.find(w => this.att(w).ready);
-    if (!host || !guest) return;
-    const a = this.att(host), other = this.att(guest);
-    if (!a.tg || !other.c || other.told) return;
-    this.set(guest, { told: 1 });
-    const name = other.n;
-    try {
-      if (!botName) botName = (await tgApi(env, "getMe")).result?.username || null;
-      const gate = env.ROOMS.get(env.ROOMS.idFromName("tg:" + a.tg));
-      if (!await gate.reserveNotification()) return;
-      if (this.att(host).ready || !this.socks().includes(host) || !this.socks().includes(guest)) return;
-      const body = { chat_id: a.tg, text: `${name || "Your friend"} joined your race in Space Ace (room ${a.room}).`, link_preview_options: { is_disabled: true } };
-      if (botName) body.reply_markup = { inline_keyboard: [[{ text: "▶ Start the race", url: `https://t.me/${botName}?startapp=${a.room}_back` }]] };
-      await tgApi(env, "sendMessage", body);
-    } catch {}
-  }
   async fetch(req) {
     if (req.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
     const u = new URL(req.url);
@@ -219,7 +155,7 @@ export class Room extends DurableObject {
       server.close(4001, "refresh required");
       return new Response(null, { status: 101, webSocket: client });
     }
-    // The same player connecting again (a reload, or back from the bot's message) takes over their old seat.
+    // The same player connecting again (a reload, or back from a notification) takes over their old seat.
     let slot;
     const old = pid && this.socks().find((w) => this.att(w).pid === pid);
     if (old) {
@@ -253,10 +189,10 @@ export class Room extends DurableObject {
     this.peers(); this.maybeGo();
     return new Response(null, { status: 101, webSocket: client });
   }
-  async webSocketMessage(ws, msg) {
-    if (typeof msg !== "string" || msg.length > 4096) return;
+  webSocketMessage(ws, msg) {
+    if (typeof msg !== "string" || msg.length > 400) return;
     let m; try { m = JSON.parse(msg); } catch { return; }
-    if (!m || typeof m !== "object" || (msg.length > 400 && m.t !== "tg")) return;
+    if (!m || typeof m !== "object") return;
     const a = this.att(ws), st = this.st;
     if (a.gone) return;
     const n = (v) => Math.max(-9999, Math.min(9999, +v || 0));
@@ -290,21 +226,12 @@ export class Room extends DurableObject {
     } else if (m.t === "start") {
       this.set(ws, { ready: true }); this.peers(); this.maybeGo();
     } else if (m.t === "me" && typeof m.c === "string" && /^[A-Z]{2}$/.test(m.c)) {
-      // A player's country, and first name in Telegram: remember them, tell the other player, send back the other's.
-      const name = clean(m.n);
-      this.set(ws, { c: m.c, n: name });
-      this.all({ t: "me", c: m.c, n: name }, ws);
+      // A player's country: remember it, tell the other player, send back the other's.
+      this.set(ws, { c: m.c });
+      this.all({ t: "me", c: m.c }, ws);
       for (const w of this.socks(ws)) {
         const o = this.att(w);
-        if (o.c) ws.send(j({ t: "me", c: o.c, n: o.n || "" }));
-      }
-      await this.notifyWaiting();
-    } else if (m.t === "tg" && typeof m.d === "string" && this.env.TG_BOT_TOKEN && !a.tg) {
-      const u = await tgUser(m.d, this.env.TG_BOT_TOKEN);
-      if (u && this.socks().includes(ws) && !this.att(ws).tg) {
-        this.set(ws, { tg: u.id });
-        ws.send(j({ t: "tgok" }));
-        await this.notifyWaiting();
+        if (o.c) ws.send(j({ t: "me", c: o.c }));
       }
     }
   }
@@ -325,7 +252,7 @@ export class Room extends DurableObject {
 //
 // Everything about a player lives on their socket, so the object can hibernate between events. No timers: that would
 // keep it awake, and an object that is awake all day uses most of the free plan's daily duration.
-// Other players see only { id, c, n }. The pid stays here, because it is what lets a player reclaim a seat in a Room.
+// Other players see only { id, c }. The pid stays here, because it is what lets a player reclaim a seat in a Room.
 const STALE_MS = 70000; // the page pings every 25 s, so by now the phone has lost its connection
 const LISTED = 10;
 export class Lobby extends DurableObject {
@@ -363,7 +290,7 @@ export class Lobby extends DurableObject {
   find(id) { return this.free().find((w) => this.att(w).id === id); }
   // The player this one has challenged, while the challenge stands.
   asked(w) { const { ask } = this.att(w); return ask && Date.now() - ask.at < ASK_MS ? ask.to : null; }
-  who(w) { const { id, c, n } = this.att(w); return { id, c, n: n || "" }; }
+  who(w) { const { id, c } = this.att(w); return { id, c }; }
   // Tell everyone who else is here.
   list() {
     const free = this.free();
@@ -391,8 +318,8 @@ export class Lobby extends DurableObject {
     const pa = this.who(a), pb = this.who(b);
     for (const w of [a, b]) this.set(w, { ask: null, gone: 1 });
     this.left(a); this.left(b);
-    this.tell(a, { t: "go", room, c: pb.c, n: pb.n });
-    this.tell(b, { t: "go", room, c: pa.c, n: pa.n });
+    this.tell(a, { t: "go", room, c: pb.c });
+    this.tell(b, { t: "go", room, c: pa.c });
     for (const w of [a, b]) this.drop(w, 1000, "matched");
     this.list();
   }
@@ -425,7 +352,7 @@ export class Lobby extends DurableObject {
     if (a.gone) return;
     this.set(ws, { at: Date.now() });
     if (m.t === "me" && typeof m.c === "string" && /^[A-Z]{2}$/.test(m.c)) {
-      this.set(ws, { c: m.c, n: clean(m.n) });
+      this.set(ws, { c: m.c });
       this.list();
       return;
     }

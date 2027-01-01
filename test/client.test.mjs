@@ -187,13 +187,13 @@ test("only a waiting player's transition to two peers is a join alert", () => {
 });
 
 test("the online line is empty when alone and puts a challenge to you first", () => {
-  const cname = (c) => ({ DE: "Germany" })[c];
-  const here = { c: "DE", n: "" }, asker = { c: "DE", n: "Ann" };
+  const cname = (c) => ({ DE: "Germany", FR: "France" })[c];
+  const here = { c: "DE" }, asker = { c: "FR" };
   const words = (o) => { const { who, text } = lobbyLine(o, cname); return `${who}: ${text}`; };
   assert.equal(lobbyLine({}, cname), null);
   assert.equal(words({ here }), "Germany: Someone is here");
   assert.equal(lobbyLine({ here, asking: here }, cname).kind, "wait");
-  assert.equal(words({ here, asking: here, asker }), "Ann: from Germany wants to race");
+  assert.equal(words({ here, asking: here, asker }), "France: wants to race");
   assert.equal(words({ asker: here }), "Germany: wants to race");
 });
 

@@ -39,7 +39,6 @@ class FakeCtx {
   }
   get storage() {
     return {
-      transaction: async (fn) => fn(this.storage),
       get: async (key) => this.data.get(key),
       put: async (key, value) => { this.puts++; this.data.set(key, value); },
     };
@@ -51,11 +50,11 @@ class FakeCtx {
   getWebSocketAutoResponseTimestamp(ws) { return ws.ponged || null; }
 }
 
-async function makeRoom(env = {}) {
+async function makeRoom() {
   const ctx = new FakeCtx();
-  const room = new Room(ctx, env);
+  const room = new Room(ctx, {});
   await ctx.loading;
-  return { room, ctx, env };
+  return { room, ctx };
 }
 
 function join(ctx, attachment) {
@@ -138,7 +137,7 @@ test("ship updates relay only to the other player with clamped values", async ()
 
   b.sent = [];
   await send(room, a, { t: "s", rid: room.st.rid, pad: "x".repeat(420) });
-  assert.equal(b.sent.length, 0, "oversized non-Telegram messages are ignored");
+  assert.equal(b.sent.length, 0, "oversized messages are ignored");
   await room.webSocketMessage(a, "not json");
   await room.webSocketMessage(a, 123);
   assert.equal(b.sent.length, 0);
@@ -230,26 +229,23 @@ test("after a race, either player can jump to a chosen map, but invalid map indi
   assert.equal(room.st.map, 4);
 });
 
-test("player country and name are sanitized and shared with the peer", async () => {
+test("a player's country is checked and shared with the peer, and nothing else is", async () => {
   const { room, ctx } = await makeRoom();
   const a = join(ctx, { slot: 0, pid: "a", room: "TEST" });
   const b = join(ctx, { slot: 1, pid: "b", room: "TEST" });
   a.sent = [];
   b.sent = [];
 
-  await send(room, a, { t: "me", c: "de", n: "Nope" });
+  await send(room, a, { t: "me", c: "de" });
   assert.equal(room.att(a).c, undefined, "country codes must be uppercase");
 
-  const rawName = "  Alice\u0000\n" + "x".repeat(30);
-  const expectedName = ("Alice" + "x".repeat(30)).slice(0, 20);
-  await send(room, a, { t: "me", c: "DE", n: rawName });
+  await send(room, a, { t: "me", c: "DE", n: "Alice" });
   assert.equal(room.att(a).c, "DE");
-  assert.equal(room.att(a).n, expectedName);
-  assert.deepEqual(b.sent.at(-1), { t: "me", c: "DE", n: expectedName });
+  assert.deepEqual(b.sent.at(-1), { t: "me", c: "DE" });
   assert.equal(a.sent.length, 0);
 
-  await send(room, b, { t: "me", c: "FR", n: "Bob" });
-  assert.deepEqual(a.sent.at(-1), { t: "me", c: "FR", n: "Bob" });
+  await send(room, b, { t: "me", c: "FR" });
+  assert.deepEqual(a.sent.at(-1), { t: "me", c: "FR" });
 });
 
 test("closing one connection makes the remaining player wait again", async () => {
@@ -264,50 +260,6 @@ test("closing one connection makes the remaining player wait again", async () =>
   assert.equal(room.att(b).ready, false);
   assert.equal(room.st.live, false);
   assert.deepEqual(b.sent.at(-1), { t: "peer", n: 1, me: false, them: false, map: null });
-});
-
-const enc = new TextEncoder();
-const hmac = async (key, data) => {
-  const k = await crypto.subtle.importKey(
-    "raw", typeof key === "string" ? enc.encode(key) : key,
-    { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
-  );
-  return new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(data)));
-};
-const hex = (bytes) => [...bytes].map((x) => x.toString(16).padStart(2, "0")).join("");
-async function initData(user, token, authDate = Math.floor(Date.now() / 1000)) {
-  const params = new URLSearchParams({
-    auth_date: String(authDate),
-    query_id: "AA",
-    user: JSON.stringify(user),
-  });
-  const secret = await hmac("WebAppData", token);
-  const check = [...params].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([k, v]) => `${k}=${v}`).join("\n");
-  params.set("hash", hex(await hmac(secret, check)));
-  return params.toString();
-}
-
-test("Telegram launch data must have a fresh valid signature", async () => {
-  const token = "123456:test-token";
-  const { room, ctx } = await makeRoom({ TG_BOT_TOKEN: token });
-  const ws = join(ctx, { slot: 0, pid: "a", room: "TEST" });
-
-  const good = await initData({ id: 42, first_name: "Ann" }, token);
-  await send(room, ws, { t: "tg", d: good });
-  assert.ok(ws.sent.some((m) => m.t === "tgok"));
-  assert.equal(room.att(ws).tg, 42);
-
-  const other = join(ctx, { slot: 1, pid: "b", room: "TEST" });
-  const bad = good.replace(/hash=[0-9a-f]+/, "hash=" + "0".repeat(64));
-  await send(room, other, { t: "tg", d: bad });
-  assert.equal(room.att(other).tg, undefined);
-  assert.ok(!other.sent.some((m) => m.t === "tgok"));
-
-  const stale = await initData({ id: 43 }, token, Math.floor(Date.now() / 1000) - 90000);
-  await send(room, other, { t: "tg", d: stale });
-  assert.equal(room.att(other).tg, undefined);
-  assert.ok(!other.sent.some((m) => m.t === "tgok"));
 });
 
 test("worker routing rejects missing rooms, missing upgrades, and unknown paths", async () => {
@@ -505,60 +457,14 @@ test("one authoritative result survives an immediate rematch and reconnect, but 
   assert.deepEqual(a.sent.at(-1), other.sent.at(-1));
 });
 
-test("Telegram joins wait for verification and share a per-user cooldown across rooms", async (t) => {
-  const token = "123456:test-token";
-  const calls = [];
-  const gates = new Map();
-  const env = {
-    TG_BOT_TOKEN: token,
-    ROOMS: {
-      idFromName: name => name,
-      get(id) {
-        if (!gates.has(id)) gates.set(id, new Room(new FakeCtx(), {}));
-        return gates.get(id);
-      },
-    },
-  };
-  t.mock.method(globalThis, "fetch", async (url, { body }) => {
-    if (url.endsWith("/sendMessage")) calls.push(JSON.parse(body));
-    return Response.json({ result: { username: "ExampleBot" } });
-  });
-
-  async function meet(id, verifyFirst, leaveFirst = false) {
-    const { room, ctx } = await makeRoom(env);
-    const host = join(ctx, { room: "TEST", ready: false });
-    const verify = async () => send(room, host, { t: "tg", d: await initData({ id }, token) });
-    if (verifyFirst) await verify();
-    const guest = join(ctx, { ready: true });
-    const profile = { t: "me", c: "DE", n: "Alice" };
-    await send(room, guest, profile);
-    if (leaveFirst) room.webSocketClose(guest, 1000);
-    if (!verifyFirst) await verify();
-    if (!leaveFirst) await send(room, guest, profile);
-  }
-
-  await meet(42, false, true);
-  assert.equal(calls.length, 0);
-  await meet(42, false);
-  assert.equal(calls.length, 1);
-  assert.match(calls[0].text, /Alice joined/);
-  await meet(42, true);
-  assert.equal(calls.length, 1);
-  await meet(43, true);
-  assert.deepEqual(calls.map(c => c.chat_id), [42, 43]);
-  gates.get("tg:42").ctx.data.set("lastNotification", Date.now() - 60000);
-  await meet(42, true);
-  assert.deepEqual(calls.map(c => c.chat_id), [42, 43, 42]);
-});
-
 async function makeLobby(t) {
   const connect = mockUpgrades(t);
   const ctx = new FakeCtx();
   const lobby = new Lobby(ctx, {});
   await ctx.loading;
-  const enter = async (pid, c = "DE", n = "") => {
+  const enter = async (pid, c = "DE") => {
     const ws = await connect(lobby, pid);
-    send(lobby, ws, { t: "me", c, n });
+    send(lobby, ws, { t: "me", c });
     return ws;
   };
   return { lobby, ctx, connect, enter };
@@ -571,9 +477,9 @@ test("the lobby lists only other free players and never reveals a player id", as
   const a = await enter("aaaaaaaaaa", "DE");
   assert.deepEqual(last(a, "here").p, []);
   await connect(lobby, "silent"); // hasn't said who they are yet
-  const b = await enter("bbbbbbbbbb", "FR", "Bea\u202e");
-  assert.deepEqual(last(a, "here").p, [{ id: idOf(b), c: "FR", n: "Bea" }]);
-  assert.deepEqual(last(b, "here").p, [{ id: idOf(a), c: "DE", n: "" }]);
+  const b = await enter("bbbbbbbbbb", "FR");
+  assert.deepEqual(last(a, "here").p, [{ id: idOf(b), c: "FR" }]);
+  assert.deepEqual(last(b, "here").p, [{ id: idOf(a), c: "DE" }]);
   assert.doesNotMatch(JSON.stringify([a.sent, b.sent]), /aaaaaaaaaa|bbbbbbbbbb/);
   lobby.webSocketClose(b, 1001);
   assert.deepEqual(last(a, "here").p, []);
@@ -591,19 +497,19 @@ test("a player keeps their lobby id, and a newer tab replaces the older one", as
 
 test("accepting a challenge sends both players, and nobody else, to one new room", async (t) => {
   const { lobby, enter } = await makeLobby(t);
-  const a = await enter("a", "DE", "Ann"), b = await enter("b", "FR"), c = await enter("c", "IT");
+  const a = await enter("a", "DE"), b = await enter("b", "FR"), c = await enter("c", "IT");
   send(lobby, b, { t: "yes", id: idOf(a) }); // nobody asked
   assert.ok(!last(a, "go") && !last(b, "go"));
   send(lobby, a, { t: "ask", id: idOf(b) });
-  assert.deepEqual(last(b, "ask"), { t: "ask", id: idOf(a), c: "DE", n: "Ann" });
+  assert.deepEqual(last(b, "ask"), { t: "ask", id: idOf(a), c: "DE" });
   send(lobby, c, { t: "yes", id: idOf(a) }); // it wasn't c who was asked
   assert.ok(!last(a, "go"));
   send(lobby, c, { t: "ask", id: idOf(b) });
   send(lobby, b, { t: "yes", id: idOf(a) });
   const { room } = last(a, "go");
   assert.match(room, /^[A-Z0-9]{10}$/);
-  assert.deepEqual(last(a, "go"), { t: "go", room, c: "FR", n: "" });
-  assert.deepEqual(last(b, "go"), { t: "go", room, c: "DE", n: "Ann" });
+  assert.deepEqual(last(a, "go"), { t: "go", room, c: "FR" });
+  assert.deepEqual(last(b, "go"), { t: "go", room, c: "DE" });
   assert.ok(!last(c, "go"));
   assert.equal(last(c, "off").id, idOf(b));
   assert.deepEqual(last(c, "here").p, []);

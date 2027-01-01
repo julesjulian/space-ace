@@ -14,10 +14,7 @@ let W = 800,
   H = 600,
   S = 1,
   mini = null,
-  selKey = "",
-  tg = null,
-  tgName = "",
-  tgWrite = null;
+  selKey = "";
 const cv = document.getElementById("c"),
   g = cv.getContext("2d"),
   cs = document.getElementById("cs"),
@@ -51,14 +48,6 @@ const MAP_ORDER = NAMES.map((_, i) => i).sort((a, b) => NAMES[a].localeCompare(N
 // what they always did, bigger screens see more of the cave, and beyond that everything just gets larger.
 // The canvas gets as many pixels as the screen really has (devicePixelRatio, capped), so lines stay crisp.
 function fit() {
-  if (tg && tgV("8.0")) {
-    // in Telegram's fullscreen, keep the game clear of the status bar and Telegram's own buttons
-    const a = tg.safeAreaInset || {},
-      b = tg.contentSafeAreaInset || {},
-      st = document.documentElement.style;
-    st.setProperty("--top", `max(env(safe-area-inset-top,0px),${(a.top || 0) + (b.top || 0)}px)`);
-    st.setProperty("--bottom", `max(env(safe-area-inset-bottom,0px),${(a.bottom || 0) + (b.bottom || 0)}px)`);
-  }
   const rs = getComputedStyle(document.documentElement),
     inset = parseFloat(rs.paddingTop) + parseFloat(rs.paddingBottom) || 0,
     bh = padEl.offsetHeight ? padEl.offsetHeight + 20 : 0,
@@ -90,15 +79,14 @@ if (window.visualViewport) visualViewport.addEventListener("resize", refit);
 fit();
 // Fullscreen (desktop, Android, iPad; iPhones get it via "Add to Home Screen"). Browsers only allow it from a click/tap or key.
 const DE = document.documentElement,
-  isFS = () => (tgV("8.0") ? tg.isFullscreen : !!(document.fullscreenElement || document.webkitFullscreenElement));
-let fsOK = !!(DE.requestFullscreen || DE.webkitRequestFullscreen);
+  isFS = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+const fsOK = !!(DE.requestFullscreen || DE.webkitRequestFullscreen);
 let fsLeft = false;
 function toggleFS() {
   const d = document;
   fsLeft = isFS(); // with the button or the key
   try {
-    if (tgV("8.0")) tg.isFullscreen ? tg.exitFullscreen() : tg.requestFullscreen();
-    else if (isFS()) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+    if (isFS()) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
     else {
       const r = (DE.requestFullscreen || DE.webkitRequestFullscreen).call(DE, { navigationUI: "hide" });
       if (r && r.catch) r.catch(() => {});
@@ -165,82 +153,23 @@ function fsIcon() {
   g.stroke();
   g.globalAlpha = 1;
 }
-// Telegram Mini App. Telegram opens the page with its launch data in the URL hash (#tgWebAppData=…), so its SDK is
-// loaded only then; on the normal web the page needs nothing from telegram.org.
-// TG_BOT: the bot's username, without the @. Once it's set, invites sent from inside Telegram open the game in
-// Telegram (t.me/<bot>?startapp=ROOM, which needs the bot's Main Mini App switched on in BotFather).
-// Until then they carry the web link.
-const TG_BOT = "SpaceAceGameBot";
-const clean = (s) =>
-    [
-      ...String(s || "")
-        .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, "")
-        .trim(),
-    ]
-      .slice(0, 20)
-      .join(""),
-  tgV = (v) => !!(tg && tg.isVersionAtLeast && tg.isVersionAtLeast(v)),
-  roomOf = (s) =>
-    String(s || "")
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, "")
-      .slice(0, 12);
-const telegramLaunch = /[#&]tgWebApp(Data|Version|Platform)=/.test(location.hash) || window.TelegramWebviewProxy;
-if (telegramLaunch) {
-  const s = document.createElement("script");
-  s.src = "https://telegram.org/js/telegram-web-app.js?65";
-  s.onload = tgInit;
-  document.head.appendChild(s);
-}
-function tgInit() {
-  const t = window.Telegram && Telegram.WebApp;
-  if (!t || !t.platform || t.platform == "unknown") return;
-  tg = t;
-  try {
-    t.ready();
-    t.expand();
-    if (tgV("6.1")) {
-      t.setHeaderColor("#000000");
-      t.setBackgroundColor("#0b0b14");
-      t.BackButton.onClick(back);
-    }
-    if (tgV("7.10")) t.setBottomBarColor("#0b0b14");
-    if (tgV("7.7")) t.disableVerticalSwipes();
-    const d = t.initDataUnsafe || {};
-    tgName = clean(d.user && d.user.first_name);
-    if (mp) {
-      sendMe();
-      sendTg();
-    }
-    lobby.me();
-    if (d.start_param && state == "menu" && !room) openInvite(d.start_param);
-    t.onEvent("viewportChanged", refit);
-    t.onEvent("fullscreenChanged", refit);
-    t.onEvent("safeAreaChanged", refit);
-    t.onEvent("contentSafeAreaChanged", refit);
-    fsOK = tgV("8.0");
-    if (fsOK) {
-      for (const ev of ["safeAreaChanged", "contentSafeAreaChanged", "fullscreenChanged"]) t.onEvent(ev, fit);
-      if (/^(ios|android)$/.test(t.platform) && !t.isFullscreen) t.requestFullscreen();
-    } // phones: the whole screen; Telegram's buttons float on top
-  } catch (e) {}
-  fit();
-}
-// Telegram's back button (top left) leaves a race or the invite screen for the menu.
+const roomOf = (s) =>
+  String(s || "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, 12);
 // During a race, the menu and fullscreen buttons are squares below the minimap, in the map's colours, one at each end so
 // that a thumb doesn't hit the wrong one. A tap on the minimap opens the menu too.
-// Inside Telegram, which has its own back button, there's no menu button, and fullscreen takes its place.
-const inRace = () => state == "play" || state == "over",
-  hasMenuButton = () => !tgV("6.1") && inRace();
+const inRace = () => state == "play" || state == "over";
 function squareAt(right) {
   const size = Math.max(38, (37 * W) / cv.getBoundingClientRect().width); // at least 37 px on the page
   return { x: right ? W - 8 - size : W - MW - 8, y: MW + 17, size };
 }
 const menuSquare = () => squareAt(true),
-  fsSquare = () => squareAt(!hasMenuButton());
+  fsSquare = () => squareAt(false);
 const inSquare = (x, y, b) => x >= b.x - 8 && x <= b.x + b.size + 8 && y >= b.y - 8 && y <= b.y + b.size + 8;
 function onMenuButton(e) {
-  if (!hasMenuButton() || overlay || !e || e.clientX == null) return false;
+  if (!inRace() || overlay || !e || e.clientX == null) return false;
   const [x, y] = cpos(e);
   return inSquare(x, y, menuSquare()) || (x >= W - MW - 8 && y <= MW + 8);
 }
@@ -254,7 +183,7 @@ function drawSquare({ x, y, size }) {
   g.strokeRect(x, y, size, size);
 }
 function menuIcon() {
-  if (!hasMenuButton()) return;
+  if (!inRace()) return;
   const b = menuSquare(),
     x = b.x + b.size / 2,
     y = b.y + b.size / 2,
@@ -269,12 +198,6 @@ function menuIcon() {
   }
   g.stroke();
 }
-function tgSync() {
-  const b = tg.BackButton;
-  if (!b || !tgV("6.1")) return;
-  const on = state != "menu";
-  if (on !== b.isVisible) on ? b.show() : b.hide();
-}
 function back() {
   if (overlay) {
     overlayBack();
@@ -285,8 +208,8 @@ function back() {
   else if (state == "play" || state == "over") openOverlay();
   else leave();
 }
-// The browser's Back does the same as Telegram's. In the main menu, or while you're picking a country, it leaves the page.
-const backKey = createBack({ wanted: () => !tgV("6.1") && state != "menu" && !picking(), back });
+// What the browser's Back does. In the main menu, or while you're picking a country, it leaves the page.
+const backKey = createBack({ wanted: () => state != "menu" && !picking(), back });
 const oy = () => (H - 600) / 2;
 // Countries: ISO codes; names come from the browser.
 const CC =
@@ -319,8 +242,8 @@ const cname = (c) => {
     },
   };
 const alertButton = document.getElementById("join-alerts");
-const joinAlerts = telegramLaunch ? null : createJoinAlerts(alertButton, store);
-// This device's player id: coming back to a room (a reload, or from the bot's message) takes over the old seat.
+const joinAlerts = createJoinAlerts(alertButton, store);
+// This device's player id: coming back to a room (a reload, or from a notification) takes over the old seat.
 let myPid = store.get("sa_pid");
 if (!/^[a-z0-9]{8,16}$/.test(myPid || "")) {
   myPid = Math.random().toString(36).slice(2, 12).padEnd(10, "0");
@@ -329,7 +252,7 @@ if (!/^[a-z0-9]{8,16}$/.test(myPid || "")) {
 let myC = store.get("sa_country"),
   chosen = CC.includes(myC); // false until this player has picked a country themselves
 if (!chosen) {
-  // Only a stand-in: whoever comes straight back into a room from the bot's message races before they're asked.
+  // Only a stand-in: whoever comes straight back into a room from a notification races before they're asked.
   myC = "US";
   for (const l of navigator.languages || [navigator.language || ""]) {
     const m = /[-_]([A-Za-z]{2})\b/.exec(l);
@@ -824,7 +747,7 @@ const KEYBINDS = [
 ];
 // The settings from top to bottom: the baseline of the country, and where the controls, the switch and Back are.
 const OSM = "https://www.openstreetmap.org/copyright";
-const openLink = (url) => (tg?.openLink ? tg.openLink(url) : window.open(url, "_blank", "noopener"));
+const openLink = (url) => window.open(url, "_blank", "noopener");
 const SETTINGS = { country: 226, controls: 288, row: 468, back: 560, credit: 593 };
 function ctrlLayout(y) {
   const cw = Math.min(150, (W - 80) / 3);
@@ -2764,7 +2687,6 @@ function draw() {
   lobby.sync();
   mapAsk.render();
   if (state == "over") syncPostActions();
-  if (tg) tgSync();
   backKey.sync();
   if (TOUCH && ctrl === "slider") syncControlDOM(); // races start and end in many places
   const control =
@@ -2786,14 +2708,14 @@ function draw() {
     txt(rival ? "Online race" : "Play a friend", W / 2, o + (alone ? 160 : 200), 40, "#b79bff");
     if (rival) {
       // Matched through the lobby: the race starts by itself, so there's no code to share and nothing to tap.
-      txt(mp?.closed ? lmsg : "Waiting for " + (rival.n || "your opponent from " + cname(rival.c)) + "…", W / 2, o + 300, 20, "#cfd2ff");
+      txt(mp?.closed ? lmsg : "Waiting for your opponent from " + cname(rival.c) + "…", W / 2, o + 300, 20, "#cfd2ff");
       if (!mp?.closed && lmsg.startsWith(RESIGNED)) txt(lmsg, W / 2, o + 255, 22, "#ffdc3c");
       if (mp?.closed && !mp.full) txt("Tap to reconnect", W / 2, o + 370, 22, "#ffdc3c");
     } else if (mp && mp.open && mp.n >= 2) {
       if (!mp.me) {
-        txt((oppN || "Your friend") + " is here!", W / 2, o + 300, 36, "#7dff9a");
+        txt("Your friend is here!", W / 2, o + 300, 36, "#7dff9a");
         txt("Tap to start the race", W / 2, o + 370, 26, "#ffdc3c");
-      } else txt("Waiting for " + (oppN || "your friend") + " to start the race…", W / 2, o + 300, 20, "#cfd2ff");
+      } else txt("Waiting for your friend to start the race…", W / 2, o + 300, 20, "#cfd2ff");
       if (pick != null) txt("Map: " + NAMES[pick], W / 2, o + 425, 24, "#cfd2ff");
     } else {
       txt(lmsg, W / 2, o + 215, 19, "#cfd2ff");
@@ -2801,8 +2723,6 @@ function draw() {
       if (canPick()) txt("Map: " + (pick == null ? "any" : NAMES[pick]) + " ▾", W / 2, o + 332, 26, "#cfd2ff");
       if (mp && mp.open) txt("Tap to share the invite link", W / 2, o + 390, 22, "#ffdc3c");
       else if (mp && mp.closed && !mp.full) txt("Tap to reconnect", W / 2, o + 405, 22, "#ffdc3c");
-      if (mp && mp.open && mp.tgok && tgWrite !== false)
-        txt("We\u2019ll message you in Telegram when your friend joins", W / 2, o + 445, 16, "#8f93c8");
     }
     txt("Tap down here to leave", W / 2, H - 60, 16, "#8f93c8");
     fsIcon();
@@ -3035,7 +2955,7 @@ function draw() {
       ? mode != "online"
         ? "Botswana" + (same ? " (Bot)" : "")
         : cname(foe) + (same ? " (Friend)" : "")
-      : oppN || "Friend";
+      : "Friend";
     txt(`${me} ○ ${P1.n}/${need}`, 12, 30, 24, P1.col, "left");
     txt(`${them} ○ ${P2.n}/${need}`, 12, 60, 24, P2.col, "left");
     if (mode != "learn") txt(`wins ${wins[0]}–${wins[1]} · ${NAMES[map]}`, 12, 86, 16, "#8f93c8", "left");
@@ -3059,17 +2979,13 @@ let mp = null,
   tick = 0,
   cd = 0,
   oppC = null,
-  oppN = "",
   room = "",
   pick = null, // the map for the first race in this room, by position, or null for any
   lmsg = "";
 const RESIGNED = "Your opponent resigned",
   CALLED_OFF = "Called Off";
 const send = (o) => mp?.send(o),
-  sendMe = () => send({ t: "me", c: myC, n: tgName }), // country, and first name in Telegram
-  sendTg = () => {
-    if (tg && tg.initData && !rival) send({ t: "tg", d: tg.initData });
-  }, // Telegram's signed launch data, so the bot can message you
+  sendMe = () => send({ t: "me", c: myC }),
   baseTitle = document.title;
 // The left corner in flight, y below the top: under the score and beside the minimap.
 function cornerPlace(y) {
@@ -3083,7 +2999,7 @@ const onlineEl = document.getElementById("online"),
     store,
     cname,
     url: () => lobbyUrl(location.origin, myPid, MAPS),
-    me: () => ({ c: myC, n: tgName }),
+    me: () => ({ c: myC }),
     // Only while you're free to race: in the menu, or flying alone, but not while you're still learning to.
     free: () => !mp && !picking() && !(mode == "learn" && (state == "play" || state == "over")) && ["menu", "fame", "settings", "play", "over"].includes(state),
     busy: () => state == "play",
@@ -3104,7 +3020,7 @@ const mapAskEl = document.getElementById("map-ask"),
   mapAsk = createMapAsk(mapAskEl, {
     names: NAMES,
     send,
-    who: () => oppN || (oppC ? cname(oppC) : "Your friend"),
+    who: () => (oppC ? cname(oppC) : "Your friend"),
     current: () => NAMES[map],
     place: () => cornerPlace(100),
   });
@@ -3130,7 +3046,6 @@ function leave() {
   mp?.leave();
   mp = null;
   oppC = null;
-  oppN = "";
   pick = null;
   cd = 0;
   overlay = null;
@@ -3143,24 +3058,13 @@ function leave() {
 function share() {
   const u = location.origin + location.pathname + "?r=" + room + (pick == null ? "" : "&map=" + mapSlug(NAMES[pick])),
     text = `Race me ${pick == null ? "" : `on ${NAMES[pick]} `}in Space Ace!`;
-  if (tg) {
-    try {
-      const l = TG_BOT ? `https://t.me/${TG_BOT}?startapp=${room}${pick == null ? "" : "_" + mapSlug(NAMES[pick])}` : u; // Telegram's chat picker
-      tg.openTelegramLink(
-        "https://t.me/share/url?url=" +
-          encodeURIComponent(l) +
-          "&text=" +
-          encodeURIComponent(`${text} Room ${room}`),
-      );
-    } catch (e) {}
-  } else if (navigator.share)
+  if (navigator.share)
     navigator.share({ title: "Space Ace", text, url: u }).catch(() => {});
   else if (navigator.clipboard) {
     navigator.clipboard.writeText(u);
     lmsg = "Invite link copied!";
   }
 }
-// host: you opened a new room. In Telegram, Telegram then asks whether the bot may message you (once).
 // who: the opponent, when the lobby matched you.
 // at: the map for the first race, if the invite link names one or you had picked one before the connection dropped.
 function startMP(code, host, who = null, at = null) {
@@ -3172,23 +3076,12 @@ function startMP(code, host, who = null, at = null) {
   wins = [0, 0];
   state = "lobby";
   lmsg = "Connecting…";
-  if (host && tg && tgWrite == null) {
-    const u = (tg.initDataUnsafe || {}).user || {};
-    if (u.allows_write_to_pm) tgWrite = true;
-    else if (tgV("6.9"))
-      try {
-        tg.requestWriteAccess((ok) => {
-          tgWrite = !!ok;
-        });
-      } catch (e) {}
-  }
   const ws = new WebSocket(roomUrl(location.origin, code, myPid, MAPS, pick));
   mp = connectRoom(ws, MAPS, {
     onOpen() {
       lmsg = "Waiting for your friend…";
       if (rival) awaitRival();
       sendMe();
-      sendTg();
     },
     onMessage: net,
     onClose(reason) {
@@ -3203,7 +3096,7 @@ function startMP(code, host, who = null, at = null) {
     },
   });
 }
-// Back in the app with the connection gone (the phone slept, or Telegram was in the background): reconnect.
+// Back in the app with the connection gone (the phone slept): reconnect.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState == "visible" && state == "lobby" && mp && mp.closed && !mp.full) rejoin();
 });
@@ -3211,7 +3104,6 @@ function net(m) {
   const f = (v) => Math.max(-9999, Math.min(9999, +v || 0));
   if (m.t == "me") {
     if (/^[A-Z]{2}$/.test(m.c)) oppC = m.c;
-    oppN = clean(m.n);
   } else if (m.t == "peer") {
     pick = MAPS[m.map] ? m.map : null;
     if (rival && !m.me) send({ t: "start" }); // both of you already said yes
@@ -3221,7 +3113,6 @@ function net(m) {
     if (m.n < 2) {
       mapAsk.clear();
       oppC = null;
-      oppN = "";
       if (rival) awaitRival();
       if (state != "menu") {
         // Whoever resigns by leaving takes the result screen with them, so say it here.
@@ -3296,17 +3187,16 @@ function loop(t) {
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
-// Invite links open a join screen first, so the friend can pick a country before the race: ?r=CODE on the web,
-// t.me/<bot>?startapp=CODE in Telegram (Telegram passes the code on as ?tgWebAppStartParam=CODE).
-// The link can name a map for the first race, as in ?r=CODE&map=seven-seas or startapp=CODE_seven-seas. A name we
-// don't know is ignored, and the room picks as usual.
-// CODE_back comes from the bot's "your friend joined" message: that's you coming back, so it goes straight in.
+// Invite links open a join screen first, so the friend can pick a country before the race: ?r=CODE.
+// The link can name a map for the first race, as in ?r=CODE&map=seven-seas. A name we don't know is
+// ignored, and the room picks as usual.
+// CODE_back comes from the "your friend joined" notification: that's you coming back, so it goes straight in.
 function openInvite(s, at) {
   const [c, back] = String(s).split("_");
   room = roomOf(c);
   if (!room) return;
   if (back == "back") return startMP(room);
-  pick = findMap(NAMES, at || back);
+  pick = findMap(NAMES, at);
   state = "join";
 }
 // ?mode=bot or ?mode=time goes straight into a race against the bot or a time trial, on a random map unless the link
@@ -3316,7 +3206,7 @@ function startLink() {
 }
 if (typeof location != "undefined") {
   const q = new URLSearchParams(location.search),
-    qr = q.get("r") || q.get("tgWebAppStartParam");
+    qr = q.get("r");
   if (qr) openInvite(qr, q.get("map"));
   else if (["bot", "time"].includes(q.get("mode"))) {
     soloLink = { mode: q.get("mode"), map: findMap(NAMES, q.get("map")) };
