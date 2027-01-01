@@ -3000,7 +3000,7 @@ function draw() {
     for (const s of fission.greys)
       if (s.glow > 0) {
         g.globalAlpha = s.glow / GLOW;
-        g.fillRect(left + s.x * k - 1, top + s.y * k - 1, 2, 2);
+        g.fillRect(left + s.x * k - 1.5, top + s.y * k - 1.5, 3, 3);
       }
     g.globalAlpha = 1;
   }
