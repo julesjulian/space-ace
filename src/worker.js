@@ -418,19 +418,16 @@ export class Ranking extends DurableObject {
       .map((r) => ({ c: r.country, f: r.frames, ...(r.player === pid && { you: 1 }), ...(r.id === run && { now: 1 }) }));
   }
   // For the Hall of Fame: the record on every map that has one, by seed, and the medal table. A map's gold, silver and
-  // bronze go to the three quickest countries, one each, or whoever flies a map over and over would take all three.
+  // bronze go to its three fastest runs, so a country can win several on one map. Maps flown less often give out fewer.
   fame(pid) {
     const records = {}, table = new Map(); // country → its medals
     for (const [seed] of MAPS) {
-      const placed = new Set();
-      for (const r of this.sql.exec("SELECT country, frames, player FROM runs WHERE map = ? ORDER BY frames, id", seed)) {
-        if (!placed.size) records[seed] = { c: r.country, f: r.frames, ...(r.player === pid && { you: 1 }) };
-        if (placed.has(r.country)) continue;
+      const podium = this.sql.exec("SELECT country, frames, player FROM runs WHERE map = ? ORDER BY frames, id LIMIT 3", seed).toArray();
+      podium.forEach((r, i) => {
+        if (!i) records[seed] = { c: r.country, f: r.frames, ...(r.player === pid && { you: 1 }) };
         if (!table.has(r.country)) table.set(r.country, { c: r.country, g: 0, s: 0, b: 0 });
-        table.get(r.country)["gsb"[placed.size]]++;
-        placed.add(r.country);
-        if (placed.size === 3) break;
-      }
+        table.get(r.country)["gsb"[i]]++;
+      });
     }
     // As at the Olympics, one gold beats any number of silvers.
     const medals = [...table.values()].sort((x, y) => y.g - x.g || y.s - x.s || y.b - x.b || (x.c < y.c ? -1 : 1));

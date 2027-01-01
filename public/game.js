@@ -2298,7 +2298,7 @@ function drawFame() {
   }
   txt("Back", W / 2, H - 28, 26, "#cfd2ff");
   if (!records) return txt(failed ? "Can\u2019t load the records right now" : "Loading…", W / 2, H / 2, 20, "#8f93c8");
-  txt(fameTab == "medals" ? "the three quickest countries on every map" : "pick a map to go for its record", W / 2, at.y0 - 14, 17, "#8f93c8");
+  txt(fameTab == "medals" ? "the three fastest runs on every map" : "pick a map to go for its record", W / 2, at.y0 - 14, 17, "#8f93c8");
   if (fameTab == "medals") drawMedals(at.y0);
   else drawRecords(at, records);
 }

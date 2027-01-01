@@ -65,7 +65,7 @@ These are the owner's decisions so far. Follow them unless asked to change one.
 - Show something only when it's useful. With nobody else online there's no lobby, and a run outside the top five gets no line.
 - No accounts, names or sign-ups. Others see only your country. High scores show only country and time.
 - The time trial has one time to beat, the map's high score. There's no personal best next to it.
-- The Hall of Fame opens on the records, where picking a map starts a time trial on it. The medal table is its second tab, by country only, since the same people play on several devices but pick the same country on each.
+- The Hall of Fame opens on the records, where picking a map starts a time trial on it. The medal table is its second tab, by country only, since the same people play on several devices but pick the same country on each. Every one of a map's three fastest runs counts, even if they're all from one country.
 - Words match the mode: a time trial has Restart, since a rematch takes an opponent.
 - After a race in any mode, the result shows at once, the table after 1.5 seconds and the buttons after 3.
 - Only finished races count. Restarting or leaving a bot race is never a loss. Against a person, leaving is free until the first circle and a resignation after that. A lost connection counts for nobody.
