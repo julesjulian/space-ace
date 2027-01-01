@@ -6,7 +6,7 @@ import { mapLine } from "../public/map-ask.js";
 import { createTimes } from "../public/times.js";
 import { createRecord } from "../public/record.js";
 import assert from "node:assert/strict";
-import { MOST, bounce, createContacts, mass, pieces, splits } from "../public/fission.js";
+import { bounce, createFission, findSpot } from "../public/fission.js";
 import { createPhysics, WW, HH, WD } from "../public/physics.js";
 import { connectRoom, findMap, interpolateShip, mapSlug, roomUrl, resolvePostRoundControls, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "../public/multiplayer.js";
 
@@ -307,31 +307,39 @@ test("Back stays in the game while there is something to go back from, and leave
   assert.equal(backs, 3);
 });
 
-test("ships that collide split in two, keep their momentum, and don't collide again until they've come apart", () => {
-  const total = (ships) => [0, 1].map((k) => ships.reduce((sum, s) => sum + mass(s.id) * [s.vx, s.vy][k], 0));
-  for (const [i, j] of [[1, 1], [1, 5], [3, 8], [1000, 15]]) {
-    const a = { id: i, team: 0, x: 100, y: 100, vx: 2, vy: -1, a: 1 },
-      b = { id: j, team: 1, x: 120, y: 110, vx: -1, vy: 0.5, a: 2 },
-      before = total([a, b]),
-      contacts = createContacts();
-    assert.equal(contacts.find([a, b]).length, 1);
-    const { va, vb, n } = bounce(a, b),
-      made = [...pieces(a, va, n), ...pieces(b, vb, n)];
-    assert.deepEqual(made.map((s) => s.id), [2 * i, 2 * i + 1, 2 * j, 2 * j + 1]);
-    total(made).forEach((p, k) => assert.ok(Math.abs(p - before[k]) < 1e-9, `momentum of ${i} and ${j}`));
-    contacts.join(made, made);
-    const again = pieces(made[0], [0, 0], 0); // and splits once more, in the middle of the others
-    contacts.join(again, [...again, ...made.slice(1)]);
-    assert.deepEqual(contacts.find([...again, ...made.slice(1)]), []);
-    assert.deepEqual(contacts.find(made), []);
-    made.forEach((s, k) => (s.x = k * 100));
-    assert.deepEqual(contacts.find(made), []);
-    made[0].x = made[1].x;
-    assert.deepEqual(contacts.find(made), [], "too soon");
-    made[0].x = 1000;
-    for (let i = 0; i < 30; i++) contacts.find(made);
-    made[0].x = made[1].x;
-    assert.equal(contacts.find(made).length, 1);
+test("ships that collide keep their momentum, and what splits off is grey and doesn't collide at once", () => {
+  const a = { id: "P1", x: 1000, y: 1000, vx: 2, vy: -1, a: 1, dead: 0 },
+    b = { id: "P2", x: 1020, y: 1010, vx: -1, vy: 0.5, a: 2, dead: 0 },
+    { va, vb, n } = bounce(a, b);
+  for (const k of [0, 1]) assert.ok(Math.abs(va[k] + vb[k] - [1, -0.5][k]) < 1e-9);
+  const lost = [],
+    fission = createFission({ physics: world(), onLost: (s) => lost.push(s), onSplit() {} });
+  assert.equal(fission.collisions([a, b]).length, 1);
+  assert.equal(fission.collisions([a, b]).length, 0, "only once");
+  fission.split(a, [a, b], n);
+  const [grey] = fission.greys;
+  assert.deepEqual([a.vx, a.vy, grey.grey], [2, -1, 1], "a player's ship flies on");
+  const total = [grey.vx * 2, grey.vy * 2];
+  fission.split(grey, [a, b], n);
+  [grey.vx + fission.greys[1].vx, grey.vy + fission.greys[1].vy].forEach((v, k) => assert.ok(Math.abs(v - total[k]) < 1e-9));
+  assert.equal(fission.collisions([a, b, ...fission.greys]).length, 0);
+  for (let i = 0; i < 50; i++) fission.split(grey, [a, b]);
+  assert.equal(fission.greys.length, 12, "there are only so many");
+  // The other phone shows the same ones, and sees when one is gone.
+  const other = createFission({ physics: world(), onLost: (s) => lost.push(s), onSplit() {} });
+  other.show(fission.list(), []);
+  assert.deepEqual(other.greys.map((s) => s.id), fission.greys.map((s) => s.id));
+  other.show(fission.list().slice(1), []);
+  assert.deepEqual([lost.length, other.greys.length], [1, 11]);
+});
+
+test("a circle that a grey ship collects turns up in the open, away from the others", () => {
+  const physics = world(),
+    circ = [{ x: 2000, y: 2000 }, { x: 1000, y: 3000 }, { x: 3000, y: 1000, t: 1 }],
+    ship = { x: 800, y: 800 };
+  for (let i = 0; i < 200; i++) {
+    const p = findSpot(physics, circ, [ship]);
+    assert.ok(p.x > 70 && p.y > 70 && p.x < WD - 70 && p.y < WD - 70);
+    for (const o of [circ[0], circ[1], ship]) assert.ok(Math.hypot(o.x - p.x, o.y - p.y) > 300);
   }
-  assert.ok(splits(1000, MOST - 1) && !splits(1, MOST), "a player has only so many ships");
 });

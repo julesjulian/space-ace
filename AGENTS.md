@@ -69,7 +69,6 @@ These are the owner's decisions so far. Follow them unless asked to change one.
 - Words match the mode: a time trial has Restart, since a rematch takes an opponent.
 - After a race in any mode, the result shows at once, the table after 1.5 seconds and the buttons after 3.
 - Only finished races count. Restarting or leaving a bot race is never a loss. Against a person, leaving is free until the first circle and a resignation after that. A lost connection counts for nobody.
-- On a map with `fission`, there are no new ships. Whoever loses the last one loses the race, whatever the score.
 - Against a person, changing the map during a race needs their yes, and the race they leave counts for nobody. A no is worded kindly and the race goes on.
 - New defaults don't override what a player has picked.
 

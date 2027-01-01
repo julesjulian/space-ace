@@ -328,41 +328,49 @@ try {
   await press(eve, "Enter");
   await waitForState(fay.page, "play");
   assert.equal(await nameOf(fay), "Seven Seas");
-  // On Fission, the same ships split on both screens, and whoever loses the last one has lost.
+  // On Fission, both see the same grey ships. Eve has the first seat, so her page flies them.
   const pair = [eve, fay];
   await askMap(eve, fay, "Fission");
   await answer(fay, "Accept");
   for (const { page } of pair) await page.waitForFunction(() => NAMES[game.map] === "Fission", null, { polling: 50, timeout: 5000 });
   for (const { page } of pair) await page.evaluate(() => { Math.random = () => 0.5; for (let i = 0; i < 180; i++) game.update(); }); // no ship splits by itself
-  const both = async (fn) => { for (let i = 0; i < 5; i++) for (const { page } of pair) { await page.evaluate(fn); await page.waitForTimeout(20); } };
-  const hover = () => { for (let i = 0; i < 3; i++) { for (const s of [game.P1, ...game.extra[0]]) s.vy -= 0.03; game.update(); } };
-  const ids = ({ page }) => page.evaluate(() => [[game.P1, ...game.extra[0]], [game.P2, ...game.extra[1]]].map((l) => l.map((s) => s.id).sort().join()));
-  const ships = async (mine, theirs) => {
-    assert.deepEqual(await ids(eve), [mine, theirs]);
-    assert.deepEqual(await ids(fay), [theirs, mine]);
+  const both = async () => {
+    for (let i = 0; i < 5; i++)
+      for (const { page } of pair) {
+        await page.evaluate(() => { for (let i = 0; i < 3; i++) { game.P1.vy -= 0.03; game.update(); } });
+        await page.waitForTimeout(20);
+      }
   };
-  await ships("1", "1");
-  await eve.page.evaluate(() => Object.assign(game.P1, { x: 2000, y: 2200 }));
-  await fay.page.evaluate(() => Object.assign(game.P1, { x: 2020, y: 2200 }));
-  await both(hover);
-  await ships("2,3", "2,3");
+  const put = ({ page }, x, y) => page.evaluate(([x, y]) => Object.assign(game.P1, { x, y, vx: 0, vy: 0 }), [x, y]);
+  const greys = ({ page }) => page.evaluate(() => game.fission.greys.map((s) => s.id).join());
+  const same = async (ids) => assert.deepEqual([await greys(eve), await greys(fay)], [ids, ids]);
+  await put(eve, 2000, 2200);
+  await put(fay, 2020, 2200);
+  await both();
+  await same("1,2");
+  await put(eve, 2400, 2000);
+  await put(fay, 2400, 2200);
+  for (let i = 0; i < 5; i++) await both(); // until they can collide again
+  // Fay hits a grey ship, and both of them split.
+  await fay.page.evaluate(() => { const [s] = game.fission.greys; Object.assign(game.P1, { x: s.x + 5, y: s.y, vx: 0, vy: 0 }); game.update(); });
+  await both();
+  const after = await greys(eve); // the one it hits may hit the other one in turn
+  assert.ok(after.startsWith("1,2,3,4"), after);
+  await same(after);
   await shot(fay.page, "fission");
-  const crash = () => { Object.assign(game.P1, { x: 10, y: 10 }); game.update(); };
-  await eve.page.evaluate(crash);
-  await both(hover);
-  await ships("3", "2,3");
-  // A circle splits the ship that collects it, and so does chance.
-  await eve.page.evaluate(() => { Object.assign(game.circ[0], { x: game.P1.x, y: game.P1.y }); });
-  await both(hover);
-  await ships("6,7", "2,3");
-  await fay.page.evaluate(() => { const { random } = Math; Math.random = () => 0; game.update(); Math.random = random; });
-  await both(hover);
-  await ships("6,7", "4,5,6,7");
-  await eve.page.evaluate(crash);
-  await both(hover);
-  await eve.page.evaluate(crash);
-  for (const { page } of pair) await waitForState(page, "over");
-  assert.deepEqual(pair.map(({ messages }) => messages.findLast((m) => m.t === "result")?.lost), [true, true]);
+  // A grey ship collects a circle, which moves on both pages.
+  const circle = ({ page }) => page.evaluate(() => [game.circ[0].x, game.circ[0].y, game.P1.n + game.P2.n].join());
+  const old = await circle(fay);
+  await eve.page.evaluate(() => {
+    let n = 1;
+    Math.random = () => (n = (n * 16807) % 2147483647) / 2147483647;
+    const [s] = game.fission.greys, { x, y } = game.circ[0];
+    Object.assign(s, { x, y, vx: 0, vy: 0 });
+    game.update();
+  });
+  await both();
+  assert.notEqual(await circle(fay), old);
+  assert.equal(await circle(fay), await circle(eve));
 
   assert.deepEqual(errors, []);
   console.log("Two-player race, scoring, rematch, changing the map, withdrawing, resigning and disconnect passed.");

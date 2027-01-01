@@ -410,35 +410,31 @@ test("resigning gives the other player the win, once, and only while the race is
   assert.deepEqual(a.sent.at(-1).wins, [0, 1]);
 });
 
-test("two ships split once, however many players report it, and losing the last one loses the race", async () => {
+test("a circle collected by a grey ship moves for both players, and can't be taken in its old place", async () => {
   const { room, ctx } = await makeRoom();
   const a = join(ctx, { slot: 0 });
   const b = join(ctx, { slot: 1 });
   room.go(2);
-  const hit = { t: "hit", rid: 1, a: 1, b: 1, own: 0, sa: 1, sb: 1, va: [-1, 0], vb: [1, 999], n: 0.5 };
-  await send(room, a, hit);
-  await send(room, b, hit);
-  const splits = () => b.sent.filter((m) => m.t === "split");
-  assert.deepEqual(splits(), [{ ...hit, t: "split", p: 0, vb: [1, 50] }]);
-  await send(room, b, { ...hit, a: 2, b: 3 });
-  assert.equal(splits().length, 2, "the pieces can collide in turn");
-  for (const bad of [{ a: 0 }, { a: 2 ** 30 }, { va: [1] }, { vb: null }, { n: "x" }, { a: 6, b: 6, own: 1 }]) await send(room, a, { ...hit, a: 6, b: 7, ...bad });
-  assert.equal(splits().length, 2);
-  // Ships that only bounce are still there afterwards.
-  await send(room, a, { ...hit, a: 8, b: 8, sa: 0, sb: 0 });
-  await send(room, b, { ...hit, a: 8, b: 8, sa: 0, sb: 0 });
-  assert.equal(splits().length, 3);
-  // A ship can also split by itself, unless it already has.
-  for (const id of [8, 8, 1, 0, 2 ** 30]) await send(room, a, { t: "decay", rid: 1, a: id, n: 2 });
-  assert.equal(splits().length, 4);
-  assert.deepEqual(splits().at(-1), { t: "split", rid: 1, p: 0, a: 8, n: 2 });
-  const ship = { t: "s", rid: 1, x: 1, y: 2, vx: 3, vy: 4, a: 5, d: 0, th: 1, i: 2, f: [[30000, 1, 2, 3, 4, 99999]] };
-  await send(room, a, ship);
-  assert.deepEqual(b.sent.at(-1), { ...ship, f: [[30000, 1, 2, 3, 4, 9999]] });
-  await send(room, a, { t: "lost", rid: 1 });
-  assert.deepEqual(b.sent.at(-1), { t: "result", rid: 1, winner: 1, wins: [0, 1], lost: true });
-  room.go(2);
-  assert.deepEqual(room.st.split, {}, "everyone starts with one ship again");
+  const sent = b.sent.length;
+  await send(room, b, { t: "eat", rid: 1, i: 0, k: 0, x: 5, y: 6 });
+  for (const bad of [{ i: 99 }, { k: 1 }, { x: -1 }, { y: "a" }]) await send(room, a, { t: "eat", rid: 1, i: 0, k: 0, x: 5, y: 6, ...bad });
+  assert.equal(b.sent.length, sent, "only the keeper can report it, and only if it makes sense");
+  await send(room, a, { t: "eat", rid: 1, i: 0, k: 0, x: 5, y: 6 });
+  for (const ws of [a, b]) assert.deepEqual(ws.sent.at(-1), { t: "moved", rid: 1, i: 0, k: 1, x: 5, y: 6 });
+  await send(room, b, { t: "take", rid: 1, i: 0, k: 0 });
+  assert.deepEqual(room.st.taken, {});
+  await send(room, b, { t: "take", rid: 1, i: 0, k: 1 });
+  assert.deepEqual(room.st.taken, { 0: 1 });
+  await send(room, a, { t: "eat", rid: 1, i: 0, k: 1, x: 5, y: 6 });
+  assert.equal(a.sent.at(-1).t, "took");
+  // Collisions and grey ships go to the other player.
+  await send(room, b, { t: "bump", rid: 1, g: 3, x: 1, y: 2, n: 3 });
+  assert.deepEqual(a.sent.at(-1), { t: "bump", rid: 1, g: 3, x: 1, y: 2, n: 3 });
+  const ship = { t: "s", rid: 1, x: 1, y: 2, vx: 3, vy: 4, a: 5, d: 0, th: 1 }, g = [[1, 2, 3, 4, 5, 6, 1]];
+  await send(room, a, { ...ship, g });
+  assert.deepEqual(b.sent.at(-1), { ...ship, g });
+  await send(room, b, { ...ship, g });
+  assert.deepEqual(a.sent.at(-1), ship, "only the keeper has grey ships");
 });
 
 test("a race can be withdrawn from until the first circle is taken, and then counts for nobody", async () => {

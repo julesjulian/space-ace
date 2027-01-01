@@ -82,11 +82,7 @@ try {
           }
         }
       }
-      for (let frame = 0; frame < 6 * 60 * 60 && game.state === "play"; frame++) {
-        // Where nobody gets a new ship, an idle player would lose at once. Keep them in the air, so that the bot has to fly.
-        if (map[4].fission) Object.assign(game.P1, { x: 2016, y: 2500, vx: 0, vy: 0 });
-        game.update();
-      }
+      for (let frame = 0; frame < 6 * 60 * 60 && game.state === "play"; frame++) game.update();
       return {
         name: NAMES[i],
         pads: pads.length,
@@ -97,52 +93,38 @@ try {
       };
     });
   });
-  // On Fission, ships that collide split, the camera keeps them all in view, and whoever loses the last one has lost.
+  // On Fission, a collision and a circle both make a grey ship, and a circle that a grey ship collects moves and counts for nobody.
   const fission = await page.evaluate(async () => {
     const game = await import("/game.js");
     const { random } = Math;
+    game.changeMap(NAMES.indexOf("Fission"));
+    for (let i = 0; i < 180; i++) game.update();
     Math.random = () => 0.5; // no ship splits by itself
-    const meet = () => {
-      game.changeMap(NAMES.indexOf("Fission"));
-      for (let i = 0; i < 180; i++) game.update();
-      Object.assign(game.P1, { x: 2000, y: 2200, vx: 1, n: 1 });
-      Object.assign(game.P2, { x: 2020, y: 2200, vx: -1, n: 2 });
-      game.update();
-      return [1 + game.extra[0].length, 1 + game.extra[1].length, game.P1.n, game.P2.n];
-    };
-    const after = meet();
-    const [other] = game.extra[0];
-    Object.assign(game.P1, { x: 2016, y: 2000, vy: 0 });
-    Object.assign(other, { x: 2016, y: 2500, vy: 0 });
-    for (let i = 0; i < 40; i++) game.update();
-    const zoomed = game.view;
-    // The lead ship hits a wall: the other one takes over, and keeps the count.
-    Object.assign(game.P1, { x: 10, y: 10 });
+    const { P1, P2, circ, fission } = game;
+    const greys = () => fission.greys.length;
+    Object.assign(P1, { x: 2000, y: 2200, vx: 1 });
+    Object.assign(P2, { x: 2020, y: 2200, vx: -1 });
     game.update();
-    const next = [game.P1 === other, game.extra[0].length, game.P1.n, game.state];
-    Object.assign(game.P1, { x: 10, y: 10 });
+    const counts = [greys()];
+    const bounced = P1.vx < 0 && P2.vx > 0;
+    Object.assign(P1, { x: circ[0].x, y: circ[0].y, vx: 0, vy: 0 });
+    game.update();
+    counts.push(greys());
+    const c = circ[1], { x, y } = c;
+    Math.random = random;
+    Object.assign(fission.greys[0], { x, y, vx: 0, vy: 0 });
+    game.update();
+    counts.push(greys());
+    const moved = [c.x !== x || c.y !== y, !!c.t, P1.n, P2.n];
+    for (const s of [...fission.greys]) Object.assign(s, { x: 10, y: 10 });
     game.update();
     game.draw();
-    const end = [game.state, game.P2.n];
-    // A circle splits the ship that collects it, in a time trial too. Then ships split by themselves, up to eight.
-    const ships = () => 1 + game.extra[0].length;
-    meet();
-    const before = ships();
-    Object.assign(game.circ[0], { x: game.P1.x, y: game.P1.y });
-    game.update();
-    const split = [before, ships(), game.P1.n];
-    Math.random = () => 0;
-    for (let i = 0; i < 5; i++) game.update();
-    const most = ships();
-    Math.random = random;
-    return { after, zoomed, next, end, split, most };
+    return { counts, bounced, moved, left: greys() };
   });
-  assert.deepEqual(fission.after, [2, 2, 1, 2]);
-  assert.ok(fission.zoomed < 0.9, `view ${fission.zoomed}`);
-  assert.deepEqual(fission.next, [true, 0, 1, "play"]);
-  assert.deepEqual(fission.end, ["over", 2]);
-  assert.deepEqual(fission.split, [2, 3, 2]);
-  assert.equal(fission.most, 8);
+  assert.deepEqual(fission.counts, [2, 3, 4]);
+  assert.ok(fission.bounced);
+  assert.deepEqual(fission.moved, [true, false, 1, 0]);
+  assert.equal(fission.left, 0, "a grey ship that crashes is gone");
   // On Penrose, the bot turns the world for closer circles, instead of first collecting all that are on.
   const left = await page.evaluate(async () => {
     const game = await import("/game.js");

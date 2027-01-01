@@ -17,7 +17,6 @@ const MAPS = [
 ];
 const catalog = "1." + MAPS.map(([seed]) => seed).join(".");
 
-const shipId = (i) => Number.isInteger(i) && i > 0 && i < 2 ** 30;
 const ASK_MS = 30000; // how long a question to another player stands; the page hides it after the same time
 
 // One Room per invite code. It relays ship positions, decides who touched each circle first, and picks the maps.
@@ -78,7 +77,7 @@ export class Room extends DurableObject {
     }
     // Keep the score across reconnects, but start fresh for a different pairing.
     if (players.some((pid, i) => pid !== this.st.players[i])) this.st.wins = [0, 0];
-    this.st = { ...this.st, players, winner: null, map, pick: null, ask: null, bag: this.st.bag.filter((i) => i !== map), rid: this.st.rid + 1, taken: {}, side: 0, split: {}, hits: {}, live: true };
+    this.st = { ...this.st, players, winner: null, map, pick: null, ask: null, bag: this.st.bag.filter((i) => i !== map), rid: this.st.rid + 1, taken: {}, side: 0, moves: {}, live: true };
     this.save();
     // Some maps are different every round. The layout number makes both players build the same one.
     const layout = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -126,38 +125,23 @@ export class Room extends DurableObject {
     this.all({ t: "took", rid: st.rid, i, p: slot });
     if (st.winner != null) this.all({ t: "result", rid: st.rid, winner: slot, wins: st.wins });
   }
-  // On Fission, a player saw two ships collide: their ship a with b, which is the opponent's or (own) also theirs. sa and sb say
-  // whether they split or only bounce. Both phones tend to see it, a moment apart. Only the first report counts, and both then
-  // do the same. Ships are known by the ids in fission.js, and one that has split is gone.
-  hit(slot, { a, b, own, sa, sb, va, vb, n }) {
-    const st = this.st, pair = (v) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
-    if (st.winner != null || !shipId(a) || !shipId(b) || !pair(va) || !pair(vb) || !Number.isFinite(n)) return;
-    const ships = [slot + "." + a, (own ? slot : 1 - slot) + "." + b], key = [...ships].sort().join();
-    if (ships[0] === ships[1] || ships.some((s) => st.split[s]) || Date.now() - (st.hits[key] || 0) < 400) return;
-    st.hits[key] = Date.now();
-    if (sa) st.split[ships[0]] = 1;
-    if (sb) st.split[ships[1]] = 1;
+  // On Fission, a grey ship has collected circle i, which then turns up at (x,y). Slot 0's phone flies the grey ships. k says how
+  // often the circle has moved before, so that nobody can still collect it in its old place.
+  eat(slot, { i, k, x, y }) {
+    const st = this.st;
+    if (slot !== 0 || st.winner != null || !Number.isInteger(i) || i < 0 || i >= MAPS[st.map][1] || st.taken[i] !== undefined || k !== (st.moves[i] || 0) || ![x, y].every((v) => v > 0 && v < 4032)) return;
+    st.moves[i] = k + 1;
     this.save();
-    const v = (p) => p.map((c) => Math.max(-50, Math.min(50, c)));
-    this.all({ t: "split", rid: st.rid, p: slot, a, b, own: own ? 1 : 0, sa: sa ? 1 : 0, sb: sb ? 1 : 0, va: v(va), vb: v(vb), n });
-  }
-  // One of a player's ships splits without a collision.
-  decay(slot, { a, n }) {
-    const st = this.st, ship = slot + "." + a;
-    if (st.winner != null || !shipId(a) || !Number.isFinite(n) || st.split[ship]) return;
-    st.split[ship] = 1;
-    this.save();
-    this.all({ t: "split", rid: st.rid, p: slot, a, n });
+    this.all({ t: "moved", rid: st.rid, i, k: k + 1, x, y });
   }
   // Giving up hands the race to the other player, unless it's already decided.
-  // So does losing your last ship on a map without new ones (why: "lost").
-  resign(slot, why = "resigned") {
+  resign(slot) {
     const st = this.st;
     if (st.winner != null) return;
     st.winner = 1 - slot;
     st.wins[st.winner]++;
     this.save();
-    this.all({ t: "result", rid: st.rid, winner: st.winner, wins: st.wins, [why]: true });
+    this.all({ t: "result", rid: st.rid, winner: st.winner, wins: st.wins, resigned: true });
   }
   // Before the first circle, either player can call the race off. It has no winner, and nobody can win it any more.
   withdraw(slot) {
@@ -221,24 +205,23 @@ export class Room extends DurableObject {
     const a = this.att(ws), st = this.st;
     if (a.gone) return;
     const n = (v) => Math.max(-9999, Math.min(9999, +v || 0));
-    if (["s", "take", "side", "resign", "withdraw", "next", "map", "mapyes", "mapno", "mapoff", "hit", "decay", "lost"].includes(m.t) && (!st.live || m.rid !== st.rid)) return;
+    if (["s", "take", "side", "resign", "withdraw", "next", "map", "mapyes", "mapno", "mapoff", "bump", "eat"].includes(m.t) && (!st.live || m.rid !== st.rid)) return;
     if (m.t === "s") {
-      // On Fission, a player can have several ships: the id of the first, and [id, x, y, vx, vy, a] of the others.
-      const fleet = shipId(m.i) && { i: m.i, f: (Array.isArray(m.f) ? m.f : []).filter((s) => shipId(s?.[0])).slice(0, 9).map((s) => [s[0], ...[1, 2, 3, 4, 5].map((k) => n(s[k]))]) };
-      this.all({ t: "s", rid: st.rid, x: n(m.x), y: n(m.y), vx: n(m.vx), vy: n(m.vy), a: n(m.a), d: m.d ? 1 : 0, th: m.th ? 1 : 0, ...fleet }, ws);
+      // The grey ships on Fission: [id, x, y, vx, vy, a, thrust].
+      const greys = a.slot === 0 && Array.isArray(m.g) && { g: m.g.slice(0, 12).filter(Array.isArray).map((s) => [0, 1, 2, 3, 4, 5, 6].map((k) => n(s[k]))) };
+      this.all({ t: "s", rid: st.rid, x: n(m.x), y: n(m.y), vx: n(m.vx), vy: n(m.vy), a: n(m.a), d: m.d ? 1 : 0, th: m.th ? 1 : 0, ...greys }, ws);
     } else if (m.t === "take") {
       // Too late if the other player has just turned the world away from that circle.
-      if (m.side === undefined || m.side === st.side) this.take(a.slot, m.i);
+      if ((m.side === undefined || m.side === st.side) && (m.k || 0) === (st.moves?.[m.i] || 0)) this.take(a.slot, m.i);
     } else if (m.t === "side") {
       this.turn(m.side);
     } else if (m.t === "resign") {
       this.resign(a.slot);
-    } else if (m.t === "hit") {
-      this.hit(a.slot, m);
-    } else if (m.t === "decay") {
-      this.decay(a.slot, m);
-    } else if (m.t === "lost") {
-      this.resign(a.slot, "lost");
+    } else if (m.t === "eat") {
+      this.eat(a.slot, m);
+    } else if (m.t === "bump") {
+      // A collision that the other phone has to know about. See collide() in game.js.
+      this.all({ t: "bump", rid: st.rid, g: n(m.g), x: n(m.x), y: n(m.y), n: n(m.n) }, ws);
     } else if (m.t === "withdraw") {
       this.withdraw(a.slot);
     } else if (m.t === "next") {

@@ -341,5 +341,7 @@ export function createNavigation(physics, fx, p0, r) {
     return [e < -0.08 ? 1 : 0, e > 0.08 ? 1 : 0, m > 0.06 && Math.abs(e) < (b.land || lift ? 0.2 : 0.6) ? 1 : 0];
   }
 
-  return { circ, bot };
+  // A circle has turned up somewhere else.
+  const moved = (c) => (fields[circ.indexOf(c)] = bfs(Math.floor(c.y / T) * GW + Math.floor(c.x / T)));
+  return { circ, bot, moved };
 }
