@@ -113,7 +113,8 @@ try {
     assert.equal(await press("Left"), 0);
     assert.equal(await press("Right"), rows);
     assert.equal(await press("Down"), rows + 1);
-    assert.equal(await press("Down", rows - 2), 2 * rows - 1);
+    const end = Math.min(2 * rows, n) - 1; // the second column is the last one on a phone, and can be shorter
+    assert.equal(await press("Down", end - rows - 1), end);
     assert.equal(await press("Right", 9), n - 1, "a shorter last column takes you to its end");
     assert.equal(await press("Up", 99), lastCol);
     assert.equal(await press("Left", 9), 0);
