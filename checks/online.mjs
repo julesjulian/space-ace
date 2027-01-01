@@ -187,7 +187,7 @@ try {
     mazes.push(a);
   }
   assert.notEqual(mazes[0], mazes[1]);
-  // On Penrose, flying out of a crossing turns the world for both players, and only one side's circles are left.
+  // On Penrose, flying out of a crossing turns the world for both players, and the other side becomes wall.
   await changeMap(host, "Penrose");
   const worlds = async (expected) => {
     for (const { page } of players) await page.waitForFunction((side) => game.circ.every((c) => c.off === (c.side !== side)), expected, { polling: 50, timeout: 5000 });
@@ -204,6 +204,14 @@ try {
   await fly(host, 1);
   await worlds(1);
   await shot(guest.page, "world-turned");
+  // The guest was on the other side, which is wall now, and starts again on a pad on the black one.
+  const restarted = await guest.page.evaluate(() => {
+    for (let i = 0; i < 700; i++) game.update(); // until the crossings open again
+    return [game.P1.care, game.P1.dead, game.P1.home.form];
+  });
+  assert.deepEqual(restarted, [1, 0, 1]);
+  await host.page.evaluate(() => { for (let i = 0; i < 700; i++) game.update(); });
+  await host.page.waitForTimeout(9000); // the Room counts in real time
   await fly(guest, 0);
   await worlds(0);
   // The host collects one of Genesis's three circles, and both players see it.

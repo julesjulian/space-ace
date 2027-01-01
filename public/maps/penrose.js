@@ -1,5 +1,5 @@
 // Penrose: the aperiodic tiling with a fat and a thin rhomb. Whole tiles are either open space or wall, but the
-// ship can ride through both. What stops it is the line between the two (see fx.forms in game.js). Striped tiles lead across.
+// two trade places (see fx.forms in game.js). Striped tiles lead across.
 addMap('Penrose',(()=>{
  const X=971,Y=1008,L=241,WALL=4,MARGIN=20,SCALE=.5,FAR=2700,PHI=(1+Math.sqrt(5))/2,TURN=Math.PI/10;
  // Start from a wheel of ten triangles and keep cutting them up by the golden ratio. Two halves make a rhomb. thin: 1 for the thin one.
@@ -34,6 +34,6 @@ addMap('Penrose',(()=>{
   for(const{p}of tiles)Q(1,...p.flat());
   for(const[x,y,X,Y]of[...walls,...rim]){const l=Math.hypot(X-x,Y-y),u=(X-x)/l*WALL/2,v=(Y-y)/l*WALL/2;// a little longer than the edge, to fill the corners
    Q(0,x-u+v,y-v-u,X+u+v,Y+v-u,X+u-v,Y+v+u,x-u-v,y-v+u)}
- },{seed:161803,fineGrid:1,pads:5,stops:[[1086,1069],[1146,664],[1429,1329],[574,1069]],circ:[[960,914],[922,1400],[1421,1322],[1421,1066],[606,1400],[674,1308],[922,616],[606,616],[1421,580],[1196,858],[735,1008],[730,552],[1057,800],[1421,694],[1057,1216]],
+ },{seed:161803,fineGrid:1,pads:7,padgap:100,stops:[[1086,1069],[1146,664],[1429,1329],[574,1069],[1402,1073],[1184,773]],circ:[[960,914],[922,1400],[1421,1322],[1421,1066],[606,1400],[674,1308],[922,616],[606,616],[1421,580],[1196,858],[735,1008],[730,552],[1057,800],[1421,694],[1057,1216]],
   forms:{tiles:[0,1,2].map(k=>tiles.filter(t=>t.kind===k).map(t=>t.p.flat())),walls,rim,around:[0,1].map(k=>around.filter(t=>t.thin===k).map(t=>t.p.flat()))}}];
 })());

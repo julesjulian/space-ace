@@ -106,64 +106,54 @@ try {
     return 0;
   });
   assert.ok(left > 0, "the bot leaves circles behind when others are closer");
-  // Whoever stays in the purple there crashes after 5 seconds, and has 15 seconds after that. In the black, nothing happens.
-  const away = await page.evaluate(async () => {
-    const game = await import("/game.js");
-    const { tiles } = MAPS[NAMES.indexOf("Penrose")][4].forms;
-    const put = (p) => {
-      Object.assign(game.P1, { x: p[0] + p[4], y: p[1] + p[5], vx: 0, vy: 0, land: 0, dead: 0 });
-      game.update();
-    };
-    const wait = () => {
-      game.P2.dead = 1e9; // so that the bot doesn't turn the world
-      let frames = 0;
-      while (!game.P1.dead && frames < 2000) game.update(), frames++;
-      return frames;
-    };
-    game.changeMap(NAMES.indexOf("Penrose"));
-    while (game.state !== "play" || game.P1.dead) game.update();
-    for (let i = 0; i < 200; i++) game.update();
-    const black = wait();
-    put(tiles[2][0]);
-    put(tiles[1][0]);
-    Object.assign(game.P1, game.physics.spawn(game.pads[0], game.P1.col));
-    const first = wait();
-    while (game.P1.dead) game.update();
-    return [black, first, wait()];
-  });
-  assert.deepEqual(away.map((frames) => Math.round(frames / 60)), [33, 5, 15], "5 seconds in the purple, 15 after a crash, and no limit in the black");
-  // The bot can't always get out of the purple in time, but never crashes again and again. Also in the trial where the circles there
-  // count, and if the world keeps turning.
-  for (const lila of ["0", "1"]) {
+  // When the world turns there, whoever is on the other side crashes and starts again on the black side. In a crossing, they're safe,
+  // but for ten seconds it leads only to the black side. In the trial (zu=1), the bot gets out of every tile in time.
+  for (const zu of ["0", "1"]) {
     const trial = await browser.newPage();
     await trial.route("**/*", serve);
     await trial.addInitScript(() => (window.requestAnimationFrame = () => {}));
-    await trial.goto("http://localhost/index.html?lila=" + lila);
-    const stuck = await trial.evaluate(async () => {
+    await trial.goto("http://localhost/index.html?zu=" + zu);
+    const result = await trial.evaluate(async (slow) => {
       const game = await import("/game.js");
-      const { tiles } = MAPS[NAMES.indexOf("Penrose")][4].forms;
-      const stuck = [];
-      for (let turn = 300; turn < 2400; turn += 300) {
-        let crashes = 0;
-        let side = 1;
-        game.changeMap(NAMES.indexOf("Penrose"));
-        for (let frame = 0; frame < 9000 && game.state === "play"; frame++) {
-          if (frame && frame % turn === 0) {
-            for (const p of [tiles[2][0], tiles[side][0]]) {
-              Object.assign(game.P1, { x: p[0] + p[4], y: p[1] + p[5], vx: 0, vy: 0, land: 0, dead: 0 });
-              game.update();
-            }
-            side = 1 - side;
+      const penrose = NAMES.indexOf("Penrose");
+      const { tiles } = MAPS[penrose][4].forms;
+      const put = (ship, p) => Object.assign(ship, { x: p[0] + p[4], y: p[1] + p[5], vx: 0, vy: 0, land: 0, dead: 0 });
+      // The player turns the world to the purple side, while the bot is at the given tile.
+      const turn = (p) => {
+        game.changeMap(penrose);
+        for (let i = 0; i < 200; i++) game.update();
+        put(game.P1, tiles[2][0]);
+        game.update();
+        put(game.P2, p);
+        put(game.P1, tiles[1][0]);
+        game.update();
+      };
+      if (slow) {
+        const late = [];
+        for (const p of tiles[0]) {
+          turn(p);
+          for (let i = 0; i < 1000 && !game.P2.dead && !game.P2.crossing; i++) {
+            put(game.P1, tiles[1][0]);
+            game.update();
           }
-          const { dead } = game.P2;
-          game.update();
-          if (game.P2.dead && !dead) crashes++;
+          if (!game.P2.crossing) late.push(p);
         }
-        if (game.P2.n < 8 || crashes > 4) stuck.push([turn, game.P2.n, crashes]);
+        return late;
       }
-      return stuck;
-    });
-    assert.deepEqual(stuck, [], "the bot wins although the world turns, lila=" + lila);
+      turn(tiles[0][0]);
+      const crashed = game.P2.dead > 0;
+      while (game.P2.dead) game.update();
+      const restarted = game.P2.home.form;
+      turn(tiles[2][1]);
+      const safe = !game.P2.dead;
+      put(game.P1, tiles[2][0]);
+      game.update();
+      put(game.P1, tiles[0][0]);
+      game.update();
+      const shut = game.P1.dead > 0;
+      return [crashed, restarted, safe, shut];
+    }, zu === "1");
+    assert.deepEqual(result, zu === "1" ? [] : [true, 1, true, true], "turning the world, zu=" + zu);
     await trial.close();
   }
   // The ship stays at the centre of the screen in every corner of every map, and beyond the North Pole there is only ocean.
