@@ -1607,6 +1607,7 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
     FISSION &&
     createFission({
       physics,
+      rods: FISSION.rods,
       onLost: (s) => inView(s) && boom(s, 50),
       onSplit: (s) => inView(s) && splitFx(s),
       seen: (s) => inView(s) || (mp && Math.hypot(s.x - P2.x, s.y - P2.y) < 1100), // we don't know how big the other screen is

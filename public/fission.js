@@ -10,6 +10,7 @@ import { WD } from "./physics.js";
 const SIZE = 30, // ships touch when their centres are this close
   YOUNG = 60, // in its first second, a new ship can touch others without splitting. It starts in the middle of one
   KICK = 0.8, // how fast the two parts fly off, to each side
+  REACH = 26, // a ship that has crashed this close to a control rod has hit it. Its nose is 24 from its centre
   BOUNCE = 2, // how fast the grey ships from a crash fly off
   DECAY = 1 / 600, // the chance that a ship splits by itself, per frame: after 10 seconds on average
   MOST = 1024, // there are never more grey ships than this. Then only players still make new ones, each in place of another
@@ -47,7 +48,7 @@ export function findSpot(physics, circ, players) {
 
 // onLost(ship) is called when a grey ship hits a wall, onSplit(ship) when any ship splits. seen(ship) says whether
 // it's on somebody's screen.
-export function createFission({ physics, onLost, onSplit, seen = () => false }) {
+export function createFission({ physics, onLost, onSplit, seen = () => false, rods = [] }) {
   const greys = [];
   let count = 2, // the players' ships are 1 and 2
     touching = new Set(), // pairs of ships, so that each pair splits only when it meets
@@ -65,7 +66,9 @@ export function createFission({ physics, onLost, onSplit, seen = () => false }) 
     greys.push({ x, y, vx, vy, a, n: 0, col: COLOUR, grey: 1, id: ++count, born: frame, th: 0, land: 0, dead: 0, fix: 0 });
   }
   // A player has crashed at (x,y), and two grey ships bounce off the wall there. They start where there's just enough room.
+  // Control rods, as [x, y, width, height] in mask pixels, slow the reaction down: nothing comes out of a crash there.
   function burst({ x, y }) {
+    if (rods.some(([rx, ry, w, h]) => Math.hypot(Math.max(rx * 2 - x, 0, x - (rx + w) * 2), Math.max(ry * 2 - y, 0, y - (ry + h) * 2)) < REACH)) return;
     for (let d = 4; d < 200; d += 4)
       for (let i = 0; i < 16; i++) {
         const a = i * 0.3927,

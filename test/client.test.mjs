@@ -400,12 +400,14 @@ test("with hundreds of ships, skipping the walls that are far away changes nothi
   assert.ok(crashes > 500 && crashes < 5500);
 });
 
-test("when a player crashes, two grey ships bounce off the wall", () => {
+test("when a player crashes, two grey ships bounce off the wall, but not off a control rod", () => {
   const mask = new Uint8Array(WW * HH);
   mask.fill(1, 1000 * WW); // ground below y = 2000
   const physics = createPhysics({ mask, pads: [], options: { fission: {} } }),
     lost = [],
-    fission = createFission({ physics, onLost: (s) => lost.push(s), onSplit() {} });
+    fission = createFission({ physics, rods: [[900, 900, 30, 200]], onLost: (s) => lost.push(s), onSplit() {} });
+  fission.burst({ x: 1780, y: 1900 });
+  assert.equal(fission.greys.length, 0);
   fission.burst({ x: 1500, y: 2005 });
   assert.equal(fission.greys.length, 2);
   for (const s of fission.greys) assert.ok(s.y < 1970 && s.vy < 0 && Math.abs(s.x - 1500) < 40);

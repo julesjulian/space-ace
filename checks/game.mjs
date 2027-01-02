@@ -125,6 +125,17 @@ try {
     Object.assign(P2, { x: 2000, y: 2200, vx: 0, vy: 0 });
     game.update();
     const burst = [P1.dead > 0, greys()];
+    // Control rods are walls too, but nothing comes out of a crash there, from whichever side and whichever way the ship points.
+    let atRods = 0;
+    for (const [x, y, w, h] of MAPS[NAMES.indexOf("Fission")][4].fission.rods)
+      for (const side of [-1, 1])
+        for (let a = 0; a < 6; a++) {
+          const s = { x: (side < 0 ? x : x + w) * 2 + side * 40, y: (y + h) * 2 - 60, vx: -side * 4, vy: 0, a, dead: 0 };
+          for (let i = 0; i < 30 && !s.dead; i++) game.physics.step(s, 0, 0, 0);
+          fission.burst(s);
+          if (s.dead) atRods++;
+        }
+    const calm = [atRods, greys()];
     game.changeMap(NAMES.indexOf("Fission"));
     for (let i = 0; i < 180; i++) game.update();
     let met = false; // they start flying at each other
@@ -138,13 +149,14 @@ try {
     Object.assign(game.P1, { x: 1195, y: 1600 });
     for (let i = 0; i < 102; i++) game.update();
     const pad = parked(game.P1);
-    return { counts, through, moved, left, burst, met, pad };
+    return { counts, through, moved, left, burst, calm, met, pad };
   });
   assert.deepEqual(fission.counts, [2, 3, 4]);
   assert.ok(fission.through);
   assert.deepEqual(fission.moved, [true, false, 1, 0]);
   assert.equal(fission.left, 0, "a grey ship that crashes is gone");
   assert.deepEqual(fission.burst, [true, 2]);
+  assert.deepEqual(fission.calm, [84, 2]);
   assert.ok(fission.met);
   assert.ok(fission.pad);
   // On Penrose, the bot turns the world for closer circles, instead of first collecting all that are on.
