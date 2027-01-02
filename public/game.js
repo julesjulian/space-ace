@@ -3037,11 +3037,13 @@ function draw() {
   g.restore();
   g.fillStyle = "#fff";
   for (const c of circ)
-    if (!c.t && !c.off) {
+    if (!c.t) {
+      g.globalAlpha = c.off ? 0.6 : 1; // the ones in the purple too, so that you can plan where to turn the world
       g.beginPath();
       g.arc(left + c.x * k, top + c.y * k, DIM ? 2.8 : 1.8, 0, 6.283);
       g.fill();
     }
+  g.globalAlpha = 1;
   if (duel()) {
     g.fillStyle = P2.col;
     g.fillRect(left + P2.x * k - 2, top + P2.y * k - 2, 4, 4);
