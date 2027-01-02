@@ -441,6 +441,23 @@ test("Penrose has a black and a purple network, which meet only at the crossings
   assert.equal(circ.filter((p) => purple(...p)).length, 8);
 });
 
+test("On Penrose, the stripes cover half of each crossing and nothing else", async () => {
+  const { arrows } = await import("../public/forms.js");
+  const { tiles } = maps.find(({ name }) => name === "Penrose").map[4].forms;
+  const area = (p) => Math.abs(p.reduce((sum, v, i) => sum + (i % 2 ? 0 : v * p[(i + 3) % p.length] - p[(i + 2) % p.length] * p[i + 1]), 0)) / 2;
+  const total = tiles[2].reduce((sum, p) => sum + area(p), 0);
+  const within = (p, x, y) => {
+    const sides = [0, 2, 4, 6].map((i) => (p[(i + 2) % 8] - p[i]) * (y - p[i + 1]) - (p[(i + 3) % 8] - p[i + 1]) * (x - p[i]));
+    return sides.every((s) => s > -1e-3) || sides.every((s) => s < 1e-3);
+  };
+  for (const kind of [0, 1]) {
+    const shapes = arrows({ tiles }, kind, 11);
+    for (const s of shapes) for (let i = 0; i < s.length; i += 2) assert.ok(tiles[2].some((p) => within(p, s[i], s[i + 1])));
+    const share = shapes.reduce((sum, s) => sum + area(s), 0) / total;
+    assert.ok(share > 0.4 && share < 0.6, `${share}`);
+  }
+});
+
 test("On Penrose, a ship's own area is its side, and in a crossing the one it points at", async () => {
   const { sideOf } = await import("../public/forms.js");
   const { forms } = maps.find(({ name }) => name === "Penrose").map[4];

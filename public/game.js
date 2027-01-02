@@ -4,7 +4,7 @@ import { createJoinAlerts } from "./join-alerts.js";
 import { createLobby } from "./lobby.js";
 import { createMapAsk } from "./map-ask.js";
 import { createNavigation } from "./navigation.js";
-import { exits, refuge, sideOf, tileAt } from "./forms.js";
+import { arrows, refuge, sideOf, tileAt } from "./forms.js";
 import { WW, HH, WD, HULL, createPhysics } from "./physics.js";
 import { connectRoom, roomUrl, mapSlug, findMap, lobbyUrl, interpolateShip, resolvePostRoundActionPhase, resolvePostRoundSelection, postRoundActionsActive } from "./multiplayer.js";
 import { createTimes } from "./times.js";
@@ -1684,12 +1684,6 @@ const linesPath = (list) => {
   }
   return p;
 };
-// Diagonal stripes across the whole map, as wide as the spaces between them.
-const stripes = (width) => {
-  const lines = [];
-  for (let d = 0; d < 2 * WW; d += 2 * width * Math.SQRT2) lines.push([d, 0, d - WW, WW]);
-  return { width, path: linesPath(lines) };
-};
 function buildForms({ tiles, walls, rim, around }, h) {
   // The minimap shows only the square around the map.
   const xs = rim.flatMap(([x, , X]) => [x, X]),
@@ -1702,11 +1696,11 @@ function buildForms({ tiles, walls, rim, around }, h) {
   return {
     view: [x + (w - size) / 2, y + (t - size) / 2, size],
     tiles,
-    exits: exits({ tiles }),
     paths: tiles.map(wallPath), // open, wall and crossings
     edges: linesPath([...walls, ...rim]),
-    stripes: stripes(8),
-    miniStripes: stripes(size / 72),
+    // for each side that can be purple
+    arrows: [0, 1].map((kind) => wallPath(arrows({ tiles }, kind, 11))),
+    miniArrows: [0, 1].map((kind) => wallPath(arrows({ tiles }, kind, size / 72))),
     around: wallPath(around.flat()),
     aroundThin: wallPath(around[1]),
     outside: rgb(hs(h, 40, 8)),
@@ -1750,13 +1744,7 @@ function drawForms(ctx, wallColour, side, px = 0) {
   ctx.fill(crossings);
   ctx.fillStyle = wallColour;
   ctx.fill(wall);
-  const { width, path } = px ? FORMS.miniStripes : FORMS.stripes;
-  ctx.save();
-  ctx.clip(crossings);
-  ctx.strokeStyle = wallColour;
-  ctx.lineWidth = width;
-  ctx.stroke(path);
-  ctx.restore();
+  ctx.fill((px ? FORMS.miniArrows : FORMS.arrows)[1 - side]); // the crossings' stripes point into the purple
   ctx.strokeStyle = "#fff"; // a faint grey, so that nobody takes these lines for walls
   ctx.lineWidth = px || 1;
   ctx.globalAlpha = px ? 0.15 : 0.25;
@@ -1765,37 +1753,6 @@ function drawForms(ctx, wallColour, side, px = 0) {
   ctx.strokeStyle = ED;
   ctx.lineWidth = px || 1.5;
   ctx.stroke(edges);
-}
-// A chevron at x, y that points in the direction of dx, dy, a unit vector.
-function chevron(ctx, x, y, dx, dy, size) {
-  ctx.beginPath();
-  ctx.moveTo(x - dx * size - dy * size, y - dy * size + dx * size);
-  ctx.lineTo(x, y);
-  ctx.lineTo(x - dx * size + dy * size, y - dy * size - dx * size);
-  ctx.stroke();
-}
-// The purple is wall, except from a crossing. So arrows lead from there into the purple.
-function drawWays(side) {
-  if (!duel()) return;
-  g.strokeStyle = "#ffdc3c";
-  g.lineWidth = 2;
-  FORMS.exits.forEach((list, k) => {
-    const p = FORMS.tiles[2][k];
-    for (const [[x, y, X, Y], kind] of list) {
-      if (kind === side) continue;
-      const mx = (x + X) / 2,
-        my = (y + Y) / 2,
-        long = Math.hypot(X - x, Y - y),
-        out = Math.sign((mx - (p[0] + p[4]) / 2) * (Y - y) - (my - (p[1] + p[5]) / 2) * (X - x)),
-        dx = ((Y - y) / long) * out,
-        dy = (-(X - x) / long) * out;
-      for (let i = 0; i < 3; i++) {
-        g.globalAlpha = 0.35 + 0.65 * Math.max(0, Math.sin(performance.now() / 17 / 10 - i * 1.1));
-        chevron(g, mx + dx * (i * 11 - 8), my + dy * (i * 11 - 8), dx, dy, 9);
-      }
-    }
-  });
-  g.globalAlpha = 1;
 }
 function drawPads(ctx, width) {
   ctx.strokeStyle = "#ffdc3c";
@@ -2964,7 +2921,6 @@ function draw() {
         g.lineWidth = 1.5;
         g.stroke(tile);
       }
-    drawWays(side);
     drawPads(g, 1.25);
   }
   g.restore();
