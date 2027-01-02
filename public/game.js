@@ -1597,8 +1597,12 @@ function newRound(n, layout = Math.floor(Math.random() * 2 ** 32)) {
   P2 = physics.spawn(sw ? p0 : p1, "#b79bff");
   P1.id = 1;
   P2.id = 2;
-  // They also fly at each other, so that they'll probably touch.
-  if (FISSION && duel()) for (const s of [P1, P2]) s.vx = Math.cos(s.a) * FISSION.rush;
+  if (FISSION && duel())
+    for (const s of [P1, P2]) {
+      s.vx = Math.cos(s.a) * FISSION.rush; // they also fly at each other, so that they'll probably touch
+      s.home = pads[0]; // that's only for the start. After a crash, they launch from the pad
+    }
+  else if (FISSION) Object.assign(P1, physics.spawn(pads[0], P1.col));
   fission =
     FISSION &&
     createFission({

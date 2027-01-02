@@ -133,7 +133,12 @@ try {
       if (Math.hypot(game.P1.x - game.P2.x, game.P1.y - game.P2.y) < 30) met = true;
     }
     Math.random = random;
-    return { counts, through, moved, left, burst, met };
+    // After a crash, they launch from the pad.
+    const parked = (s) => !!s.land && s.pad === game.pads[0] && s.x === 2016;
+    Object.assign(game.P1, { x: 1195, y: 1600 });
+    for (let i = 0; i < 102; i++) game.update();
+    const pad = parked(game.P1);
+    return { counts, through, moved, left, burst, met, pad };
   });
   assert.deepEqual(fission.counts, [2, 3, 4]);
   assert.ok(fission.through);
@@ -141,6 +146,7 @@ try {
   assert.equal(fission.left, 0, "a grey ship that crashes is gone");
   assert.deepEqual(fission.burst, [true, 2]);
   assert.ok(fission.met);
+  assert.ok(fission.pad);
   // On Penrose, the bot turns the world for closer circles, instead of first collecting all that are on.
   const left = await page.evaluate(async () => {
     const game = await import("/game.js");
