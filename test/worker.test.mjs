@@ -173,7 +173,7 @@ test("turning the world tells both players, and rules out circles on the other s
   const b = join(ctx, { slot: 1, pid: "b", room: "TEST" });
   const { rid } = room.st;
   await send(room, a, { t: "side", rid, side: 1 });
-  for (const ws of [a, b]) assert.deepEqual(ws.sent.at(-1), { t: "side", rid, side: 1 });
+  for (const ws of [a, b]) assert.deepEqual(ws.sent.at(-1), { t: "side", rid, side: 1, by: 0 });
   const before = [a.sent.length, b.sent.length];
   for (const bad of [{ side: 1 }, { side: 2 }, { side: "0" }, {}, { side: 0, rid: rid - 1 }]) await send(room, b, { t: "side", rid, ...bad });
   await send(room, b, { t: "take", rid, i: 3, side: 0 });
@@ -181,14 +181,9 @@ test("turning the world tells both players, and rules out circles on the other s
   assert.deepEqual(room.st.taken, {});
   await send(room, b, { t: "take", rid, i: 3, side: 1 });
   assert.deepEqual(room.st.taken, { 3: 1 });
-  // For a while nobody can turn it back. Whoever tries is told which side still counts.
+  // It can be turned back right away.
   await send(room, b, { t: "side", rid, side: 0 });
-  assert.equal(room.st.side, 1);
-  assert.deepEqual(b.sent.at(-1), { t: "side", rid, side: 1 });
-  assert.notDeepEqual(a.sent.at(-1), b.sent.at(-1));
-  room.st.turned -= 10000;
-  await send(room, b, { t: "side", rid, side: 0 });
-  for (const ws of [a, b]) assert.deepEqual(ws.sent.at(-1), { t: "side", rid, side: 0 });
+  for (const ws of [a, b]) assert.deepEqual(ws.sent.at(-1), { t: "side", rid, side: 0, by: 1 });
   room.go(0);
   assert.equal(room.st.side, 0);
 });

@@ -294,5 +294,5 @@ export function createPhysics({ mask, pads, options, onThrust }) {
     return "flying";
   }
 
-  return { GD, WRAP, TORUS, spawn, upright, step, crash, solid, gravAt, ringAt, ghostHorizon };
+  return { GD, WRAP, TORUS, spawn, upright, step, solid, gravAt, ringAt, ghostHorizon };
 }

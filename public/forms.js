@@ -10,7 +10,6 @@ const inside = (polygon, x, y) => {
       odd = !odd;
   return odd;
 };
-export const inCrossing = ({ tiles }, { x, y }) => tiles[2].some((p) => inside(p, x / 2, y / 2));
 // In a crossing, it's the side that the ship's nose points at, so the colours are right before it gets there.
 export function sideOf({ tiles }, ship) {
   let x = ship.x / 2,
@@ -23,9 +22,6 @@ export function sideOf({ tiles }, ship) {
   return tiles[1].some((p) => inside(p, x, y)) ? 1 : 0;
 }
 
-// Against an opponent, the side that doesn't count is wall. After a turn, the crossings lead only to the black side for LOCK
-// frames. Otherwise, flying back and forth there could crash the opponent again and again.
-export const LOCK = 10 * 60;
 // Which tile a ship is in: { kind, i }, or undefined on the line between two.
 export function tileAt({ tiles }, { x, y }) {
   for (const kind of [0, 1, 2]) {
@@ -40,33 +36,21 @@ const shared = (p, q) =>
 // Which tiles of a side border on each crossing, as [edge, kind, i].
 export const exits = ({ tiles }) =>
   tiles[2].map((p) => [0, 1].flatMap((kind) => tiles[kind].map((q, i) => [shared(p, q), kind, i]).filter(([edge]) => edge)));
-// For the trial where a side turns to wall one tile after the other: when each tile does, in frames after the turn. It begins
-// with the ones farthest from a crossing and ends next to them, slowly enough to fly ahead of it. way has the next point to fly to
-// from each tile on the way out.
-export function closing({ tiles }, first, last) {
-  const way = [[], []];
-  const far = [0, 1].map((kind) => {
-    const far = tiles[kind].map(() => Infinity);
-    const queue = tiles[2].map((p) => [p, 0]);
-    while (queue.length) {
-      const [p, d] = queue.shift();
-      tiles[kind].forEach((q, i) => {
-        const edge = shared(p, q);
-        if (!edge) return;
-        const [x, y] = middle(p),
-          [X, Y] = middle(q),
-          [mx, my] = middle([edge[0], edge[1], 0, 0, edge[2], edge[3]]),
-          there = d + Math.hypot(mx - x, my - y) + Math.hypot(X - mx, Y - my);
-        if (there < far[i] - 1e-6) {
-          far[i] = there;
-          // Just beyond the edge, so that it still points ahead when the ship gets there.
-          way[kind][i] = { x: 2 * (mx + (mx - X) * 0.3), y: 2 * (my + (my - Y) * 0.3) };
-          queue.push([q, there]);
-        }
-      });
-    }
-    return far;
-  });
-  const most = Math.max(...far.flat());
-  return { at: far.map((list) => list.map((d) => Math.round(last - ((last - first) * d) / most))), way };
+// Where a ship goes that is in the wall after a turn: to the middle of the nearest tile of the other kind. Between equally near
+// ones, it's the one whose middle is closer. In world coordinates, like the ship.
+export function refuge({ tiles }, kind, { x, y }) {
+  x /= 2;
+  y /= 2;
+  const toEdge = ([a, b, c, d]) => {
+    const t = Math.max(0, Math.min(1, ((x - a) * (c - a) + (y - b) * (d - b)) / ((c - a) ** 2 + (d - b) ** 2)));
+    return Math.hypot(a + t * (c - a) - x, b + t * (d - b) - y);
+  };
+  let best;
+  for (const p of tiles[kind]) {
+    const [mx, my] = middle(p),
+      near = Math.min(...edges(p).map(toEdge)),
+      far = Math.hypot(mx - x, my - y);
+    if (!best || near < best.near - 0.5 || (near < best.near + 0.5 && far < best.far)) best = { near, far, x: mx * 2, y: my * 2 };
+  }
+  return { x: best.x, y: best.y };
 }

@@ -197,21 +197,22 @@ try {
     for (let i = 0; i < 180; i++) game.update();
     const { tiles } = MAPS[NAMES.indexOf("Penrose")][4].forms;
     for (const [p] of [tiles[2], tiles[side]]) {
-      Object.assign(game.P1, { x: p[0] + p[4], y: p[1] + p[5], vx: 0, vy: 0, land: 0 });
+      Object.assign(game.P1, { x: p[0] + p[4], y: p[1] + p[5], vx: 0, vy: 0, land: 0, dead: 0 });
       game.update();
     }
   }, side);
   await fly(host, 1);
   await worlds(1);
   await shot(guest.page, "world-turned");
-  // The guest was on the other side, which is wall now, and starts again on a pad on the black one.
-  const restarted = await guest.page.evaluate(() => {
-    for (let i = 0; i < 700; i++) game.update(); // until the crossings open again
-    return [game.P1.care, game.P1.dead, game.P1.home.form];
+  // The guest was on the other side, which is wall now, and is pushed to the middle of a black tile. They can turn it back at once.
+  const pushed = await guest.page.evaluate(() => {
+    for (let i = 0; i < 300 && !game.P1.push; i++) game.update();
+    while (game.P1.push) game.update();
+    const { tiles } = MAPS[NAMES.indexOf("Penrose")][4].forms;
+    const { x, y, vx, vy, dead } = game.P1;
+    return [dead, vx, vy, tiles[1].some((p) => Math.hypot(p[0] + p[4] - x, p[1] + p[5] - y) < 1)];
   });
-  assert.deepEqual(restarted, [1, 0, 1]);
-  await host.page.evaluate(() => { for (let i = 0; i < 700; i++) game.update(); });
-  await host.page.waitForTimeout(9000); // the Room counts in real time
+  assert.deepEqual(pushed, [0, 0, 0, true]);
   await fly(guest, 0);
   await worlds(0);
   // The host collects one of Genesis's three circles, and both players see it.
