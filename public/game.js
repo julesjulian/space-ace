@@ -1684,6 +1684,36 @@ const linesPath = (list) => {
   }
   return p;
 };
+// The edges of these tiles, each only once although two tiles share it.
+const tileEdges = (tiles) => {
+  const edges = new Map();
+  for (const t of tiles)
+    for (let i = 0; i < t.length; i += 2) {
+      const j = (i + 2) % t.length,
+        edge = [t[i], t[i + 1], t[j], t[j + 1]];
+      edges.set(Math.round(edge[0] + edge[2]) + "," + Math.round(edge[1] + edge[3]), edge);
+    }
+  return [...edges.values()];
+};
+// Splits a long list of shapes ([x, y, x, y, ...]) into paths for squares of the map, so that a frame draws only those in view.
+function patches(shapes, makePath) {
+  const squares = new Map();
+  for (const a of shapes) {
+    const xs = a.filter((_, i) => i % 2 == 0),
+      ys = a.filter((_, i) => i % 2),
+      box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+      key = Math.floor((box[0] + box[2]) / 2 / PATCH) + "," + Math.floor((box[1] + box[3]) / 2 / PATCH),
+      s = squares.get(key);
+    if (!s) squares.set(key, { box, list: [a] });
+    else {
+      s.list.push(a);
+      s.box = s.box.map((n, i) => (i < 2 ? Math.min : Math.max)(n, box[i]));
+    }
+  }
+  return [...squares.values()].map(({ box, list }) => ({ box, path: makePath(list) }));
+}
+const PATCH = 336;
+const inView = ({ box: [x, y, X, Y] }) => x < (camx + W) / 2 + 1 && X > camx / 2 - 1 && y < (camy + H) / 2 + 1 && Y > camy / 2 - 1;
 function buildForms({ tiles, walls, rim, around }, h) {
   // The minimap shows only the square around the map.
   const xs = rim.flatMap(([x, , X]) => [x, X]),
@@ -1697,12 +1727,13 @@ function buildForms({ tiles, walls, rim, around }, h) {
     view: [x + (w - size) / 2, y + (t - size) / 2, size],
     tiles,
     paths: tiles.map(wallPath), // open, wall and crossings
+    faint: tiles.map((t) => linesPath(tileEdges(t))),
     edges: linesPath([...walls, ...rim]),
     // for each side that can be purple
     arrows: [0, 1].map((kind) => wallPath(arrows({ tiles }, kind, 11))),
     miniArrows: [0, 1].map((kind) => wallPath(arrows({ tiles }, kind, size / 72))),
-    around: wallPath(around.flat()),
-    aroundThin: wallPath(around[1]),
+    around: patches(tileEdges(around.flat()), linesPath),
+    aroundThin: patches(around[1], wallPath),
     outside: rgb(hs(h, 40, 8)),
     outsideThin: rgb(hs(h, 40, 12)),
     miniOutside: rgb(hs(h, 20, 17)), // plain, so that it can't be mistaken for an open tile
@@ -1723,32 +1754,29 @@ function botPhysics(q, fx) {
   const most = (fx.thrust ?? 0.13) * 0.94;
   return { ...physics, solid: (x, y) => solid(x, y) || Math.hypot(...physics.gravAt(x, y)) > most };
 }
-// Draws such a map, also as the minimap. px is the size of a pixel there.
+// Draws what's outside such a map. draw() has already filled the screen with the outside colour.
+function drawAround() {
+  g.fillStyle = FORMS.outsideThin;
+  for (const p of FORMS.aroundThin) if (inView(p)) g.fill(p.path);
+  g.strokeStyle = ED;
+  g.lineWidth = 1;
+  g.globalAlpha = 0.15;
+  for (const p of FORMS.around) if (inView(p)) g.stroke(p.path);
+  g.globalAlpha = 1;
+}
+// Draws its tiles, also for the minimap. px is the size of a pixel there.
 function drawForms(ctx, wallColour, side, px = 0) {
-  const { paths, edges, around, aroundThin, outside, outsideThin, miniOutside } = FORMS;
-  ctx.fillStyle = px ? miniOutside : outside;
-  ctx.fillRect(0, 0, WW, HH);
-  if (!px) {
-    ctx.fillStyle = outsideThin;
-    ctx.fill(aroundThin);
-    ctx.strokeStyle = ED;
-    ctx.lineWidth = 1;
-    ctx.globalAlpha = 0.15;
-    ctx.stroke(around);
-    ctx.globalAlpha = 1;
-  }
-  const crossings = paths[2],
-    wall = paths[1 - side];
+  const { paths, faint, edges } = FORMS;
   ctx.fillStyle = "#000";
   ctx.fill(paths[side]);
-  ctx.fill(crossings);
+  ctx.fill(paths[2]);
   ctx.fillStyle = wallColour;
-  ctx.fill(wall);
+  ctx.fill(paths[1 - side]);
   ctx.fill((px ? FORMS.miniArrows : FORMS.arrows)[1 - side]); // the crossings' stripes point into the purple
   ctx.strokeStyle = "#fff"; // a faint grey, so that nobody takes these lines for walls
   ctx.lineWidth = px || 1;
   ctx.globalAlpha = px ? 0.15 : 0.25;
-  ctx.stroke(wall);
+  ctx.stroke(faint[1 - side]);
   ctx.globalAlpha = 1;
   ctx.strokeStyle = ED;
   ctx.lineWidth = px || 1.5;
@@ -1785,7 +1813,11 @@ function buildMini(side) {
     m.lineJoin = "round";
     m.stroke(WE);
   }
-  if (FORMS) drawForms(m, FORMS.miniWall, side, S / k);
+  if (FORMS) {
+    m.fillStyle = FORMS.miniOutside;
+    m.fillRect(0, 0, WW, HH);
+    drawForms(m, FORMS.miniWall, side, S / k);
+  }
   if (!CLIMB) drawPads(m, (2 * S) / k); // there, the pad that shows changes during the race
   return c;
 }
@@ -2879,28 +2911,13 @@ function draw() {
   g.scale(2, 2);
   const kxs = WRAP ? [-1, 0, 1].filter((k) => camx < (k + 1) * WD && camx + W > k * WD) : [0];
   const kys = TORUS ? [-1, 0, 1].filter((k) => camy < (k + 1) * WD && camy + H > k * WD) : [0];
-  for (const ky of kys)
-    for (const kx of kxs) {
-      const off = kx || ky;
-      if (off) {
-        g.save();
-        g.translate(kx * WW, ky * WW);
-      } // a wraparound map is drawn again beside itself
-      g.fillStyle = "#000";
-      g.fill(WP, "evenodd");
-      g.strokeStyle = ED;
-      g.lineWidth = 0.75;
-      g.lineJoin = "miter";
-      g.miterLimit = 4;
-      g.stroke(WE);
-      drawPads(g, DIM ? 2 : 1.25);
-      if (off) g.restore();
-    }
-  if (TILE) drawTiles();
   if (FORMS) {
-    // Each wave brings its side with it. Beyond it, the map still looks as before.
-    drawForms(g, RK, waves.length ? 1 - waves[0].side : side);
-    for (const w of waves) {
+    drawAround();
+    // Each wave brings its side with it. Beyond it, the map still looks as before. Once a wave has left the screen, there's nothing
+    // to draw below it.
+    const gone = waves.findLastIndex((w) => w.age * WAVE > Math.hypot(Math.max(w.x - camx, camx + W - w.x), Math.max(w.y - camy, camy + H - w.y)) + 8);
+    drawForms(g, RK, gone >= 0 ? waves[gone].side : waves.length ? 1 - waves[0].side : side);
+    for (const w of waves.slice(gone + 1)) {
       const front = new Path2D();
       front.arc(w.x / 2, w.y / 2, (w.age * WAVE) / 2, 0, 6.283);
       g.save();
@@ -2922,7 +2939,26 @@ function draw() {
         g.stroke(tile);
       }
     drawPads(g, 1.25);
+  } else {
+    for (const ky of kys)
+      for (const kx of kxs) {
+        const off = kx || ky;
+        if (off) {
+          g.save();
+          g.translate(kx * WW, ky * WW);
+        } // a wraparound map is drawn again beside itself
+        g.fillStyle = "#000";
+        g.fill(WP, "evenodd");
+        g.strokeStyle = ED;
+        g.lineWidth = 0.75;
+        g.lineJoin = "miter";
+        g.miterLimit = 4;
+        g.stroke(WE);
+        drawPads(g, DIM ? 2 : 1.25);
+        if (off) g.restore();
+      }
   }
+  if (TILE) drawTiles();
   g.restore();
   g.strokeStyle = "#fff";
   g.lineWidth = 1.5;
